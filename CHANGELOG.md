@@ -13,12 +13,32 @@
   with `mock-vm` from its first day, though the validator has always demanded
   a canonical GUID — only the pwsh-less skips hid it, and the first run on a
   pwsh-equipped host raised before the parser was ever consulted.
+  `FilePull.build_script`'s named call likewise carries the streaming
+  redesign's required `deadline:`; with pwsh present the gate runs 0-skip
+  green against the real parser.
 - Test support: the copy-pasted per-file RecordingClient is promoted to
   `test/support/recording_client.rb`, and
   `test/support/winrm_budget_helper.rb` is now loaded and called by real
   code — `test/unit/compute/winrm_budget_test.rb` pins the frozen ceilings
   for `Vhd#destroy` (one shell) and the DVD-drive write (one shell carrying
   its own fresh re-read) against the actual request/model paths.
+- fetch_url_to_path streams. The host-side pull ran
+  Invoke-WebRequest -PassThru -OutFile, which buffers the whole response in
+  wsmprovhost's working set (245 MB for the boot ISO) and then paid a second
+  full read of the file for Get-FileHash; on a cluster shared volume that is
+  half a gigabyte of I/O for one verified file. The script now drives a
+  System.Net.HttpWebRequest itself: headers first (200 — 206 on a resume —
+  and the advertised length, refused before any body byte), the body streamed
+  in 128 KiB chunks at constant memory while SHA-256 is computed
+  incrementally, and a dead socket or short body resumed with HTTP Range from
+  the bytes already on disk (five attempts, exponential backoff) instead of
+  restarting the fifteen-minute ride. A PROGRESS line rides the error channel
+  every ~30 s so the WinRM Receive stream and any NAT see traffic, and the
+  script carries its own wall-clock deadline (default: 128 KiB/s budget + 300 s
+  slack, cap 7200 s) which the call's operation window always outlasts — the
+  slow pull now ends in the script's own named refusal with the .part removed,
+  not in a killed shell. The window computation additionally never falls below
+  the deadline plus a margin.
 - Every Fog::Compute.new paid two full PowerShell shells before useful work:
   connect() asked the endpoint's names, and the first cmdlet asked the
   PowerShell version. Both answers ride ONE probe now, asked lazily on the

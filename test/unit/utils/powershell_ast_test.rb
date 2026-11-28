@@ -68,6 +68,10 @@ class UnitPowershellAstTest < Minitest::Test
                   Fog::Hyperv::Utils::FilePull.build_script(
                     url: 'https://foreman.example.com/unattended/bootdisk/x.iso?token=a-b_c.d',
                     path: 'C:\ClusterStorage\Volume1\Virtual Machines\x.iso.part',
+                    # deadline: became a required keyword when the pull learned to
+                    # beat its own clock; the AST call follows it. Seconds, as the
+                    # request passes it.
+                    deadline: 900,
                     sha256: 'ab' * 32,
                     size: 245_159_168
                   )

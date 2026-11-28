@@ -104,10 +104,10 @@ class UnitPsQuoteSitesTest < Minitest::Test
   def test_the_pull_script_doubles_typographic_quotes_in_the_url
     url = "http://x/a#{CURLY}; Remove-Item C:\\VMs -Recurse; #{CURLY}"
     script = Fog::Hyperv::Utils::FilePull.build_script(
-      url: url, path: 'C:\bootdisk\x.iso', sha256: 'AB12', size: 7
+      url: url, path: 'C:\bootdisk\x.iso', sha256: 'AB12', size: 7, deadline: 60
     )
 
-    assert_includes script, "-Uri '#{doubled(url)}'"
+    assert_includes script, "::Create('#{doubled(url)}')"
   end
 
   def test_the_pull_script_doubles_typographic_quotes_in_the_path
@@ -117,7 +117,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
     # fetch_url_to_path (the url test above is the live F7 surface).
     path = "C:\\VMs\\web#{CURLY}1\\x.iso"
     script = Fog::Hyperv::Utils::FilePull.build_script(
-      url: 'http://x/a.iso', path: path, sha256: 'AB12', size: 7
+      url: 'http://x/a.iso', path: path, sha256: 'AB12', size: 7, deadline: 60
     )
 
     assert_includes script, "$fogPart = '#{doubled(path)}.part'"
@@ -126,10 +126,10 @@ class UnitPsQuoteSitesTest < Minitest::Test
 
   def test_the_pull_script_still_doubles_the_ascii_apostrophe
     script = Fog::Hyperv::Utils::FilePull.build_script(
-      url: "http://x/O'Brien.iso", path: "C:\\a\\O'Brien.iso", sha256: 'AB12', size: 7
+      url: "http://x/O'Brien.iso", path: "C:\\a\\O'Brien.iso", sha256: 'AB12', size: 7, deadline: 60
     )
 
-    assert_includes script, "-Uri 'http://x/O''Brien.iso'"
+    assert_includes script, "::Create('http://x/O''Brien.iso')"
   end
 
   # --- the boot-order request JSON ------------------------------------------
