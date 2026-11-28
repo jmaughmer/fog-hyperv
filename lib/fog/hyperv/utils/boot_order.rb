@@ -50,6 +50,19 @@ module Fog::Hyperv
       # a firmware path, not a device this API addresses.
       REQUESTABLE = %w[HardDiskDrive DvdDrive VMNetworkAdapter].freeze
 
+      # Gen1 answers the same three classes under the BIOS firmware's own
+      # tokens: a BIOS boot order is not device objects but an ordered list of
+      # class strings — Get-VMBios answers 'Floppy', 'CD', 'IDE',
+      # 'LegacyNetworkAdapter', and Set-VMBios -BootOrder takes one COMPLETE
+      # ordered list of them, the replace-the-whole-order trap the UEFI path
+      # already documents. The map is the request's class vocabulary translated
+      # for the BIOS branch; a BIOS entry names no device, so a DvdDrive Id
+      # pair has no BIOS meaning — the script refuses it rather than guessing
+      # which CD drive a Gen1 VM with two means (the firmware cannot tell them
+      # apart either). 'Floppy' has no fog class to map from and simply rides
+      # the preserved tail, like every entry the request does not name.
+      BIOS_CLASSES = { 'HardDiskDrive' => 'IDE', 'DvdDrive' => 'CD', 'VMNetworkAdapter' => 'LegacyNetworkAdapter' }.freeze
+
       # Decode a script's own ConvertTo-Json body the way the transport decodes
       # the answers it parses: uncamelized, symbol-keyed rows. The boot-order
       # scripts render JSON themselves (the batch has to end in one render no
@@ -155,14 +168,55 @@ module Fog::Hyperv
           SCRIPT
         end
 
-        # Read the current UEFI boot order as an ordered, flat list. Gen1 refuses
-        # on its own: Get-VMFirmware errors there, and $ErrorActionPreference is
-        # Stop, so the caller gets a PSError naming the cmdlet's Gen 1 complaint.
+        # Nest a rendered half inside the generation branch, two spaces in.
+        def indent(script)
+          script.lines.map { |line| "  #{line}" }.join
+        end
+
+        # Read the VM's boot order as one ordered, flat list on either
+        # firmware: the UEFI entries for a Gen2 VM, the BIOS class tokens for
+        # a Gen1 VM, in the same row shape (BIOS rows carry the token as both
+        # boot_type 'BiosDevice' companion values and device_id, and an empty
+        # firmware_path — a BIOS entry addresses a class, not a device).
         def build_read_script
+          <<~SCRIPT
+            if ($VM.Generation -eq 1) {
+            #{indent(bios_read_half)}
+            } else {
+            #{indent(uefi_read_half)}
+            }
+          SCRIPT
+        end
+
+        def uefi_read_half
           <<~SCRIPT
             $fogBoot = @(($VM | Get-VMFirmware).BootOrder)
             #{identity_functions}
             #{rows_render}
+          SCRIPT
+        end
+
+        def bios_read_half
+          <<~SCRIPT
+            $fogBios = @((Get-VMBios -VM $VM).BootOrder)
+            #{bios_rows_render}
+          SCRIPT
+        end
+
+        # Render the BIOS order ($fogBios) as rows in the UEFI read's shape.
+        def bios_rows_render
+          <<~SCRIPT
+            $fogI = 0
+            ConvertTo-Json -Compress -InputObject @(foreach ($fogB in $fogBios) {
+              $fogI++
+              [PSCustomObject]@{
+                Position     = $fogI
+                BootType     = 'BiosDevice'
+                DeviceText   = [string]$fogB
+                DeviceId     = [string]$fogB
+                FirmwarePath = ''
+              }
+            })
           SCRIPT
         end
 
@@ -177,7 +231,57 @@ module Fog::Hyperv
         def build_set_script(requests)
           json = Fog::Hyperv::Utils::PsQuote.escape(Fog::JSON.encode(requests))
 
-          "#{write_half(json)}#{verify_half}"
+          <<~SCRIPT
+            if ($VM.Generation -eq 1) {
+            #{indent(bios_set_half(json))}
+            } else {
+            #{indent("#{write_half(json)}#{verify_half}")}
+            }
+          SCRIPT
+        end
+
+        # The Gen1 reorder in one script, mirroring the UEFI contract: capture
+        # the full current order, front-load the requested classes (fog classes
+        # translated to BIOS tokens), keep every other entry in place, write in
+        # ONE Set-VMBios, read back, and restore + raise on any disagreement —
+        # a failed attempt never leaves the VM half-reordered on an order
+        # nobody verified.
+        def bios_set_half(json)
+          map_lines = BIOS_CLASSES.map { |klass, token| "  #{klass} = '#{token}'" }.join("\n")
+
+          <<~SCRIPT
+            $fogReq = ConvertFrom-Json -InputObject '#{json}'
+            if (@($fogReq | Where-Object { "$($_.Id)" }).Count -gt 0) {
+              throw 'Gen 1 BIOS boot order addresses device classes, not drives: a DvdDrive Id pair has no BIOS meaning'
+            }
+            $fogMap = @{
+            #{map_lines}
+            }
+            $fogBios = @((Get-VMBios -VM $VM).BootOrder)
+            $fogOrig = @($fogBios)
+            $fogFront = New-Object System.Collections.Generic.List[string]
+            foreach ($fogR in @($fogReq)) {
+              $fogTok = $fogMap[$fogR.Class]
+              if ($null -eq $fogTok) { throw "the Gen 1 BIOS boot order cannot place class $($fogR.Class)" }
+              if ($fogBios -notcontains $fogTok) {
+                throw "this VM's BIOS boot order carries no entry for $($fogR.Class) ($fogTok)"
+              }
+              $fogFront.Add($fogTok)
+            }
+            $fogRest = @($fogBios | Where-Object { -not $fogFront.Contains($_) })
+            $fogNew = @(@($fogFront) + $fogRest)
+            Set-VMBios -VM $VM -BootOrder $fogNew
+            $fogAfter = @((Get-VMBios -VM $VM).BootOrder)
+            if (($fogAfter -join ',') -ne ($fogNew -join ',')) {
+              $fogRestored = $true
+              try { Set-VMBios -VM $VM -BootOrder $fogOrig } catch { $fogRestored = $false }
+              $fogWord = if ($fogRestored) { 'restored' } else { 'NOT restorable' }
+              throw "Set-VMBios read back ($($fogAfter -join ',')) instead of ($($fogNew -join ','));" +
+                    " the previous order ($($fogOrig -join ',')) was $fogWord"
+            }
+            $fogBios = @($fogAfter)
+            #{bios_rows_render}
+          SCRIPT
         end
 
         # Capture the current order, compute the complete expected sequence

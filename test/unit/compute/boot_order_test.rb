@@ -255,4 +255,70 @@ class UnitBootOrderTest < Minitest::Test
     assert_raises(ArgumentError) { call_set(order: [{ 'DvdDrive' => DVD_ID, 'extra' => 1 }]) }
     assert_empty @client.list_calls
   end
+  # --- Gen 1: the BIOS boot order rides the same two requests --------------------
+
+  # The generation branch lives inside the script: a Gen1 VM answers with its
+  # BIOS class tokens, a Gen2 VM with its UEFI entries, both in one row shape —
+  # the caller's vocabulary is fog classes either side, and the caller never
+  # has to know which firmware it is talking to to READ the order.
+  # rubocop:disable-next Minitest/MultipleAssertions
+  def test_the_read_branches_on_generation_inside_one_script
+    call_get
+
+    assert_includes script, 'if ($VM.Generation -eq 1)'
+    assert_includes script, '$fogBios = @((Get-VMBios -VM $VM).BootOrder)'
+    assert_includes script, '$fogBoot = @(($VM | Get-VMFirmware).BootOrder)'
+    assert_includes script, "BootType     = 'BiosDevice'"
+  end
+
+  # A decoded BIOS row keeps the UEFI row's shape: the token is the id,
+  # firmware_path stays empty — a BIOS entry addresses a class, not a device.
+  def test_a_bios_row_decodes_in_the_uefi_shape
+    @client.verdict = '[{"Position":1,"BootType":"BiosDevice","DeviceText":"CD",' \
+                      '"DeviceId":"CD","FirmwarePath":""}]'
+
+    row = call_get.first
+
+    assert_equal 'BiosDevice', row[:boot_type]
+    assert_equal 'CD', row[:device_id]
+    assert_equal '', row[:firmware_path]
+  end
+
+  # The Gen1 write is the same contract in BIOS vocabulary: classes mapped to
+  # tokens, the requested front over the rest of the captured order, ONE
+  # Set-VMBios for the complete list, and a read-back that restores the
+  # captured order on any disagreement — a BIOS write replaces the whole order
+  # too, so the whole-order trap is the same trap and the restore promise is
+  # the same promise.
+  # rubocop:disable-next Minitest/MultipleAssertions
+  def test_the_gen1_write_maps_classes_writes_once_and_restores_on_mismatch
+    call_set(order: %w[DvdDrive HardDiskDrive])
+
+    assert_includes script, "HardDiskDrive = 'IDE'"
+    assert_includes script, "DvdDrive = 'CD'"
+    assert_includes script, "VMNetworkAdapter = 'LegacyNetworkAdapter'"
+    assert_includes script, 'Set-VMBios -VM $VM -BootOrder $fogNew'
+    assert_includes script, 'Set-VMBios -VM $VM -BootOrder $fogOrig',
+                    'the mismatch path puts the captured order back before it raises'
+    assert_includes script, '-not $fogFront.Contains($_)',
+                    'entries the request did not name keep their place behind the front'
+  end
+
+  # A BIOS order addresses classes, never one drive: a DvdDrive Id pair is
+  # refused by the Gen1 branch rather than silently widened to the whole CD
+  # class, because which drive the caller meant is a fact the Gen1 firmware
+  # cannot hold.
+  def test_the_gen1_branch_refuses_a_dvd_drive_id_pair
+    call_set(order: [{ 'DvdDrive' => DVD_ID }])
+
+    assert_includes script, 'Id pair has no BIOS meaning'
+  end
+
+  # A requested class the BIOS order does not carry cannot be moved, and
+  # inventing an entry would be a firmware write nobody verified against.
+  def test_the_gen1_branch_refuses_a_class_the_bios_order_does_not_carry
+    call_set(order: ['VMNetworkAdapter'])
+
+    assert_includes script, 'carries no entry for'
+  end
 end

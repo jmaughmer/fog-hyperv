@@ -121,6 +121,16 @@
   role, which a node's stale payload cannot say after a move — lives on
   #cluster_role and #clustered?, and destructive gates ask THAT; #reload
   re-asks the role and refreshes the flag with the payload.
+- get_vm_boot_order / set_vm_boot_order now answer Gen1 VMs as well as
+  Gen2: the scripts branch on the VM's generation in one shell, a BIOS order
+  reading as rows with boot_type BiosDevice and its class token as the id,
+  and a BIOS write mapping the same fog classes to the firmware's tokens
+  (HardDiskDrive is IDE, DvdDrive is CD, VMNetworkAdapter is
+  LegacyNetworkAdapter). The Gen1 write keeps the UEFI contract whole: one
+  complete Set-VMBios list, the requested classes in front, every un-named
+  entry behind in place, a read-back that restores the captured order and
+  raises on disagreement, and refusals for a DvdDrive Id pair or a class the
+  BIOS order does not carry — a BIOS entry addresses a class, never one drive.
 - Cluster networks, quorum and available-disks read surface is dropped
   (ClusterNetwork(s), get_cluster_network, get_cluster_quorum,
   get_cluster_available_disk): no consumer in the gem or the plugin, and

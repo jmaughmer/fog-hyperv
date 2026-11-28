@@ -4,7 +4,8 @@ class Fog::Hyperv::Compute
   class Real
     require 'fog/hyperv/utils/boot_order'
 
-    # Read a Gen2 VM's UEFI boot order as an ordered list of flat entries.
+    # Read a VM's boot order as an ordered list of flat entries — the UEFI
+    # entries on a Gen2 VM, the BIOS class tokens on a Gen1 one.
     #
     #   get_vm_boot_order(vm_id: '1c51c4ee-...', computer_name: 'hv-node2')
     #   # => [{ position: 1, boot_type: 'Drive',
@@ -18,9 +19,11 @@ class Fog::Hyperv::Compute
     # set_vm_boot_order's contract needs to reason about an order without
     # re-deriving classes from prose.
     #
-    # A Gen1 VM refuses on its own: Get-VMFirmware errors there and the
-    # transport runs with $ErrorActionPreference=Stop, so the caller gets a
-    # PSError naming the cmdlet's Gen 1 complaint.
+    # On a Gen1 VM the same rows carry the BIOS firmware's answer instead:
+    # boot_type 'BiosDevice', device_text and device_id the class token
+    # ('CD', 'IDE', 'LegacyNetworkAdapter', 'Floppy'), firmware_path empty —
+    # a BIOS entry names a class, not a device, and set_vm_boot_order accepts
+    # those fog classes back mapped.
     #
     # No Mock of its own, like remove_file: the boot-order seam calls this
     # request and reads its answer through the request's own contract (the

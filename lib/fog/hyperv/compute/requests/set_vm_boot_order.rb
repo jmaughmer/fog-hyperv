@@ -4,8 +4,9 @@ class Fog::Hyperv::Compute
   class Real
     require 'fog/hyperv/utils/boot_order'
 
-    # Put the named classes at the front of a Gen2 VM's UEFI boot order,
-    # keeping every other entry that was already in it, in one write.
+    # Put the named classes at the front of a VM's boot order — UEFI order on
+    # a Gen2 VM, BIOS order on a Gen1 one — keeping every other entry that was
+    # already in it, in one write.
     #
     #   set_vm_boot_order(vm_id: '1c51c4ee-...',
     #                     order: ['HardDiskDrive', { 'DvdDrive' => drive_id }, 'VMNetworkAdapter'])
@@ -35,8 +36,14 @@ class Fog::Hyperv::Compute
     # Refusals before any traffic: an unknown or repeated class, an empty
     # order, a non-DVD class named by Id. Refusals from the script: a named
     # DvdDrive the VM does not have, or a requested class with no device on the
-    # VM to place. A Gen1 VM errors from Get-VMFirmware itself. Answers the new
-    # order in get_vm_boot_order's shape. No Mock, like remove_file.
+    # VM to place. On a Gen1 VM the same class names address the BIOS order
+    # (HardDiskDrive is IDE, DvdDrive is CD, VMNetworkAdapter is
+    # LegacyNetworkAdapter): the write is one complete Set-VMBios list with the
+    # same read-back-and-restore guarantee, a DvdDrive Id pair refuses (BIOS
+    # cannot tell two CD drives apart any more than this API can name which
+    # one a Gen1 pair would mean), and a class the BIOS order does not carry
+    # refuses rather than inventing an entry. Answers the new order in
+    # get_vm_boot_order's shape. No Mock, like remove_file.
     def set_vm_boot_order(vm_id:, order:, computer_name: nil, **_options)
       requests = Fog::Hyperv::Utils::BootOrder.normalize(order)
 
