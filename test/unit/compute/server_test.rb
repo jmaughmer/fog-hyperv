@@ -106,7 +106,6 @@ class UnitServerTest < Minitest::Test
     assert_equal 'MOCK-HOST', server.owner_node
   end
 
-
   # The cluster's own answer beats the payload: the VM fixtures say IsClustered is
   # false for mockvm2 while the role fixtures give it a role, and a role on the
   # cluster is what makes a machine fail over. Both sides are checked as exact

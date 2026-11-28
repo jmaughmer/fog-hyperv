@@ -594,8 +594,8 @@ class Fog::Hyperv::Compute
       # reload re-asks, so the memo goes with the other remembered answers.
       associations.delete(:security)
 
-      data = service.get_vm computer_name: computer_name, id: id,
-                          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      data = service.get_vm computer_name: computer_name, id: id, _return_fields: projection
       return unless data
 
       merge_attributes(data)

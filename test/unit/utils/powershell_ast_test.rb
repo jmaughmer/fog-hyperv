@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'English'
 require 'test_helper'
 
 # Real PowerShell AST validation for every script fog renders (fix S12).
@@ -28,7 +29,7 @@ class UnitPowershellAstTest < Minitest::Test
           (Get-Content -Raw $env:PSAST_FILE), [ref]$tokens, [ref]$errors) | Out-Null
         $errors | ForEach-Object { "{0}:{1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message }
         exit [Math]::Min($errors.Count, 120)' 2>&1`
-      [($?.exitstatus == 0), out.to_s.strip]
+      [$CHILD_STATUS.success?, out.to_s.strip]
     end
   ensure
     ENV.delete('PSAST_FILE')

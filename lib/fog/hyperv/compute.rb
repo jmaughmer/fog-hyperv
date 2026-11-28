@@ -325,6 +325,7 @@ module Fog::Hyperv
       def cluster_refusal_permanent?(error)
         error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010/i)
       end
+
       private
 
       # A form or a configuration file hands numbers over as strings, and the
@@ -373,6 +374,7 @@ module Fog::Hyperv
       rescue StandardError
         false
       end
+
       def method_missing(method, *args)
         if requests.find { |_, k| k == method }
           # handle_mock_response takes keyword arguments, and a request's arguments

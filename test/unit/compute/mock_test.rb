@@ -74,6 +74,7 @@ class UnitMockTest < Minitest::Test
 
   # Named after mock_files/get_vm_host.json on purpose: the frame name is what
   # the dispatch resolves.
+  # rubocop:disable-next Naming/AccessorMethodName -- the frame name IS the fixture
   def get_vm_host
     @client.send(:handle_mock_response)
   end

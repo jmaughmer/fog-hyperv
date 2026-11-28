@@ -434,9 +434,7 @@ module Fog::Hyperv::Utils::Winrm
     # check can be complete. The probe speaks only the configured endpoint
     # with a fixed script — it carries none of the caller's data, so nothing
     # is dialed that the configured set has not already authorized.
-    unless host.nil? || host.to_s.strip.empty? || %w[. localhost].include?(host.to_s.strip)
-      ensure_host_discovered!
-    end
+    ensure_host_discovered! unless host.nil? || host.to_s.strip.empty? || %w[. localhost].include?(host.to_s.strip)
 
     # The set check is the first statement that reads the name. Every value
     # that reaches this method comes from a caller that can carry
@@ -603,9 +601,7 @@ module Fog::Hyperv::Utils::Winrm
     # The version arm is only worth keeping when the machine said it in
     # numbers; a truncated or garbled answer leaves @ps_version to its own
     # dedicated probe.
-    if major.to_s.match?(/\A\d+\z/) && minor.to_s.match?(/\A\d+\z/)
-      @ps_version ||= { major: major.to_i, minor: minor.to_i }
-    end
+    @ps_version ||= { major: major.to_i, minor: minor.to_i } if [major, minor].all? { |arm| arm.match?(/\A\d+\z/) }
     [short.to_s, resolved.to_s].map { |name| name.empty? ? nil : name.downcase }
   rescue StandardError => e
     # The resolution is contained inside the script, so a raise here is the
@@ -659,9 +655,7 @@ module Fog::Hyperv::Utils::Winrm
     fqdn = URI.parse(@hyperv_endpoint.to_s).host
     hostname, resolved = discover_host_names(fqdn)
     @connections[hostname] ||= @connection if hostname
-    if resolved
-      @connections[resolved] ||= @connection
-    end
+    @connections[resolved] ||= @connection if resolved
     @local_hostname = hostname
     # Keep the discovery ANSWER, not only its side effects: this is the
     # endpoint's own report of which machine it is — short name and resolved
