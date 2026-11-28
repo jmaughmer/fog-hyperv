@@ -96,7 +96,7 @@ module Fog::Hyperv::Utils::Winrm
   # comparison shipped backwards — requested first — so a 5.1 host answered
   # false for 5 and a 6.x host answered true for 4.
   def ps_version?(version)
-    Gem::Version("#{ps_version[:major]}.#{ps_version[:minor]}") >= Gem::Version(version)
+    Gem::Version.new("#{ps_version[:major]}.#{ps_version[:minor]}") >= Gem::Version.new(version)
   end
 
   # Run a command on the Hyper-V system
