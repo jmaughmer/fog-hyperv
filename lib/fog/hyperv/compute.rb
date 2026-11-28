@@ -303,13 +303,33 @@ module Fog::Hyperv
       def supports_clusters?
         return @supports_clusters if instance_variable_defined?(:@supports_clusters)
 
-        @supports_clusters = begin
+        begin
           # run_wql already returns the first instance, and appends /* itself
-          run_wql('SELECT Name FROM MSCluster_ResourceGroup', _namespace: 'root/mscluster')[:name] && true
+          @supports_clusters = run_wql('SELECT Name FROM MSCluster_ResourceGroup', _namespace: 'root/mscluster')[:name] && true
         rescue StandardError => e
           logger.debug "Cluster support checking failed with #{e.class}: #{e.message}"
-          false
+          # A machine without the cluster namespace refuses the same way every
+          # time, and that answer belongs to the machine for the life of this
+          # client, so it is remembered — the standalone destroy gate stops
+          # paying a refused round trip on every attempt. A transport failure
+          # belongs to the LINK: remembering it would keep answering "no
+          # cluster" through a satellite drop that cleared a second later, so
+          # the next call re-asks. Anything unrecognized re-asks too — only a
+          # refusal the machine itself stated gets the memo.
+          return false unless cluster_refusal_permanent?(e)
+
+          @supports_clusters = false
         end
+      end
+
+      # Whether a failed mscluster probe is the machine's own standing answer:
+      # the namespace or the class it was asked for is not there. The host
+      # states that in the shell's stderr, so it reads from the error message.
+      # Transport failures (winrm/http/errno classes, socket and timeout
+      # errors) match nothing here and so re-ask, as do anything unrecognized:
+      # only a refusal the machine itself stated earns the memo.
+      def cluster_refusal_permanent?(error)
+        error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010/i)
       end
 
       # Does this build's connection path accept only hosts inside the

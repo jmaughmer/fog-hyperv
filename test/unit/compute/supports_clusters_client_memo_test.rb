@@ -46,6 +46,11 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
       @wql_calls << [query, _namespace]
       case @wql_answer
       when :rows then { name: 'Cluster Group' }
+      when :transient
+        raise Errno::ECONNRESET, 'Connection reset by peer'
+      when :denied
+        output = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'WSMAN: access denied', 1)
+        raise Fog::Hyperv::Errors::PSError.new(output, 'mscluster read refused')
       else
         output = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'WSMAN: invalid namespace', 1)
         raise Fog::Hyperv::Errors::PSError.new(output, 'mscluster read refused')
@@ -127,6 +132,32 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
   end
 
   # --- pins: behaviour that must not change (green on both trees) ------------------
+
+  # A transport failure is the LINK refusing, not the machine: remembering it
+  # would keep answering "no cluster" for the whole client session after a
+  # satellite drop that cleared seconds later. The next call re-asks, and an
+  # answer that then arrives is the remembered one.
+  def test_a_transport_failure_is_asked_again_instead_of_memoized
+    @client.wql_answer = :transient
+
+    assert_same false, @client.supports_clusters?, 'fail-closed while the link is down'
+
+    @client.wql_answer = :rows
+
+    assert_same true, @client.supports_clusters?, 'the link cleared, so the re-ask answers'
+    assert_equal 2, mscluster_probes, 'the transport failure earned no memo'
+  end
+
+  # An error that states neither the machine's standing answer (no namespace,
+  # no class) nor a transport failure re-asks too: only refusals the machine
+  # itself worded get remembered as that machine's answer.
+  def test_an_unrecognized_refusal_is_asked_again
+    @client.wql_answer = :denied
+
+    assert_same false, @client.supports_clusters?
+    assert_same false, @client.supports_clusters?
+    assert_equal 2, mscluster_probes, 'access denied says nothing about namespace membership'
+  end
 
   # The one call that IS made still asks exactly the measured query in the
   # measured namespace — the memo must not change what is asked, only how
