@@ -138,7 +138,12 @@ module Fog::Hyperv
         missing = args - opts.keys
         return if missing.none?
 
-        method = caller[0][/`.*'/][1..-2]
+        # base_label, not the caller string: Ruby 3.4 quotes frames as
+        # 'Class#method' where the old backtick regex parsed nil, so a missing
+        # option died on nil[1..-2] instead of naming the option (same class
+        # as the handle_mock_response fix below — every site naming a method
+        # from its frame reads the label now).
+        method = caller_locations(1, 1).first.base_label
         raise(ArgumentError, "#{missing.first} is required for #{method}") if missing.length == 1
         raise(ArgumentError, "#{missing[0...-1].join(', ')}, and #{missing[-1]} are required for #{method}") if missing.any?
       end
@@ -147,12 +152,15 @@ module Fog::Hyperv
         missing = args - opts.keys
         return if missing.length < args.length
 
-        method = caller[0][/`.*'/][1..-2]
+        method = caller_locations(1, 1).first.base_label
         raise(ArgumentError, "#{missing[0...-1].join(', ')}, or #{missing[-1]} is required for #{method}")
       end
 
       def requires_version(required_version)
-        method = caller[0][/`.*'/][1..-2].split('_')
+        # Every call computed the name from the frame, so on 3.4 the old parse
+        # did not just spoil the error message — it raised NoMethodError on
+        # nil for callers that passed the version check too.
+        method = caller_locations(1, 1).first.base_label.split('_')
         method = "#{method[0].capitalize}-#{Fog::Hyperv.camelize(method[1..].join('_'))}"
 
         raise Fog::Hyperv::Errors::VersionError.new(required_version, version, method) \

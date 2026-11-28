@@ -78,4 +78,65 @@ class UnitMockTest < Minitest::Test
   def get_vm_host
     @client.send(:handle_mock_response)
   end
+
+  # --- N11's owed direct exercise of the caller-derived resolution -----------
+  #
+  # The frame tests above still resolve through whatever caller-string format
+  # the HOST Ruby emits, so on a pre-3.4 runner they would also pass against
+  # the old regex parse — they pin the behavior, not the mechanism. These stub
+  # caller_locations itself: the resolution must come from the frame LABEL on
+  # every supported Ruby, never from parsing a caller string (the old code
+  # ignored the stub, read the real test-method frame, and named the wrong
+  # fixture on any Ruby at all). FakeFrame carries a label and no string form,
+  # because a string is exactly what must no longer be read.
+  FakeFrame = Struct.new(:base_label)
+
+  def test_the_fixture_comes_from_the_frame_label_not_a_parsed_caller_string
+    frames = [FakeFrame.new('get_cluster')]
+
+    answer = @client.stub(:caller_locations, ->(*_args) { frames }) do
+      @client.send(:handle_mock_response)
+    end
+
+    refute_empty answer, 'get_cluster.json must ride the label alone'
+  end
+
+  # The format fact the fix exists for, pinned: 3.4 quotes 'Class#method' and
+  # the old backtick regex sees nothing, so nil[1..-2] was the whole 3.4 Mock
+  # outage. If a future Ruby changes the backtrace format again this assertion
+  # stays true of the QUOTED form regardless — base_label is format-free.
+  def test_the_old_parse_could_never_read_a_3_4_frame_string
+    frame_34 = "lib/fog/hyperv/compute.rb:418:in 'Fog::Hyperv::Compute::Mock#servers'"
+    assert_nil frame_34[/`.*'/], 'the 3.4 frame carries no backtick: the old parse read nil'
+    assert_equal 'servers', "`servers'".slice(/`.*'/)[1..-2],
+                 'the pre-3.4 form the old parse was written against still parses'
+  end
+
+  # Shared#requires / #requires_version were the same bug class still sitting
+  # beside the fixed dispatch: on 3.4 a missing option raised NoMethodError on
+  # nil instead of the ArgumentError naming the option, and requires_version
+  # computed its name on EVERY call — so get_vm_group and friends died before
+  # the version check, for everyone. Same stub, same proof: the message names
+  # the LABEL, not the real frame the old parse would have read.
+  def test_missing_arguments_raise_the_argument_error_named_from_the_label
+    error = assert_raises ArgumentError do
+      @client.stub(:caller_locations, ->(*_args) { [FakeFrame.new('get_vm_group')] }) do
+        @client.send(:requires, {}, :id, :vm_id)
+      end
+    end
+
+    assert_includes error.message, 'get_vm_group'
+    assert_includes error.message, 'id'
+    assert_includes error.message, 'vm_id'
+  end
+
+  def test_requires_version_names_the_request_from_the_label_for_every_caller
+    error = assert_raises Fog::Hyperv::Errors::VersionError do
+      @client.stub(:caller_locations, ->(*_args) { [FakeFrame.new('get_vm_host_cluster')] }) do
+        @client.send(:requires_version, '99.0')
+      end
+    end
+
+    assert_includes error.message, 'Get-VmHostCluster requires at least Hyper-V v99.0'
+  end
 end

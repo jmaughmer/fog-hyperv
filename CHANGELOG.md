@@ -1,5 +1,14 @@
 ## Unreleased
 
+- Every method name read from a caller frame now uses
+  `caller_locations(1, 1).first.base_label`, not the pre-3.4 caller string.
+  `Mock#handle_mock_response` was fixed first; this completes the class:
+  `Shared#requires` raised `NoMethodError` on `nil` instead of the
+  `ArgumentError` naming the missing option on Ruby 3.4, and
+  `Shared#requires_version` computed its name on EVERY call, so requests like
+  `get_vm_group` died before the version check even passed. The owed caller-
+  path regression tests landed with it (mock_test.rb stubs `caller_locations`
+  so the label-vs-string proof holds on every supported Ruby, not just 3.4).
 - Every Fog::Compute.new paid two full PowerShell shells before useful work:
   connect() asked the endpoint's names, and the first cmdlet asked the
   PowerShell version. Both answers ride ONE probe now, asked lazily on the
