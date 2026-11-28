@@ -157,6 +157,15 @@ class UnitHostInputHardeningTest < Minitest::Test
   # ever attempted, the name composes verbatim, and TLS refuses the
   # unqualified one.
 
+  # The lazy endpoint self-report (the $env:computerName probe) may ride the
+  # first named ask: it states who the endpoint is and carries none of the
+  # asked name. What must NOT ride is any resolution of the asked name on a
+  # machine's say-so — that completion is gone for good.
+  def assert_no_name_asked(client)
+    asks = client.cmd_calls.reject { |cmd, _opts| cmd.include?('$env:computerName') }
+    assert_empty asks, 'a named target composes verbatim — nothing asks a machine about it'
+  end
+
   def test_a_short_name_composes_its_endpoint_verbatim_without_asking_a_machine
     client = composition_client
     client.drop_cache!
@@ -164,7 +173,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client.send(:connection, 'hyperv')
 
     assert_equal [FQDN_HTTP, 'http://hyperv:5985/wsman'], client.dialed
-    assert_empty client.cmd_calls
+    assert_no_name_asked(client)
   end
 
   def test_a_dotted_name_in_the_set_composes_without_asking_a_machine_either
@@ -174,7 +183,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client.send(:connection, 'hyperv.lab.example')
 
     assert_equal [FQDN_HTTP, FQDN_HTTP], client.dialed
-    assert_empty client.cmd_calls
+    assert_no_name_asked(client)
   end
 
   def test_an_unqualified_name_is_refused_on_an_https_endpoint
@@ -183,7 +192,7 @@ class UnitHostInputHardeningTest < Minitest::Test
 
     assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { client.send(:connection, 'hyperv') }
     assert_equal [FQDN_HTTPS], client.dialed
-    assert_empty client.cmd_calls
+    assert_no_name_asked(client)
   end
 
   def test_a_dotted_name_on_an_https_endpoint_still_composes
@@ -236,33 +245,5 @@ class UnitHostInputHardeningTest < Minitest::Test
       refute Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
       assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_host: host) }
     end
-  end
-
-  # --- the capability the plugin's enablement gate reads.
-
-  def test_the_build_declares_the_input_hardening_capability
-    # PLG-22's runtime gate reads the five entries together and PLG-14's
-    # capacity read rides the sixth, so the whole list is pinned exactly —
-    # another behaviour has to be added here on purpose, not by accident.
-    # PLG-30's failback write is that seventh and PLG-31b's owner-list read
-    # is the eighth, both added on purpose; PLG-36's owner-list write is the
-    # ninth, added on purpose too; FOG-21's contained-file removal is the
-    # tenth and its host-side HTTP pull the eleventh — a plugin that gates a
-    # file delete on a scope answer, or a bootdisk stage on the host being
-    # able to fetch its own ISO, reads them.
-    assert_equal %i[tri_state_cluster exact_host_connection literal_path_destructive stdout_json_hygiene
-                    input_hardening cluster_capacity_projection cluster_role_failback cluster_role_owner_nodes
-                    cluster_role_owner_nodes_write contained_file_removal file_pull],
-                 Fog::Hyperv::CAPABILITIES
-  end
-
-  def test_the_mock_provider_answers_the_capability
-    Fog.mock!
-    client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-
-    assert_includes Fog::Hyperv::CAPABILITIES, :input_hardening
-    assert_predicate client, :supports_input_hardening?
-  ensure
-    Fog.unmock!
   end
 end

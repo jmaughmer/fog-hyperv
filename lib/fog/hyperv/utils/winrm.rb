@@ -92,8 +92,11 @@ module Fog::Hyperv::Utils::Winrm
   # Check if the PowerShell version is newer than the value specified
   # @param version [String] a semver version to check if powershell matches
   # @returns [Boolean] is the running PowerShell newer than the given version
+  # Whether THIS machine runs at least the requested PowerShell version. The
+  # comparison shipped backwards — requested first — so a 5.1 host answered
+  # false for 5 and a 6.x host answered true for 4.
   def ps_version?(version)
-    Gem::Version(version) >= Gem::Version("#{ps_version[:major]}.#{ps_version[:minor]}")
+    Gem::Version("#{ps_version[:major]}.#{ps_version[:minor]}") >= Gem::Version(version)
   end
 
   # Run a command on the Hyper-V system
@@ -237,6 +240,7 @@ module Fog::Hyperv::Utils::Winrm
   #
   # @return [Array(String)] the names the endpoint answered for itself
   def local_host_names
+    ensure_host_discovered!
     @local_host_names
   end
 
@@ -268,6 +272,11 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   def ps_version
+    return @ps_version if @ps_version
+
+    # The lazy self-report probe answers this question too; ask IT first, so
+    # the version can never cost a shell of its own beside the names.
+    ensure_host_discovered!
     @ps_version ||= run_cmd('$PSVersionTable.PSVersion', _ps_version: 1)
   end
 
@@ -420,11 +429,21 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   def connection(host)
-    # The set check is the FIRST statement of this method. Every value that
-    # reaches this method comes from a caller that can carry user-controlled
-    # data — the target computer of a command, or the computer_name a lazy load
-    # carries — and nothing below this line may run for a name outside the
-    # configured set: not the scan, not the composition, not endpoint_for.
+    # A named target may be the endpoint answering under a name the URL does
+    # not show, so the endpoint's lazy self-report must stand before the set
+    # check can be complete. The probe speaks only the configured endpoint
+    # with a fixed script — it carries none of the caller's data, so nothing
+    # is dialed that the configured set has not already authorized.
+    unless host.nil? || host.to_s.strip.empty? || %w[. localhost].include?(host.to_s.strip)
+      ensure_host_discovered!
+    end
+
+    # The set check is the first statement that reads the name. Every value
+    # that reaches this method comes from a caller that can carry
+    # user-controlled data — the target computer of a command, or the
+    # computer_name a lazy load carries — and nothing below the check may run
+    # for a name outside the configured set: not the scan, not the
+    # composition, not endpoint_for.
     if host.nil? || host.to_s.strip.empty?
       # A bare call is the documented "configured endpoint" call (a command
       # with no target computer); it carries no name to check.
@@ -551,13 +570,16 @@ module Fog::Hyperv::Utils::Winrm
     opts
   end
 
-  # The names a machine answers to on the network: its own short name and the
-  # fully qualified one DNS gives it, read off the same $env:computerName and so
-  # asked for in one call - each shell.run is a command and a receive on the
-  # wire, and a connection that is brand new was paying for two of them before
-  # it could answer anything.
+  # The names a machine answers to on the network — its own short name and the
+  # fully qualified one DNS gives it — plus the PowerShell version it reports,
+  # all read off the same $env:computerName in ONE single-line probe. Each
+  # shell.run is a command and a receive on the wire, and the version used to
+  # cost a second full shell on the first cmdlet while the names used to cost
+  # one on every connect; both answers now ride the one call, which runs
+  # lazily (see ensure_host_discovered!) so a client that only ever speaks WQL
+  # pays no PowerShell shell at all.
   #
-  # The resolution rides inside its own try (FOG-29): a machine whose own name
+  # The resolution rides inside its own try: a machine whose own name
   # does not resolve answers that arm empty and STILL answers the short name.
   # One throw used to take both names down with it, and the alias the short
   # name carries is the one an IP- or CNAME-addressed endpoint needs most.
@@ -568,18 +590,25 @@ module Fog::Hyperv::Utils::Winrm
   #   own name does not resolve, or both when nothing came back — a blank answer
   #   or a call that died outright
   def discover_host_names(fqdn)
-    names = run_cmd(
+    answer = run_cmd(
       '$fogShort = $env:computerName; ' \
       'try { $fogFq = [System.Net.Dns]::GetHostByName($env:computerName).Hostname } ' \
       "catch { $fogFq = '' }; " \
-      '$fogShort + "; " + $fogFq',
+      '$fogShort + ";" + $fogFq + ";" + $PSVersionTable.PSVersion.Major + "." + $PSVersionTable.PSVersion.Minor',
       _target_computer: fqdn,
       _skip_json: true,
       _ps_version: 1
-    ).stdout.to_s.lines.first.to_s.split(';', 2).map { |name| name.strip.downcase }.map { |name| name unless name.empty? }
-    names
+    ).stdout.to_s.lines.first.to_s.split(';', 4)
+    short, resolved, major, minor = answer.map { |part| part.to_s.strip }
+    # The version arm is only worth keeping when the machine said it in
+    # numbers; a truncated or garbled answer leaves @ps_version to its own
+    # dedicated probe.
+    if major.to_s.match?(/\A\d+\z/) && minor.to_s.match?(/\A\d+\z/)
+      @ps_version ||= { major: major.to_i, minor: minor.to_i }
+    end
+    [short.to_s, resolved.to_s].map { |name| name.empty? ? nil : name.downcase }
   rescue StandardError => e
-    # FOG-29 contained the resolution inside the script, so a raise here is the
+    # The resolution is contained inside the script, so a raise here is the
     # CALL dying (transport, shell), not a name that would not resolve. The
     # extra names are worth one call, not a refused connection: the connection
     # is already registered under the endpoint's own name, so a host whose
@@ -601,33 +630,45 @@ module Fog::Hyperv::Utils::Winrm
     connection.logger.level = :error
     @connections[fqdn] = connection
 
-    # Add the local host's names to the connection; discovery answers nil for a
-    # host that will not answer, so the connection stands either way
-    hostname, resolved = discover_host_names(fqdn)
-    @connections[hostname] ||= connection if hostname
-    if resolved
-      @connections[resolved] ||= connection
-      fqdn = resolved
-    end
-
     if endpoint == @hyperv_endpoint
       @connection = connection
       @connections['.'] = connection
       @connections['localhost'] = connection
-      @local_hostname = hostname
-      # FOG-27: keep the discovery ANSWER, not only its side effects. This
-      # is the endpoint's own report of which machine it is — the short
-      # name and the name it resolves to, downcased, exactly as
-      # discover_host_names answered them, nothing asked that the
-      # connection did not already learn. Callers that must decide whether
-      # a node name IS this machine need these: a URL host of 10.0.0.5
-      # names the machine to the network and to nobody else. Reassigned
-      # whole and frozen, so a caller can read the list without copying it
-      # and no later connect mutates what an earlier reader holds.
-      @local_host_names = [hostname, resolved].compact.uniq.freeze
     end
 
+    # The endpoint's self-report — the names it answers to and its PowerShell
+    # version — is NOT asked here: one shell on every connect left a client
+    # that only speaks WQL paying for a shell it never needed. It rides the
+    # first call that must name a machine (see ensure_host_discovered!).
     connection
+  end
+
+  # Ask the endpoint once, lazily, for the names it answers to and its
+  # PowerShell version, and register what it answers as aliases of its
+  # connection. The flag is set before the dial so a machine that dies on the
+  # question is asked once per client, the way connect() used to ask it once;
+  # a client whose endpoint answers nothing simply keeps the URL host as its
+  # only name. Callers that trigger this: connection() for any named target,
+  # local_host_names, and ps_version when no earlier probe answered it.
+  def ensure_host_discovered!
+    return if instance_variable_defined?(:@host_names_asked)
+
+    @host_names_asked = true
+    return unless @connection
+
+    fqdn = URI.parse(@hyperv_endpoint.to_s).host
+    hostname, resolved = discover_host_names(fqdn)
+    @connections[hostname] ||= @connection if hostname
+    if resolved
+      @connections[resolved] ||= @connection
+    end
+    @local_hostname = hostname
+    # Keep the discovery ANSWER, not only its side effects: this is the
+    # endpoint's own report of which machine it is — short name and resolved
+    # name, downcased, exactly as answered. Reassigned whole and frozen, so a
+    # caller can read the list without copying it and nothing mutates what an
+    # earlier reader holds.
+    @local_host_names = [hostname, resolved].compact.uniq.freeze
   end
 
   # A connection carrying ONE wider operation window (FOG-35, whole-fork review).

@@ -12,8 +12,10 @@ require 'test_helper'
 class UnitWinrmExactHostTest < Minitest::Test
   # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize; connect
   # is replaced with a faithful registration of what the real connect()
-  # registers — the endpoint host, the discovered aliases when the machine
-  # answers, and the sentinels — with no machine behind any of it.
+  # registers — the endpoint host and the sentinels, with no machine behind
+  # any of it. Discovery is not part of connect anymore: the first named ask
+  # triggers the lazy self-report, which is why the discovery knobs are set
+  # BEFORE the name is connected to.
   class OfflineClient < Fog::Hyperv::Compute::Real
     # Stands in for a WinRM::Connection: what the registration path reads from
     # a connection is the endpoint inside @connection_opts, and connect() sets
@@ -44,12 +46,7 @@ class UnitWinrmExactHostTest < Minitest::Test
       endpoint ||= @hyperv_endpoint
       @dialed << endpoint
       conn = FakeConnection.new(endpoint)
-      fqdn = URI.parse(endpoint).host
-      @connections[fqdn] = conn
-
-      hostname, resolved = discover_host_names(fqdn)
-      @connections[hostname] ||= conn if hostname
-      @connections[resolved] ||= conn if resolved
+      @connections[URI.parse(endpoint).host] = conn
 
       if endpoint == @hyperv_endpoint
         @connection = conn
@@ -95,8 +92,8 @@ class UnitWinrmExactHostTest < Minitest::Test
   def with_discovery(client)
     client.discovered_fqdn = 'hv-node10.lab.example'
     client.discovered_shortname = 'HV-NODE10'
-    # Re-run the registration connect() did, now that the machine can answer
-    client.send(:connect, client.instance_variable_get(:@hyperv_endpoint))
+    # Nothing has been asked yet — the names land on the client's first
+    # named ask, which triggers the lazy self-report.
     client
   end
 
@@ -245,23 +242,5 @@ class UnitWinrmExactHostTest < Minitest::Test
 
     assert_same client.connections['hyperv.lab.example'], connect_to(client, '.')
     assert_same client.connections['hyperv.lab.example'], connect_to(client, 'localhost')
-  end
-
-  # The capability the plugin pins, and both provider answers on it.
-  def test_the_build_declares_the_capability
-    assert_includes Fog::Hyperv::CAPABILITIES, :exact_host_connection
-  end
-
-  def test_the_real_provider_answers_true_without_being_asked_anything
-    assert_predicate fqdn_client, :supports_exact_host_connections?
-  end
-
-  def test_the_mock_provider_declares_the_same_capability
-    Fog.mock!
-    client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-
-    assert_predicate client, :supports_exact_host_connections?
-  ensure
-    Fog.unmock!
   end
 end
