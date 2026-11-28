@@ -9,6 +9,10 @@
   `get_vm_group` died before the version check even passed. The owed caller-
   path regression tests landed with it (mock_test.rb stubs `caller_locations`
   so the label-vs-string proof holds on every supported Ruby, not just 3.4).
+- Test support: the PowerShell AST test named `ClusterRole.build_read_script`
+  with `mock-vm` from its first day, though the validator has always demanded
+  a canonical GUID — only the pwsh-less skips hid it, and the first run on a
+  pwsh-equipped host raised before the parser was ever consulted.
 - Every Fog::Compute.new paid two full PowerShell shells before useful work:
   connect() asked the endpoint's names, and the first cmdlet asked the
   PowerShell version. Both answers ride ONE probe now, asked lazily on the

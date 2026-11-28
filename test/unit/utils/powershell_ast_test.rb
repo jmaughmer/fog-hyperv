@@ -57,7 +57,13 @@ class UnitPowershellAstTest < Minitest::Test
     assert_parses 'ClusterCapacity.build_read_script',
                   Fog::Hyperv::Utils::ClusterCapacity.build_read_script
     assert_parses 'ClusterRole.build_read_script',
-                  Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: 'mock-vm')
+                  Fog::Hyperv::Utils::ClusterRole.build_read_script(
+                    # vm_id passes validate_role_identifier! — a canonical GUID,
+                    # like every real caller. The 'mock-vm' this first named was
+                    # never rejected only because the gate skipped wherever
+                    # pwsh was absent; the first pwsh-backed run caught it.
+                    vm_id: '1c51c4ee-df90-4cee-a9f7-218888711248'
+                  )
     assert_parses 'FilePull.build_script',
                   Fog::Hyperv::Utils::FilePull.build_script(
                     url: 'https://foreman.example.com/unattended/bootdisk/x.iso?token=a-b_c.d',
