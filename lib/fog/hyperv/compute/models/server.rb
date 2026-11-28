@@ -64,7 +64,7 @@ class Fog::Hyperv::Compute
       Dormant:                   15,
       SupportingEntityInError:   16,
       CreatingSnapshot:          32_768,
-      ApplyingSnapshot:          23_769,
+      ApplyingSnapshot:          32_769,
       DeletingSnapshot:          32_770,
       WaitingToStart:            32_771,
       MergingDisks:              32_772,

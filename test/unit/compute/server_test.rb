@@ -26,6 +26,19 @@ class UnitServerTest < Minitest::Test
     assert_equal :Ok, server.primary_operational_status.to_s.to_sym
   end
 
+  # ApplyingSnapshot is 32_769 in the snapshot status family (the codes are
+  # contiguous). The fork shipped 23_769, so a machine actually applying a
+  # snapshot decoded to the unknown code instead of the symbol.
+  def test_the_snapshot_status_codes_match_the_cim_family
+    enum = Fog::Hyperv::Compute::Server::VM_STATUS_ENUM_VALUES
+
+    assert_equal 32_768, enum[:CreatingSnapshot]
+    assert_equal 32_769, enum[:ApplyingSnapshot]
+    assert_equal 32_770, enum[:DeletingSnapshot]
+    assert_equal 32_771, enum[:WaitingToStart]
+    assert_equal 32_772, enum[:MergingDisks]
+  end
+
   # A clustered machine's owner is the role's OwnerNode, not the node it happened to
   # be read from: the fixtures put mockvm2 on mock-node2. The role is found by the
   # machine's GUID, because the real role group is named after the machine, not by a
