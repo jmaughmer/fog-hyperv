@@ -1,0 +1,90 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+
+# Real PowerShell AST validation for every script fog renders (fix S12).
+# Runs ALONGSIDE powershell_if_condition_test.rb (the source scan stays: it
+# covers every script under lib/ and runs where pwsh is absent, e.g. the lab
+# test box). Here scripts are BUILT through the same generators that ship them
+# down the wire, then parsed with System.Management.Automation.Language.Parser —
+# the parser PowerShell itself uses — via pwsh, which catches what a source scan
+# cannot (stray quotes, unterminated strings, the PLG-20 missing-paren class).
+class UnitPowershellAstTest < Minitest::Test
+  PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
+
+  def setup
+    skip 'pwsh not installed — PowerShell AST gate skipped (CI installs pwsh)' unless PWSH
+  end
+
+  # Returns [parses?, error_report]
+  def parse(script)
+    require 'tempfile'
+    Tempfile.create(['ast', '.ps1']) do |f|
+      f.write(script)
+      f.flush
+      ENV['PSAST_FILE'] = f.path
+      out = `#{PWSH} -NoProfile -Command '$tokens = $null; $errors = $null
+        [System.Management.Automation.Language.Parser]::ParseInput(
+          (Get-Content -Raw $env:PSAST_FILE), [ref]$tokens, [ref]$errors) | Out-Null
+        $errors | ForEach-Object { "{0}:{1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message }
+        exit [Math]::Min($errors.Count, 120)' 2>&1`
+      [($?.exitstatus == 0), out.to_s.strip]
+    end
+  ensure
+    ENV.delete('PSAST_FILE')
+  end
+
+  def assert_parses(name, script)
+    ok, report = parse(script)
+    assert ok, "PowerShell AST parse failed for #{name}:\n#{report}\n--- script ---\n#{script}"
+  end
+
+  def refute_parses(name, script)
+    ok, = parse(script)
+    refute ok, "expected the real PowerShell parser to reject #{name}"
+  end
+
+  def test_generated_scripts_parse_with_the_real_parser
+    require 'fog/hyperv'
+    assert_parses 'BootOrder.build_read_script',
+                  Fog::Hyperv::Utils::BootOrder.build_read_script
+    assert_parses 'ClusterCapacity.build_read_script',
+                  Fog::Hyperv::Utils::ClusterCapacity.build_read_script
+    assert_parses 'ClusterRole.build_read_script',
+                  Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: 'mock-vm')
+    assert_parses 'FilePull.build_script',
+                  Fog::Hyperv::Utils::FilePull.build_script(
+                    url: 'https://foreman.example.com/unattended/bootdisk/x.iso?token=a-b_c.d',
+                    path: 'C:\ClusterStorage\Volume1\Virtual Machines\x.iso.part',
+                    sha256: 'ab' * 32,
+                    size: 245_159_168
+                  )
+    # The PLG-20 owners-write verdict script: the deleted-then-restored
+    # powershell_if_condition_test.rb pins its shape; this parses it for real.
+    assert_parses 'ClusterRole.build_owner_nodes_script',
+                  Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node-a node-b]
+                  )
+  end
+
+  # Static hazard corpus: the shapes that broke before (PLG-20 joined-condition
+  # parse close, FOG-30 stray quote, unterminated strings).
+  def test_hazard_shapes_are_caught
+    refute_parses 'if missing parens', 'if -eq $true { "x" }'
+    refute_parses 'unterminated string', "Write-Output 'oops"
+    refute_parses 'dangling comparison after if-condition',
+                  "if ((A) -join '|') -eq ((B) -join '|') { 'applied' } else { 'refused' }"
+  end
+
+  # Extra PowerShell to parse, named by the caller (e.g. a lab's host-prep
+  # scripts). Opt-in through EXTRA_PS_DIR so this upstream-bound repo carries no
+  # path into a private sibling checkout.
+  def test_extra_powershell_dir_parses_when_given
+    dir = ENV.fetch('EXTRA_PS_DIR', '')
+    skip 'EXTRA_PS_DIR not set' if dir.empty?
+    skip "EXTRA_PS_DIR #{dir} does not exist" unless Dir.exist?(dir)
+    Dir[File.join(dir, '*.ps1')].each do |path|
+      assert_parses File.basename(path), File.read(path)
+    end
+  end
+end
