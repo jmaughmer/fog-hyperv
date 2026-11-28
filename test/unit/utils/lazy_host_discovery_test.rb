@@ -86,7 +86,8 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
 
   # Names AND version come back on the one probe: the first read that needs
   # the version must not open a shell of its own.
-  # rubocop:disable Minitest/MultipleAssertions -- the merge is pinned from both sides at once
+  # One probe, checked from both sides at once.
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_the_version_rides_the_names_probe
     assert_equal({ major: 5, minor: 1 }, @client.send(:ps_version))
 
@@ -97,7 +98,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_includes probe, '$PSVersionTable.PSVersion.Major'
     refute_includes @client.cmd_calls.map(&:first), '$PSVersionTable.PSVersion'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # The probe answers once per client: a second named ask, and a later
   # version read, both live off what the first one said.
@@ -113,19 +113,20 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # "Is this machine at least version X" reads from the machine's side: a
   # host at 5.1 IS a 5 (and a 5.1) host and IS NOT a 6 host — the comparison
   # shipped requested-first and answered the question backwards.
-  # rubocop:disable Minitest/MultipleAssertions -- both sides of the ordering, each at a boundary
+  # Both sides of the ordering, each at a boundary.
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_at_least_reads_from_the_machines_side
     assert @client.send(:ps_version?, '5')
     assert @client.send(:ps_version?, '5.1')
     refute @client.send(:ps_version?, '6')
     refute @client.send(:ps_version?, '5.2')
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # A machine that answers names but no version arm (older build, garbled
   # answer) keeps its aliases, and the version falls back to its own probe
   # — the merge may shortcut the version question, never break it.
-  # rubocop:disable Minitest/MultipleAssertions -- the fallback must hold names AND re-ask version
+  # The fallback must hold names AND re-ask version.
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_a_probe_without_the_version_arm_falls_back_to_the_version_probe
     @client.probe_stdout = "HV-NODE1; hv-node1.example.com\r\n"
 
@@ -134,5 +135,4 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_includes @client.cmd_calls.map(&:first), '$PSVersionTable.PSVersion'
     assert_equal ['hv-node1', 'hv-node1.example.com'], @client.local_host_names
   end
-  # rubocop:enable Minitest/MultipleAssertions
 end

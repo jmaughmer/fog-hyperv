@@ -47,6 +47,8 @@ class UnitPowershellAstTest < Minitest::Test
     refute ok, "expected the real PowerShell parser to reject #{name}"
   end
 
+  # One shipped script per hazard class, walked whole.
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
 
