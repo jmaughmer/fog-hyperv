@@ -134,6 +134,30 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman') }
   end
 
+  # Two shapes carry a certificate subject without dots, and the dotted-name
+  # rule must not punish them: an IPv6 literal spells its subject in
+  # brackets — nothing is left to qualify — and any name at all once the
+  # operator has taken peer verification off the table on purpose.
+  def test_an_ipv6_literal_is_qualified_enough_for_https
+    client = build(hyperv_endpoint: 'https://[2001:db8::1]:5986/wsman')
+
+    assert_equal ['https://[2001:db8::1]:5986/wsman'], client.dialed
+  end
+
+  def test_an_unqualified_https_name_rides_when_verification_is_off
+    # ssl_verify: false says "I am not asking what the certificate claims",
+    # and the name rule exists only for what it claims — refusing the name
+    # here would slam the very door the opt-out opens.
+    client = build(hyperv_endpoint: 'https://hv-node2:5986/wsman', hyperv_ssl_verify: false)
+
+    assert_equal ['https://hv-node2:5986/wsman'], client.dialed
+  end
+
+  def test_an_unqualified_https_name_is_still_refused_with_verification_on
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman', hyperv_ssl_verify: true) }
+  end
+
   # --- what must keep working: every real configuration composes and dials
   # exactly as before.
 

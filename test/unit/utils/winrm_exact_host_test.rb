@@ -243,4 +243,119 @@ class UnitWinrmExactHostTest < Minitest::Test
     assert_same client.connections['hyperv.lab.example'], connect_to(client, '.')
     assert_same client.connections['hyperv.lab.example'], connect_to(client, 'localhost')
   end
+
+  # ------------------------------------------------------------------ admission
+  #
+  # Two doors widen the set without opening it to the network at large: the
+  # operator's own :hyperv_allowed_hosts, and — for a client whose endpoint
+  # answers the mscluster probe — the cluster's own member list, read once
+  # from the endpoint that is already authorized. A name neither door claims
+  # stays refused: the answer to "may I point your credentials at this host"
+  # must still be a no for a stranger.
+  class AdmissionClient < OfflineClient
+    attr_accessor :clustered, :cluster_nodes
+
+    private
+
+    def run_cmd(cmd, _skip_json: false, **opts)
+      @cmd_calls << [cmd, opts]
+      return super unless cmd.include?('Get-ClusterNode')
+
+      raise 'WSMAN: the cluster read failed' if @cluster_nodes == :raise
+
+      # run_cmd answers the CALLER with parsed rows, not with shell text
+      Array(@cluster_nodes).map { |node| { name: node } }
+    end
+
+    def supports_clusters?
+      !!@clustered
+    end
+  end
+
+  def admission_client(**options)
+    AdmissionClient.new(
+      { hyperv_endpoint: FQDN_ENDPOINT, hyperv_username: 'u', hyperv_password: 'p' }.merge(options)
+    )
+  end
+
+  def cluster_reads(client)
+    client.cmd_calls.count { |cmd, _opts| cmd.include?('Get-ClusterNode') }
+  end
+
+  def test_an_allowed_host_connects_without_being_the_endpoint
+    client = admission_client(hyperv_allowed_hosts: ['hv-node2'])
+
+    connect_to(client, 'hv-node2')
+
+    assert_includes client.dialed, 'http://hv-node2:5985/wsman',
+                    'the operator-named peer composes on the endpoint\'s own scheme and port'
+  end
+
+  def test_a_name_on_neither_door_is_still_refused
+    client = admission_client(hyperv_allowed_hosts: ['hv-node2'])
+    client.clustered = false
+
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node3') }
+    assert_equal [FQDN_ENDPOINT], client.dialed
+  end
+
+  def test_an_allow_list_entry_carrying_payload_is_refused_at_build
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
+      admission_client(hyperv_allowed_hosts: ['node2;ipconfig'])
+    end
+  end
+
+  # The cluster door: the member list is the peer set a Cluster#hosts walk
+  # would read anyway, asked from the already-authorized endpoint unnamed —
+  # any node answers the same list, so widening admission for the peers does
+  # not widen the dial for the question.
+  def test_a_cluster_member_is_in_the_set_after_one_read
+    client = admission_client
+    client.clustered = true
+    client.cluster_nodes = %w[HV-NODE2 HV-NODE3]
+
+    connect_to(client, 'hv-node2')
+
+    assert_includes client.dialed, 'http://hv-node2:5985/wsman'
+    assert_equal 1, cluster_reads(client), 'the member list is read once, not once per lookup'
+
+    connect_to(client, 'HV-NODE3')
+
+    # the node fully qualified under the endpoint's own domain is the same
+    # machine spelled out, and the short-name rule reaches it
+    connect_to(client, 'hv-node2.lab.example')
+
+    assert_equal 1, cluster_reads(client)
+  end
+
+  def test_a_stranger_is_refused_even_by_a_clustered_endpoint
+    client = admission_client
+    client.clustered = true
+    client.cluster_nodes = ['HV-NODE2']
+
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'evil.example') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node9') }
+  end
+
+  # A standalone endpoint never spends the cluster read at all.
+  def test_a_standalone_endpoint_never_asks_the_node_list
+    client = admission_client
+    client.clustered = false
+
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
+    assert_equal 0, cluster_reads(client)
+  end
+
+  # A cluster read that fails answers no names and is not re-run per lookup:
+  # an endpoint that will not name its nodes is asked once for the life of
+  # the client, and the names it never named stay refused.
+  def test_a_failed_cluster_read_is_asked_once_and_refuses
+    client = admission_client
+    client.clustered = true
+    client.cluster_nodes = :raise
+
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node3') }
+    assert_equal 1, cluster_reads(client)
+  end
 end

@@ -62,8 +62,14 @@ module Fog
         # and an unqualified name on https is refused outright — a certificate
         # subject and a Kerberos service principal are host-qualified, and the
         # remote name completion this gem used to run answered exactly such a
-        # name by silently building a plain http endpoint for it.
-        def validate_endpoint!(value, request)
+        # name by silently building a plain http endpoint for it. Two shapes
+        # carry a subject without dots: a bracketed IPv6 literal (certificates
+        # name addresses in their subjectAltName, and so does the service
+        # principal), and any name at all once the operator has taken peer
+        # verification off the table on purpose (ssl_verify: false says "I am
+        # not asking what the certificate claims", and asking it anyway would
+        # refuse the opt-out at a door the opt-out was meant to open).
+        def validate_endpoint!(value, request, ssl_verify: true)
           unless value.is_a?(String)
             raise Fog::Hyperv::Errors::InvalidHostInput,
                   "#{request} takes one endpoint URL and got #{value.inspect}"
@@ -90,7 +96,8 @@ module Fog
           end
           validate_host_input!(host, "#{request} host (in #{value.inspect})")
 
-          if scheme.casecmp('https').zero? && !host.include?('.')
+          bracketed_ip = host.start_with?('[') && host.end_with?(']')
+          if scheme.casecmp('https').zero? && !host.include?('.') && !bracketed_ip && ssl_verify
             raise Fog::Hyperv::Errors::InvalidHostInput,
                   "#{request} got #{value.inspect}: an unqualified host on https carries no certificate " \
                   'subject and no Kerberos service principal that means what it says — name the machine ' \

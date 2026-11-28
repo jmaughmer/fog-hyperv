@@ -183,6 +183,22 @@ module Fog::Hyperv
         # stands — or forever, for a host that answers nothing — so the
         # reader is always a list a caller can match against.
         @local_host_names = [].freeze
+        # Verifying the peer's certificate on an https endpoint is the default: the
+        # blanket no_ssl_peer_verification this used to hardcode was set when the
+        # alternative failed every self-signed listener outright, and over a routed
+        # path an unverified listener is only as trustworthy as the nearest router.
+        # hyperv_ssl_verify: false is the deliberate opt-out, and an unquoted 0
+        # read out of YAML is the Integer, which Ruby counts as truthy — the
+        # number has to be matched as itself and not only as its string. It is
+        # settled BEFORE the endpoint check below because the opt-out changes the
+        # answer: an unqualified name on https is otherwise refused for what its
+        # certificate would claim, and verification off means nothing is asked
+        # of the certificate.
+        @hyperv_ssl_verify = case options.fetch(:hyperv_ssl_verify) { true }
+                             when false, 0, /\A(false|f|no|0)\z/i then false
+                             else true
+                             end
+
         # FOG-9: a host-shaped option is checked before it composes or carries
         # an endpoint, by the same rule the connection path uses later. A value
         # that survives to this point can name no shell metacharacter, no
@@ -190,11 +206,25 @@ module Fog::Hyperv
         # a TLS endpoint at all.
         @hyperv_endpoint = options[:hyperv_endpoint]
         if @hyperv_endpoint
-          Fog::Hyperv::Utils::HostInput.validate_endpoint!(@hyperv_endpoint, 'hyperv_endpoint')
+          Fog::Hyperv::Utils::HostInput.validate_endpoint!(
+            @hyperv_endpoint, 'hyperv_endpoint', ssl_verify: @hyperv_ssl_verify
+          )
         elsif options[:hyperv_host]
           Fog::Hyperv::Utils::HostInput.validate_host_input!(options[:hyperv_host], 'hyperv_host')
           @hyperv_endpoint = "http://#{options[:hyperv_host]}:5985/wsman"
         end
+        # The names a peer of this deployment answers WinRM on, beyond the
+        # endpoint and the cluster's own member list: an operator who points
+        # one client at a known set of machines says so here, and only names
+        # on this list (or the cluster's list) may a command target at all.
+        # Checked by the same host rule as the endpoint — a list entry
+        # carrying a metacharacter is a mistake, not a second grammar.
+        @hyperv_allowed_hosts = Array(options[:hyperv_allowed_hosts]).map(&:to_s)
+        @hyperv_allowed_hosts.each do |host|
+          Fog::Hyperv::Utils::HostInput.validate_host_input!(host, 'hyperv_allowed_hosts')
+        end
+        @hyperv_allowed_hosts.freeze
+
         @hyperv_username = options[:hyperv_username]
         @hyperv_password = options[:hyperv_password]
         @hyperv_realm = options[:hyperv_realm]
@@ -203,18 +233,6 @@ module Fog::Hyperv
         @hyperv_client_cert = options[:hyperv_client_cert]
         @hyperv_client_key = options[:hyperv_client_key]
         @hyperv_key_pass = options[:hyperv_key_pass]
-
-        # Verifying the peer's certificate on an https endpoint is the default: the
-        # blanket no_ssl_peer_verification this used to hardcode was set when the
-        # alternative failed every self-signed listener outright, and over a routed
-        # path an unverified listener is only as trustworthy as the nearest router.
-        # hyperv_ssl_verify: false is the deliberate opt-out, and an unquoted 0
-        # read out of YAML is the Integer, which Ruby counts as truthy — the
-        # number has to be matched as itself and not only as its string.
-        @hyperv_ssl_verify = case options.fetch(:hyperv_ssl_verify) { true }
-                             when false, 0, /\A(false|f|no|0)\z/i then false
-                             else true
-                             end
 
         # What :negotiate actually speaks is NTLM — ruby-winrm wraps NTLM tokens in
         # the Negotiate scheme and never attempts a Kerberos leg — and NTLM is

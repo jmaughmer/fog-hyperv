@@ -29,10 +29,15 @@ class UnitLongOperationConnectionTest < Minitest::Test
       @run_scripts = []
     end
 
+    # The client keeps ONE shell per connection open (persistent runspace
+    # reuse); the block-less shape is the real ruby-winrm API, so the
+    # connection itself stands as the shell and counts its opens.
     def shell(_type)
       @shell_opens += 1
-      yield self
+      self
     end
+
+    def close; end
 
     def run(script)
       @run_scripts << script
@@ -118,8 +123,14 @@ class UnitLongOperationConnectionTest < Minitest::Test
     @client.stub_the_variant = true
     @client.run_cmd('Get-Foo', _skip_json: true, _operation_timeout: 300)
 
-    assert_includes @client.variant.run_scripts.first, 'Get-Foo'
-    refute_includes @client.variant.run_scripts.first.to_s, '300',
+    # the shell's first run is its own opening (session settings); the
+    # command rides the run after it
+    script_runs = @client.variant.run_scripts.reject do |script|
+      script == Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS
+    end
+
+    assert_includes script_runs.first, 'Get-Foo'
+    refute_includes script_runs.first.to_s, '300',
                     'the number is a connection option; nothing about it belongs in the script text'
   end
 

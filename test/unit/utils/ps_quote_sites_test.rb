@@ -48,8 +48,10 @@ class UnitPsQuoteSitesTest < Minitest::Test
       @connection_opts = { endpoint: endpoint }
     end
 
+    # Persistent runspace reuse: the connection hands out one shell object
+    # and the client keeps it — the block-less shape is the real API.
     def shell(_kind)
-      yield @shell
+      @shell
     end
   end
 
@@ -194,8 +196,12 @@ class UnitPsQuoteSitesTest < Minitest::Test
   def test_the_by_id_filter_doubles_quotes_before_embedding
     @client.run_cmd('Get-VMHardDiskDrive', vmid: 'x', _by_id: "a#{CURLY}b'O")
 
-    assert_equal 1, @shell.runs.size
-    assert_includes @shell.runs.first, "Where-Object {$_.id -eq 'a#{CURLY}#{CURLY}b''O'}"
+    # the shell's opening (the settings run) is the one extra run W1 adds;
+    # the command itself still costs exactly one
+    script_runs = @shell.runs.reject { |run| run == Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS }
+
+    assert_equal 1, script_runs.size
+    assert_includes script_runs.first, "Where-Object {$_.id -eq 'a#{CURLY}#{CURLY}b''O'}"
   end
 
   # --- the cluster-role name gate and filter ---------------------------------
@@ -223,15 +229,5 @@ class UnitPsQuoteSitesTest < Minitest::Test
     script = Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: nil, name: 'Virtual Machine web 01')
 
     assert_includes script, "-Name 'Virtual Machine web 01'"
-  end
-
-  # --- the machine-folder cleanup script --------------------------------------
-
-  def test_the_folder_cleanup_script_doubles_typographic_quotes_in_the_path
-    script = Fog::Hyperv::Utils::DestructivePath.build_empty_folder_removal_script("C:\\VMs\\web#{CURLY}1")
-
-    # The path is embedded twice (enumerate, then delete): both must be safe.
-    assert_equal 2, script.scan("'C:\\VMs\\web#{CURLY}#{CURLY}1'").size,
-                 'both embeddings must carry the doubled quote'
   end
 end

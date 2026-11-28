@@ -40,6 +40,34 @@
   the request name and only switched formats at Ruby 4.0, but 3.4 already uses
   `'Class#method'` quoting, so every mocked request raised `NoMethodError`. It
   now reads `caller_locations(1, 1).first.base_label`, and CI tests Ruby 3.4.
+- Every cmdlet call opened its own WS-Man runspace and paid its five-to-six
+  round trips again — fatal on a high-latency link. The client keeps ONE open
+  shell per connection now, guarded by a per-connection mutex, and the session
+  settings ($ProgressPreference, $ErrorActionPreference, the advisory router)
+  ride the shell's opening exactly once because they are session state of a
+  runspace that outlives the call. A runspace the WinRM service forgot (shell
+  not found 2150858843, a reset socket, a dropped transport) closes, reopens,
+  and replays the current call — once, and only while no statement has run
+  yet, so no side effect ever runs twice. Compute#close hands every runspace
+  back; the WinRM service caps the shells one user may hold.
+- The PowerShell floor is 5.1 (every measured lab host runs Server 2025).
+  The PS 4.0-only 3>&1/4>&1 stream redirects and the version-branched
+  ADVISORY_ROUTER are gone; the router now rides every 5.1 render inside the
+  pscall as a piped cmdlet call ($variable form), which PowerShell accepts
+  where it refuses a redirect on a parenthesised or wrapped expression — the
+  shape the old wrap produced. ps_version? no longer re-branches on it.
+- The exact-host SSRF set widens through two doors, never to the network at
+  large: the operator's :hyperv_allowed_hosts option (each entry validated by
+  the same HostInput rules as the endpoint) and, for an endpoint that says it
+  heads a failover cluster, that cluster's own member list — read once from
+  the already-authorized endpoint via Get-ClusterNode, FQDNs under the
+  endpoint's own domain admitted, a failed read memoized empty so a
+  standalone host is asked once, not per lookup.
+- ssl_verify now settles before the endpoint is validated, so an
+  ssl_verify: false client may name a bracketed IPv6 endpoint (the validation
+  that accepted the brackets while the client still defaulted to verify-on
+  shipped a handshake that always failed); HostInput.validate_endpoint!
+  gained the ssl_verify: parameter that governs unqualified names.
 
 - Every single-build claim in the shipped comments now names the build its
   evidence was captured on (FOG-39, FOG-38's recorded follow-up). Thirteen

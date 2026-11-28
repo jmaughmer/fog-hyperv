@@ -31,8 +31,10 @@ class UnitWinrmSetupTest < Minitest::Test
       @shell = shell
     end
 
+    # W1: the connection hands out ONE shell object and the client keeps it
+    # open between calls; the block-less shape is the real ruby-winrm API.
     def shell(_session)
-      yield @shell
+      @shell
     end
   end
 
@@ -45,7 +47,10 @@ class UnitWinrmSetupTest < Minitest::Test
     )
     # The block runs on the client, so the recorder has to be captured here rather
     # than read off an instance variable of the test
-    @client.define_singleton_method(:connection) { |_computer| RecordingConnection.new(shell) }
+    # One connection object per client: the client keeps its runspace per
+    # connection, so a connection() that built a fresh object per call would
+    # never exercise (or bound) the reuse.
+    @client.define_singleton_method(:connection) { |_computer| @connection ||= RecordingConnection.new(shell) }
     @client.run_cmd('Get-VM', _skip_json: true)
     # The run that carried the command; the PowerShell version probe may have run
     # first, and it is not what these checks are about
@@ -56,27 +61,29 @@ class UnitWinrmSetupTest < Minitest::Test
   # characters in the rendering make the reply impossible to parse, which arrives
   # as a transport error that says nothing about the call that caused it
   def test_progress_rendering_is_turned_off_before_anything_is_asked
-    assert_includes @script, "$ProgressPreference = 'SilentlyContinue'"
+    assert_includes @shell.calls.first, "$ProgressPreference = 'SilentlyContinue'"
   end
 
   def test_the_shell_still_asks_no_questions_and_stops_at_the_first_error
-    assert_includes @script, "$ConfirmPreference = 'None'"
-    assert_includes @script, "$ErrorActionPreference = 'Stop'"
+    assert_includes @shell.calls.first, "$ConfirmPreference = 'None'"
+    assert_includes @shell.calls.first, "$ErrorActionPreference = 'Stop'"
   end
 
-  # Every shell.run is a command and a receive on the wire, so a settings call of
-  # its own is a paid round trip before the asked-for call pays its own; the
-  # settings ride in the front of the first one instead, ahead of the command
-  # that needs them, and the shell keeps them for every run after. (Recording is
-  # also the first run to build a call, which pays for the memoized PowerShell
-  # version probe - that run is allowed; a run that is only settings is not.)
-  def test_the_settings_ride_in_the_first_call_ahead_of_the_command
-    settings_only = @shell.calls.reject { |call| call.include?('Get-VM') || call.include?('PSVersionTable') }
-    assert_empty settings_only, 'the settings must not cost a round trip of their own'
+  # The settings are session state, and the runspace is now session-long: they
+  # ride the shell's OPENING — one run, before any command — and the reused
+  # shell keeps them for every later call. Prepending them to each first call
+  # re-paid the same bytes on every shell the client ever opened, and the old
+  # per-call shell made that every call.
+  def test_the_settings_ride_the_shell_opening_once
+    assert_includes @shell.calls.first, "$ProgressPreference = 'SilentlyContinue'"
 
-    call = @shell.calls.find { |c| c.include?('Get-VM') }
-    assert_includes call, "$ProgressPreference = 'SilentlyContinue'"
-    assert call.index('ProgressPreference') < call.index('Get-VM'),
-           'the settings have to be applied before the command that depends on them'
+    command_run = @shell.calls.find { |call| call.include?('Get-VM') }
+    refute_includes command_run, 'ProgressPreference',
+                    'the settings belong to the runspace, not to each script'
+
+    @client.run_cmd('Get-VM', _skip_json: true)
+
+    settings_runs = @shell.calls.count { |call| call.include?('$ProgressPreference') }
+    assert_equal 1, settings_runs, 'a reused runspace is not configured twice'
   end
 end

@@ -48,13 +48,17 @@ class UnitStdoutHygieneTest < Minitest::Test
       @connection_opts = { endpoint: endpoint }
     end
 
+    # The client keeps ONE shell per connection open (persistent runspace
+    # reuse) — the block-less shape is the real ruby-winrm API, and the same
+    # shell answers every call made through this connection.
     def shell(_kind)
-      yield @shell
+      @shell
     end
   end
 
   class OfflineClient < Fog::Hyperv::Compute::Real
     attr_reader :recording_shell
+    attr_accessor :mock_ps_major
 
     def initialize(options)
       @recording_shell = RecordingShell.new(stdout: '{"Name":"HV-NODE1"}')
@@ -80,18 +84,33 @@ class UnitStdoutHygieneTest < Minitest::Test
     end
 
     # build_pscall asks the machine's PowerShell major version once and caches
-    # it; answered here so the recorder holds exactly the runs the tests asked
-    # for, and the render assertions read what they mean.
+    # it; answered here (dialable) so the recorder holds exactly the runs the
+    # tests asked for, and the render assertions read what they mean.
     def ps_version
-      { major: 5, minor: 1 }
+      { major: @mock_ps_major || 5, minor: 1 }
     end
   end
 
   ROUTER = Fog::Hyperv::Utils::Winrm::ADVISORY_ROUTER
 
+  # The router stated as bytes here, independent of the lib constant every
+  # other assertion in this file interpolates: a refactor of the constant
+  # could otherwise move the render without any assertion noticing, and these
+  # are the bytes measured on the node.
+  HAND_BUILT_ROUTER = 'ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord] ' \
+                      '-or $_ -is [System.Management.Automation.VerboseRecord] ' \
+                      '-or $_ -is [System.Management.Automation.DebugRecord] ' \
+                      '-or $_ -is [System.Management.Automation.InformationRecord]) ' \
+                      '{ $Host.UI.WriteErrorLine($_.GetType().Name.Replace(\'Record\', \'\').ToUpper() + \': \' + $_.ToString()) } ' \
+                      'else { $_ } }'
+
   def setup
     @client = OfflineClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
     @shell = @client.recording_shell
+  end
+
+  def cmdlet_run
+    @shell.runs.find { |run| run.include?('ConvertTo-Json') || run.include?('3>&1') }
   end
 
   # The exact rendered shape: splat, stream merges, the router, then the JSON
@@ -100,9 +119,26 @@ class UnitStdoutHygieneTest < Minitest::Test
   def test_the_cmdlet_call_merges_the_noise_streams_into_a_router
     @client.run_cmd('Get-VMHardDiskDrive', vmname: 'web1')
 
-    assert_equal 1, @shell.runs.size
-    assert_match(/Get-VMHardDiskDrive @\S+ 3>&1 4>&1 5>&1 6>&1/, @shell.runs.first)
-    assert_match(/ 3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)} \| ConvertTo-Json/, @shell.runs.first)
+    assert_match(/Get-VMHardDiskDrive @\S+ 3>&1 4>&1 5>&1 6>&1/, cmdlet_run)
+    assert_match(/ 3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)} \| ConvertTo-Json/, cmdlet_run)
+  end
+
+  # The requests that wrote the warnings this fix exists for are all piped —
+  # $Cluster | Get-ClusterNode, $VM | Set-VM, $DVD | Set-VMDvdDrive — and a
+  # merge that only rode bare cmdlet calls would leave every measured
+  # failure exactly as it was. The redirect binds to the LAST command of the
+  # pipe, which is the cmdlet writing the advisories, so the rendered call
+  # carries the merge and the router after the pipe and before the JSON arm.
+  def test_a_piped_cmdlet_call_merges_the_noise_streams_into_a_router
+    @client.run_cmdlist(
+      [['$Cluster = Get-Cluster', {}], ['$Cluster | Get-ClusterNode', { name: 'hv-node1' }]],
+      skip_json: false
+    )
+
+    piped = @shell.runs.find { |run| run.include?('Get-ClusterNode') }
+
+    assert_match(/\$Cluster \| Get-ClusterNode @\S+ 3>&1 4>&1 5>&1 6>&1/, piped)
+    assert_match(/ 3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)} \| ConvertTo-Json/, piped)
   end
 
   # The payload lives on the success stream: it must never be merged, and
@@ -139,9 +175,11 @@ class UnitStdoutHygieneTest < Minitest::Test
   def test_expressions_render_exactly_as_they_used_to
     @client.run_cmd('$PSVersionTable.PSVersion', _ps_version: 1)
 
-    assert_match(/\$PSVersionTable\.PSVersion\s+\| ConvertTo-Json/, @shell.runs.first)
-    refute_includes @shell.runs.first, '3>&1'
-    refute_includes @shell.runs.first, 'ForEach-Object'
+    probe = @shell.runs.find { |run| run.include?('PSVersionTable') }
+
+    assert_match(/\$PSVersionTable\.PSVersion\s+\| ConvertTo-Json/, probe)
+    refute_includes probe, '3>&1'
+    refute_includes probe, 'ForEach-Object'
   end
 
   # A raw script is a script: the boundary of this fix is the cmdlet call, and
@@ -150,8 +188,10 @@ class UnitStdoutHygieneTest < Minitest::Test
   def test_raw_scripts_render_exactly_as_they_used_to
     @client.run_cmdlist([['$x = 1; Get-VM $x', {}]], skip_json: true)
 
-    refute_includes @shell.runs.first, '3>&1'
-    assert_includes @shell.runs.first, '$x = 1; Get-VM $x'
+    script_run = @shell.runs.find { |run| run.include?('$x = 1') }
+
+    refute_includes script_run, '3>&1'
+    assert_includes script_run, '$x = 1; Get-VM $x'
   end
 
   # separate_calls is documented on run_cmdlist but its per-call pscalls are
@@ -160,17 +200,25 @@ class UnitStdoutHygieneTest < Minitest::Test
   def test_separate_calls_reach_the_shell_intact_and_routed
     @client.run_cmdlist([['Get-VM', {}], ['Get-VHD', {}]], separate_calls: true, skip_json: true)
 
-    assert_equal 2, @shell.runs.size
-    assert_match(/Get-VM\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, @shell.runs[0])
-    assert_match(/Get-VHD\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, @shell.runs[1])
+    # the opening settings run is the one shared by every call on this shell
+    script_runs = @shell.runs.reject { |run| run.start_with?(Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS) }
+
+    assert_equal 2, script_runs.size
+    assert_match(/Get-VM\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, script_runs[0])
+    assert_match(/Get-VHD\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, script_runs[1])
   end
 
-  # The session settings keep riding the first run at session scope, and every
-  # run's script starts after them.
-  def test_the_session_settings_still_ride_the_first_run
+  # The session settings belong to the runspace, and the runspace is now
+  # session-long: they ride the shell's opening as their own single run, and
+  # no caller's script carries them again.
+  def test_the_session_settings_ride_the_shell_opening_once
     @client.run_cmd('Get-VMHardDiskDrive', vmname: 'web1')
+    @client.run_cmd('Get-VHD', path: 'C:\\VMs\\web1\\disk.vhdx', _skip_json: true)
 
-    assert @shell.runs.first.start_with?("#{Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS}; ")
+    settings_runs = @shell.runs.grep(/ProgressPreference/)
+
+    assert_equal 1, settings_runs.size, 'the reused runspace is configured once, at opening'
+    assert_equal Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS, settings_runs.first
   end
 
   # The retry probe reads $? at session scope — it is a probe, not a cmdlet
@@ -182,6 +230,23 @@ class UnitStdoutHygieneTest < Minitest::Test
 
     assert @client.run_cmd('Get-VM', name: 'web1')
     assert_equal '$?', @shell.runs.last
+  end
+
+  # One render for every endpoint: the PS 4 gate left with Server 2012 R2, so
+  # the probed version cannot change a cmdlet render — only the optmap's PS 6
+  # splat shape answers to the version now, and 4 and 5 build the same bytes.
+  def test_the_render_is_the_measured_bytes_for_any_probed_version
+    assert_equal HAND_BUILT_ROUTER, ROUTER, 'the router bytes are the measured render'
+
+    @client.mock_ps_major = 4
+    @client.run_cmd('Get-VM', name: 'web1')
+    at_four = @shell.runs.last
+
+    @client.mock_ps_major = 5
+    @client.run_cmd('Get-VM', name: 'web1')
+
+    assert_equal at_four, @shell.runs.last, 'no version answer widens or narrows the merge'
+    assert_includes @shell.runs.last, ' 3>&1 4>&1 5>&1 6>&1'
   end
 
   # The payload reaching the parse path decodes — the live lab rows prove the

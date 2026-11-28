@@ -9,9 +9,10 @@ require 'test_helper'
 # MEASURED on HV-CL01 through this engine (2026-11-26): caller text rides a
 # DOUBLE-quoted WQL literal with backslash and double-quote escaped (single-
 # quoted literals are a measured engine refusal), numbers and booleans ride
-# bare, keys are guarded by shape, and the site's pre-existing value filter
-# (nil and false drop, present verbatim since upstream e6a1410) is pinned
-# unchanged. The reject's third disjunct — keys starting with '_' — is
+# bare, keys are guarded by shape, and the value filter is fixed where it was
+# wrong: only NIL means "not asked". FALSE is a filter — asking for the
+# machines whose flag is OFF rendered a query one predicate wider than the
+# caller wrote. The reject's third disjunct — keys starting with '_' — is
 # pinned to its REAL reach, not its wording: camelize strips a leading
 # underscore before the reject ever sees the key, so an underscore-prefixed
 # keyword rides camelized. Measured at base.
@@ -103,20 +104,28 @@ class UnitWqlFilterSitesTest < Minitest::Test
   def test_numbers_ride_bare_and_text_still_quotes
     query = recorded_query(wql_client, enabled: true, creation_time: '20260101000000.000000+000')
 
-    # enabled: true is filtered by the site's pre-existing FalseClass/nil
-    # filter only for FALSE and nil — true still rides, bare:
+    # booleans ride bare, not quoted — 'True' is a string to this engine
     assert_includes query, 'Enabled = true'
     assert_includes query, 'CreationTime = "20260101000000.000000+000"'
   end
 
-  # --- the site's pre-existing filters, pinned unchanged ---------------------
+  # --- the value filter -------------------------------------------------------
 
-  def test_nil_and_false_values_are_still_dropped
-    query = recorded_query(wql_client, element_name: 'keep', other: nil, enabled: false)
+  # The dropped half stays: nil is the caller not asking.
+  def test_nil_values_are_dropped
+    query = recorded_query(wql_client, element_name: 'keep', other: nil)
 
     assert_includes query, 'ElementName = "keep"'
     refute_includes query, 'Other'
-    refute_includes query, 'Enabled'
+  end
+
+  # The fixed half: false is a predicate, not an absence — a caller asking
+  # for the machines whose flag is OFF must not get every machine.
+  def test_false_rides_as_the_filter_the_caller_asked_for
+    query = recorded_query(wql_client, element_name: 'keep', enabled: false)
+
+    assert_includes query, 'ElementName = "keep"'
+    assert_includes query, 'Enabled = false'
   end
 
   # The reject asks camelized keys for a leading '_' that camelize has

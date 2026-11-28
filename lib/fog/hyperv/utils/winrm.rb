@@ -42,16 +42,6 @@ module Fog::Hyperv::Utils::Winrm
   # merges — the payload must stay where it is.
   STREAM_REDIRECTS = ' 3>&1 4>&1 5>&1 6>&1'
 
-  # The merge above is version-gated (review F5): the Information stream and
-  # its 6> redirect operator exist only from PowerShell 5.0, and on anything
-  # older the appended 6>&1 is a PARSE ERROR for the whole rendered script —
-  # which, per the measurement above, exits 0 with $? true and an empty
-  # reply, so every read looks empty and every write looks successful. The
-  # 3>&1 4>&1 5>&1 merges are valid from PowerShell 3, which is the floor
-  # this fork's own fixtures assume (BuildNumber 9600, Server 2012 R2, is the
-  # cluster fixture in test/unit/compute/cluster_test.rb).
-  LEGACY_STREAM_REDIRECTS = ' 3>&1 4>&1 5>&1'
-
   # The router the merged advisories land in front of. Warning/verbose/debug/
   # information records are identified by their exact types (all four measured
   # on the lab node under n>&1) and handed to the host's error-line channel —
@@ -61,12 +51,6 @@ module Fog::Hyperv::Utils::Winrm
   # an advisory for a failure. Everything else passes through untouched, and
   # when no advisory fires the router is invisible. The console-style TYPE:
   # prefix keeps each line as readable as the bare stdout render was.
-  # InformationRecord is a separate arm because it (like 6>&1) does not exist
-  # before PowerShell 5.0 — naming an unresolvable type in -is is documented
-  # to make PS 4 write a runtime error per piped object and drop it, so the
-  # legacy router must not mention it. (No PS 4 host is in the lab; the
-  # design is robust either way — the legacy router simply never names the
-  # type.)
   ADVISORY_ROUTER_HEAD = 'ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord] ' \
                          '-or $_ -is [System.Management.Automation.VerboseRecord] ' \
                          '-or $_ -is [System.Management.Automation.DebugRecord]'
@@ -79,15 +63,16 @@ module Fog::Hyperv::Utils::Winrm
                     '[System.Management.Automation.InformationRecord]' \
                     "#{ADVISORY_ROUTER_TAIL}".freeze
 
-  LEGACY_ADVISORY_ROUTER = "#{ADVISORY_ROUTER_HEAD}#{ADVISORY_ROUTER_TAIL}".freeze
-
-  # A verb-noun cmdlet name and nothing else: the only source shape the merge
-  # and router may follow. It excludes the expressions the version and
-  # discovery probes are ('$PSVersionTable.PSVersion' starts with a dollar) and
-  # every multi-statement or argument-bearing raw script, which are left
-  # exactly as they were — claiming to clean those would be a false
-  # advertisement, and the requests all live on the cmdlet-call side.
-  CMDLET_SOURCE = /\A[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
+  # The source shapes the merge and router may follow: a verb-noun cmdlet
+  # name, and the one-variable pipe the cluster and drive requests ride —
+  # '$Cluster | Get-ClusterNode', '$VM | Set-VM', '$DVD | Set-VMDvdDrive'.
+  # The redirect that rides the rendered call binds to the LAST command of
+  # the pipe, which is exactly the cmdlet that writes the advisories. An
+  # expression ('$PSVersionTable.PSVersion' starts with a dollar but pipes
+  # nowhere) and every multi-statement raw script match nothing here and are
+  # left exactly as they were — claiming to clean those would be a false
+  # advertisement.
+  CMDLET_SOURCE = /\A(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
 
   # Check if the PowerShell version is newer than the value specified
   # @param version [String] a semver version to check if powershell matches
@@ -149,35 +134,37 @@ module Fog::Hyperv::Utils::Winrm
       # caller named one, then swaps ONLY the connection, never the host.
       conn = connection(computer)
       conn = long_operation_connection(conn, operation_timeout) if operation_timeout
-      conn.shell(:powershell) do |shell|
-        pscalls = commands.map.with_index do |(command, args), idx|
-          last = idx == commands.size - 1
-          build_pscall(command, _to_json: last && !skip_json, _json_depth: json_depth, **args)
-        end
-        pscalls = [pscalls.join("\n")] unless separate_calls
+      # The pscalls render BEFORE the shell is claimed: one can ask for the
+      # endpoint's PowerShell version, and that probe is itself a run_cmd
+      # over a reusable shell — the same mutex claimed inside the block
+      # would deadlock the call against itself.
+      pscalls = commands.map.with_index do |(command, args), idx|
+        last = idx == commands.size - 1
+        build_pscall(command, _to_json: last && !skip_json, _json_depth: json_depth, **args)
+      end
+      pscalls = [pscalls.join("\n")] unless separate_calls
 
-        pscalls.each_with_index do |pscall, idx|
+      # The runspace belongs to the CONNECTION, not to this call: one is
+      # opened, settings and all, and every later call rides it (see
+      # with_reusable_shell). run is the one entry point — it runs one
+      # script and answers with its streams.
+      with_reusable_shell(conn) do |run|
+        pscalls.each do |pscall|
           # Joining the pscall here repairs a latent flaw of separate_calls:
           # per-call pscalls are Arrays, and the first method call below used
           # to get one. The stream redirects this PR adds ride the rendered
           # cmdlet call inside the pscall (see build_pscall), not a wrap here:
           # PowerShell 5.1 only accepts a redirect on a command invocation, and
-          # the settings below must stay at session scope, which a wrap would
-          # also have broken.
+          # the session settings are session state of the reused runspace,
+          # applied when it opened, which a wrap would also have broken.
           script = Array(pscall).join("\n")
           Fog::Logger.debug "PS; >>> \"#{script.split("\n").join("\n\t")}\""
 
-          # The settings ride along inside the first run rather than getting a run
-          # of their own: ruby-winrm charges a command and a receive for every
-          # shell.run, so on a high-latency path the separate setup call was a
-          # second of wire per call before anything was asked. The settings are
-          # assignments, they print nothing, and the shell keeps them between runs
-          # the way the separate call left them for every run that followed.
-          out = shell.run(idx.zero? ? "#{SHELL_SETTINGS}; #{script}" : script)
+          out = run.call(script)
           Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
 
           is_success = true
-          is_success = shell.run('$?').stdout.strip.downcase == 'true' if out.stderr.include? 'FullyQualifiedErrorId'
+          is_success = run.call('$?').stdout.strip.downcase == 'true' if out.stderr.include? 'FullyQualifiedErrorId'
 
           raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{script}") if
             out.exitcode != 0 || !is_success
@@ -198,7 +185,10 @@ module Fog::Hyperv::Utils::Winrm
   # @param where [Hash] the WHERE arguments to add to the query
   # @return [Hash] the return hash from the WQL query
   def run_wql(query, _namespace: 'root/virtualization/v2', **where)
-    args = Fog::Hyperv.camelize(where).reject { |k, v| v.nil? || v.is_a?(FalseClass) || k.to_s.start_with?('_') }.map do |k, v|
+    # Only nil means "not asked": FALSE is a filter — a caller that asks
+    # for the machines whose flag is off means exactly that, and dropping
+    # the false rendered the query one predicate wider than requested.
+    args = Fog::Hyperv.camelize(where).reject { |k, v| v.nil? || k.to_s.start_with?('_') }.map do |k, v|
       # FOG-34: the value rides a WQL literal, which before this line it did
       # not: String#inspect is Ruby's grammar, not this engine's — it
       # rewrites control characters into \t text and #{ into \#{, both
@@ -242,6 +232,15 @@ module Fog::Hyperv::Utils::Winrm
   def local_host_names
     ensure_host_discovered!
     @local_host_names
+  end
+
+  # Release every runspace this client opened: the WinRM service caps the
+  # shells one user may hold, so a process building clients in a loop (a
+  # Foreman worker reloading compute resources) must hand them back.
+  # Connections stay; a later call opens a fresh runspace.
+  def close
+    (@shells ||= {}).each_key { |key| close_cached_shell(key) }
+    nil
   end
 
   private
@@ -331,21 +330,14 @@ module Fog::Hyperv::Utils::Winrm
     # pulled out of the stream before Where/Select/ConvertTo-Json ever see
     # them, and stdout carries only the payload. An expression like
     # $PSVersionTable.PSVersion, and a raw script, match nothing here and
-    # render exactly as they used to. The pair is version-gated (review F5):
-    # below PowerShell 5.0 the 6>&1 would break the parse of the whole call
-    # (exit 0, empty reply — the silent-empty mode this fork measured), so a
-    # pre-5 host gets the PS3-era merge and the router that names only the
-    # three record types that exist there. _ps_version defaults to the PROBED
-    # major, so a real 2012 R2 endpoint answers 4 once and every later call
-    # takes the legacy path on its own.
+    # render exactly as they used to. The floor is PowerShell 5.1 (Windows
+    # Server 2016+): the PS 4 gate this fork carried for Server 2012 R2 went
+    # with that OS leaving support — on a PS 4 host the 6>&1 is a silent
+    # parse error, the exact failure mode this fork measured, and pretending
+    # otherwise would re-open it for every caller.
     if CMDLET_SOURCE.match?(command.sub(/ @Args\z/, ''))
-      if _ps_version.to_i >= 5
-        command += STREAM_REDIRECTS
-        pipeline.unshift(ADVISORY_ROUTER)
-      else
-        command += LEGACY_STREAM_REDIRECTS
-        pipeline.unshift(LEGACY_ADVISORY_ROUTER)
-      end
+      command += STREAM_REDIRECTS
+      pipeline.unshift(ADVISORY_ROUTER)
     end
     pipeline = [command] + pipeline
     Fog::Hyperv::Utils::Powershell.build_call(pipeline.join(' | '), options, _ps_version: _ps_version)
@@ -393,9 +385,49 @@ module Fog::Hyperv::Utils::Winrm
       next if pair_host.empty?
       return true if host_matches?(wanted, pair_host)
     end
-    false
+    allowed_cluster_member?(wanted)
   rescue URI::Error
     false
+  end
+
+  # Two doors widen the endpoint set without opening it to the network:
+  # the operator's :hyperv_allowed_hosts, and — for a client whose endpoint
+  # says it heads a failover cluster — the cluster's own member list, read
+  # once from the already-authorized endpoint. A name neither door claims
+  # stays refused: the set still answers SSRF with a no, and what the door
+  # admits is exactly the peer list a Cluster#hosts call walks anyway.
+  def allowed_cluster_member?(wanted)
+    return true if Array(@hyperv_allowed_hosts).any? { |host| host_matches?(wanted, host.to_s.strip.downcase) }
+    return false unless supports_clusters?
+
+    @cluster_node_names ||= discover_cluster_node_names
+    @cluster_node_names.any? do |node|
+      host_matches?(wanted, node) || (!endpoint_domain.nil? && host_matches?(wanted, "#{node}.#{endpoint_domain}"))
+    end
+  end
+
+  # The domain suffix the configured endpoint itself carries — the one
+  # suffix under which a node's short name may be spelled out. An IP or
+  # unqualified endpoint answers nil: no domain is claimed, so none is
+  # trusted.
+  def endpoint_domain
+    host = URI.parse(@hyperv_endpoint.to_s).host.to_s
+    host.include?('.') ? host.split('.', 2).last : nil
+  rescue URI::Error
+    nil
+  end
+
+  # The cluster's node names, read from the endpoint once per client. The
+  # question rides the already-authorized endpoint unnamed (any node
+  # answers the same list), so admitting the PEERS does not widen the dial
+  # for the QUESTION. A failed read memoizes empty: asked once, not per
+  # lookup.
+  def discover_cluster_node_names
+    nodes = run_cmd('Get-ClusterNode', _return_fields: %i[name])
+    Array(nodes).map { |node| node[:name].to_s.strip.downcase }.reject(&:empty?)
+  rescue StandardError => e
+    Fog::Logger.debug "cluster node admission read failed: #{e.message}"
+    []
   end
 
   # A name with a shell metacharacter in it is refused wherever it is read, even
@@ -637,6 +669,85 @@ module Fog::Hyperv::Utils::Winrm
     # that only speaks WQL paying for a shell it never needed. It rides the
     # first call that must name a machine (see ensure_host_discovered!).
     connection
+  end
+
+  # One WS-Man runspace costs five to six round trips — create, first
+  # command, its receives, signal, delete — and opening one per call made
+  # every request pay them again on a high-latency link. The client keeps
+  # ONE open shell per connection; the settings are applied when it opens,
+  # once, because they are session state and the session outlives the call.
+  #
+  # A runspace the service forgot (expired, or a dropped satellite link) is
+  # not the caller's problem: the shell is reopened and THIS call replays
+  # once — only while no statement has run yet, so no side effect ever runs
+  # twice. A shell that dies a second time is the machine's answer.
+  def with_reusable_shell(conn)
+    key = conn.object_id
+    mutex = (@shell_mutexes ||= {})[key] ||= Mutex.new
+    mutex.synchronize do
+      reopened = false
+      begin
+        runs = 0
+        shell = (@shells ||= {})[key] ||= open_reusable_shell(conn)
+        run = lambda do |script|
+          runs += 1
+          shell.run(script)
+        end
+        yield run
+      rescue StandardError => e
+        raise unless runs.zero? && !reopened && shell_lost?(e)
+
+        reopened = true
+        close_cached_shell(key)
+        retry
+      end
+    end
+  end
+
+  # A fresh runspace with its settings applied — the settings belong to the
+  # shell's opening, not to any caller's script. A shell whose settings run
+  # dies is closed before the error rides on: no half-alive runspace is cached.
+  def open_reusable_shell(conn)
+    shell = conn.shell(:powershell)
+    begin
+      shell.run(SHELL_SETTINGS)
+    rescue StandardError
+      begin
+        shell.close
+      rescue StandardError
+        nil
+      end
+      raise
+    end
+    shell
+  end
+
+  # Whether the machine said THIS shell is gone (or its link reset) rather
+  # than refusing what was asked: the expired or absent runspace answers the
+  # WS-Man fault 2150858843 (shell not found); the transport error and the
+  # reset socket are the link dropping the session. Anything else is the
+  # call's own answer — a bad command never re-runs.
+  def shell_lost?(error)
+    return true if error.is_a?(Errno::ECONNRESET)
+
+    klass = error.class.name.to_s
+    return true if klass.end_with?('WinRMHTTPTransportError')
+    return false unless klass.end_with?('WinRMWSManFault')
+
+    code = error.respond_to?(:code) ? error.code.to_s : ''
+    code == '2150858843' || error.message.to_s.include?('2150858843')
+  end
+
+  # Release one connection's cached runspace, best effort: a shell the
+  # service forgot answers its own close with an error, and there is nothing
+  # left to clean either way.
+  def close_cached_shell(key)
+    shell = (@shells ||= {}).delete(key)
+    return unless shell
+
+    shell.close
+  rescue StandardError => e
+    Fog::Logger.debug "closing a cached PowerShell shell failed: #{e.message}"
   end
 
   # Ask the endpoint once, lazily, for the names it answers to and its
