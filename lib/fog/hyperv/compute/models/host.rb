@@ -54,7 +54,10 @@ class Fog::Hyperv::Compute
     def reload
       requires :name
 
-      data = service.get_vm_host computer_name: computer_name, name: name
+      # Without the projection the host answers with every property the
+      # machine carries, down a shell, for a model that reads its own
+      # declared attributes and nothing else.
+      data = service.get_vm_host computer_name: computer_name, name: name, _return_fields: self.class.attributes
       return unless data
 
       merge_attributes(data)

@@ -239,6 +239,11 @@ class Fog::Hyperv::Compute
 
       requires :generation
       return unless generation == :UEFI
+      # The read-back belongs to the first ask: tpm_enabled and tpm_enabled=
+      # each walk through here, and without this return every one of them
+      # opened a fresh shell for a security object this model already
+      # carries. reload clears associations, so a reload re-asks.
+      return associations[:security] if associations[:security]
 
       security = service.get_vm_security(
         computer_name: computer_name,
@@ -399,9 +404,13 @@ class Fog::Hyperv::Compute
           obj.vm_id = id if obj.respond_to?(:vm_id=)
 
           obj.save if obj.dirty? || !obj.persisted?
-          next if assoc != :vhd || hard_drives.none? { |hdd| hdd.path == vhd.path }
+          # The collection is :vhds and the object is obj: upstream spelled
+          # both wrong, so this arm never ran and would have died on a bare
+          # vhd. Fixed, it mirrors a pre-built disk into a hard-drive row
+          # only when no such row exists yet.
+          next if assoc != :vhds || hard_drives.any? { |hdd| hdd.path == obj.path }
 
-          hard_drives.create(path: vhd.path)
+          hard_drives.create(path: obj.path)
         end
         associations[assoc].clear
       end
@@ -581,8 +590,12 @@ class Fog::Hyperv::Compute
       %i[@cluster_role @is_clustered].each do |ivar|
         remove_instance_variable(ivar) if instance_variable_defined?(ivar)
       end
+      # The security object is the machine's answer, not the payload's: a
+      # reload re-asks, so the memo goes with the other remembered answers.
+      associations.delete(:security)
 
-      data = service.get_vm computer_name: computer_name, id: id, _return_fields: self.class.attributes
+      data = service.get_vm computer_name: computer_name, id: id,
+                          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
       return unless data
 
       merge_attributes(data)

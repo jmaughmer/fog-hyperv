@@ -185,24 +185,28 @@ class UnitDvdDriveMockTest < Minitest::Test
     # PRE-change drive as both its attributes and its diff baseline. On a real
     # host that makes the second update in this test (path = nil after a mount)
     # see no change at all: the eject sends no request, the ISO stays mounted,
-    # and the caller reads success. update re-reads the drive instead — the
-    # fresh read is the only host answer that describes the write — and this
-    # client answers like the measured host: Set hands back the drive as it was
-    # before its change, and only the Get carries the after state.
+    # and the caller reads success. The set request now folds its own fresh
+    # read into the write's shell and answers with it — the only host answer
+    # that describes the write — so the model never merges a pre-change drive
+    # and never opens a second shell for the read-back.
     compute = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
     row = compute.get_vm_dvd_drive(vm_id: VM_ID)
     media = nil
     sent = []
+    reads = []
     compute.define_singleton_method(:set_vm_dvd_drive) do |**args|
       sent << args
-      answer = row.merge(path: media)
+      # The merged request: Set inside, the fresh Get last, and the answer
+      # is that after-state read.
       media = args.fetch(:path, media)
-      answer
+      row.merge(path: media)
     end
     compute.define_singleton_method(:get_vm_dvd_drive) do |**_args|
+      reads << 1
       row.merge(path: media)
     end
     drive = compute.dvd_drives(vm_id: VM_ID).get(DRIVE_ID)
+    reads_before_update = reads.size
 
     assert_nil drive.path, 'the fixture drive starts with no media'
 
@@ -211,12 +215,13 @@ class UnitDvdDriveMockTest < Minitest::Test
 
     assert_equal 1, sent.size
     assert_equal ISO, drive.path,
-                 'the model carries the re-read answer — the host does hold the file now — ' \
-                 'not the pre-change Passthru answer'
+                 'the model carries the folded re-read answer — the host does hold the file now'
 
     drive.path = nil
     drive.update
 
+    assert_equal reads_before_update, reads.size,
+                 'the read-back rides the write request now — update opens no second shell'
     assert_equal 2, sent.size, 'the eject must send a request: the merge-back made it silently skip'
     assert_nil sent.last[:path]
     assert_includes sent.last[:_always_include], :path,
