@@ -52,7 +52,7 @@ module Fog
         # unresolved `..`, and no separator arrives in a form the root
         # comparison would not see.
         def validate_contained_path!(value, request)
-          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request)
+          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
           unless value.match?(ALLOWED_CHARS)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
@@ -87,7 +87,7 @@ module Fog
         # this side knows the host's file system, and a root whose own position
         # depends on the process's current directory anchors nothing.
         def validate_root!(value, request)
-          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request)
+          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
           unless value.match?(ALLOWED_CHARS) && value.match?(ABSOLUTE)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,

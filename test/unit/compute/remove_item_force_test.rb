@@ -62,14 +62,16 @@ class UnitRemoveItemForceTest < Minitest::Test
     assert opts[:recurse]
   end
 
-  # Upstream's caller-override ordering is kept: force is a default written
-  # BEFORE **options, so an explicit false still wins.
-  def test_a_caller_can_still_turn_force_off
+  # force is not a caller dial: the folder cleanup behind destroy(true) dies
+  # on a read-only item, and a splatted force:false re-opened that failure
+  # AFTER Remove-VM had already succeeded. The fixed pair now rides last, so
+  # the opt-in cannot be talked out of its own safety.
+  def test_a_caller_cannot_turn_force_off
     @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', force: false)
 
     _cmd, opts = @client.cmd_calls.first
 
-    refute opts.fetch(:force), 'force must reach run_cmd as the caller sent it'
+    assert opts[:force], 'the request always removes behind read-only items'
   end
 
   # What PowerShell actually binds: the rendered optmap JSON carries

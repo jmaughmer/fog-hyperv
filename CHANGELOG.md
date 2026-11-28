@@ -68,7 +68,35 @@
   that accepted the brackets while the client still defaulted to verify-on
   shipped a handshake that always failed); HostInput.validate_endpoint!
   gained the ssl_verify: parameter that governs unqualified names.
-
+- remove_item deletes what its name says. -Path — the published gem's
+  render — expanded the "#{path}.*" sibling glob and read a legal NTFS name
+  like web[12] as a character class, deleting web1 and web2 beside it while
+  web[12] stood; the path now validates (one absolute local path — no
+  wildcard, control character, .. segment, relative shape, or drive/CSV root
+  survives the check; brackets and quotes are names, not hazards) and rides
+  as -LiteralPath. -Force rides by default again — upstream sent it, the
+  rewrite dropped it silently, and without it the folder cleanup behind
+  destroy(true) dies on a read-only item AFTER Remove-VM succeeded. Caller
+  options are an allow-list: recurse: is the caller's dial; the validated
+  literal_path: and force: ride last, where a caller splat can no longer
+  re-point the validated path.
+- Server#destroy(underlying: true) — now a keyword, so a positional flag can
+  not reach a recursive folder delete by accident — proves the folder on the
+  host BEFORE anything mutates: its last segment must equal the machine's
+  name, it must not be a drive or CSV root, it must positively hold a .vmcx
+  named for THIS machine, and no foreign .vmcx may live inside. An already-
+  absent folder skips the delete instead of asking Remove-Item; anything the
+  proof cannot establish raises UnsafeDeletion with nothing removed.
+- Vhd#destroy answers one verdict from one script on one shell (the old path
+  cost two shells): DELETED, ABSENT, or CHAIN. CHAIN means a child disk in
+  the folder — a checkpoint .avhdx — names the file as its ParentPath, and
+  deleting it would silently orphan the chain above it; the refusal is
+  CheckpointChainRefused and deciding the chain stays the caller's domain.
+  The machine's own folder still cleans up, but only on the strength of a
+  Get-ChildItem count that RAN — the old Test-Path root\* guard answered
+  $false for an unreadable folder exactly as for an empty one and failed
+  open into a recursive delete. No "#{path}.*" glob reaches the wire, and a
+  bracketed name rides as the literal file it is.
 - Every single-build claim in the shipped comments now names the build its
   evidence was captured on (FOG-39, FOG-38's recorded follow-up). Thirteen
   sites across five files spoke as though the lab had one build: six said

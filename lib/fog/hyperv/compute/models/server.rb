@@ -338,19 +338,29 @@ class Fog::Hyperv::Compute
     end
 
     # Remove the VM object from Hyper-V
-    # @param [Boolean] underlying remove the underlying configuration directory from disk on the Hyper-V host
+    # @param [Boolean] underlying remove the underlying configuration directory from disk
+    #   on the Hyper-V host as well. FALSE by default (a keyword argument — the
+    #   old positional form is what let callers pass a positional flag they
+    #   read as "destroy" and got a recursive folder delete): unregistering a machine and
+    #   emptying its folder are different promises, and the old code GUESSED the
+    #   bigger one from a path suffix (C:\VMs\my-other-vm end_with? 'vm' — and then
+    #   recursed). An opted-in caller gets verification instead of a guess.
     #
     # @note if the VM has VHDs, make sure to remove them first to not leave the VM data remaining on disk
     # @note underlying will remove the +full+ path of the VM, make sure this is what you want before using it
-    def destroy(underlying = nil)
-      underlying = true if underlying.nil? && attributes[:path]&.end_with?(attributes[:name])
-
+    def destroy(underlying: false)
       requires :id
       requires :path if underlying
+      # The opt-in is verified, not trusted: the folder must END with this
+      # machine's name as a whole path segment (the old suffix match let
+      # C:\VMs\my-other-vm delete as "vm"), must not be a drive or CSV root,
+      # and must hold this machine's own config files and no other machine's.
+      # A folder the verify finds already absent leaves nothing to remove.
+      folder_present = underlying && verify_underlying_deletable!
       stop turn_off: true if ready?
 
       service.remove_vm(computer_name: computer_name, id: id)
-      service.remove_item(path: path, computer_name: computer_name, recurse: true) if underlying
+      service.remove_item(path: path, computer_name: computer_name, recurse: true) if folder_present
       true
     end
 
@@ -665,6 +675,55 @@ class Fog::Hyperv::Compute
               'resolved against the remote shell\'s working directory, not the machine\'s storage.'
       end
       placement_path
+    end
+
+    # The checks a recursing folder delete must pass before it is allowed
+    # to recurse, and the one read they need: exists and contents in a
+    # single script. Attribution is the plugin rule moved home — the folder
+    # belongs to this machine only if it holds a .vmcx of THIS machine's
+    # name or GUID and no config file of any other machine. Anything the
+    # read cannot answer (error, shape fog does not know) refuses: the
+    # caller licensed the delete, and no answer licenses it.
+    # @return [Boolean] false only when the folder is already absent
+    def verify_underlying_deletable!
+      folder = path.to_s
+      segment = folder.split(%r{[/\\]+}).last.to_s
+      if segment.empty? || !segment.casecmp(attributes[:name].to_s).zero?
+        raise Fog::Hyperv::Errors::UnsafeDeletion,
+              "refusing to delete #{folder.inspect} as the config folder of #{attributes[:name].inspect}: " \
+              'its last path segment is not the machine name'
+      end
+      if folder.match?(%r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}) || folder.match?(%r{\A[A-Za-z]:[\\/]+ClusterStorage[\\/]+[^\\/]+\z}i)
+        raise Fog::Hyperv::Errors::UnsafeDeletion,
+              "refusing to recurse into #{folder.inspect}: a drive root or cluster-shared-volume root " \
+              'holds more machines than the one being destroyed'
+      end
+
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(folder)
+      script = "$fogPath = #{quoted}; " \
+               "if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' } " \
+               "else { 'NAMES:' + ((Get-ChildItem -LiteralPath $fogPath -Force | ForEach-Object { $_.Name }) -join ';') }"
+      answer = service.run_cmd(script, computer_name: computer_name, _skip_json: true).stdout.to_s.strip
+      return false if answer == 'ABSENT'
+      unless answer.start_with?('NAMES:')
+        raise Fog::Hyperv::Errors::UnsafeDeletion,
+              "refusing to delete #{folder.inspect}: the contents read answered #{answer[0, 60].inspect}, " \
+              'not the shape this rule understands'
+      end
+
+      names = answer.delete_prefix('NAMES:').to_s.split(';').map { |n| n.strip.downcase }.reject(&:empty?)
+      configs = names.select { |n| n.end_with?('.vmcx', '.vmrs') }
+      attributed = [attributes[:id].to_s.downcase, attributes[:name].to_s.downcase]
+      foreign = configs.reject { |n| attributed.include?(n.sub(/\.(?:vmcx|vmrs)\z/, '')) }
+      unless foreign.empty?
+        raise Fog::Hyperv::Errors::UnsafeDeletion,
+              "refusing to delete #{folder.inspect}: another machine's config file lives in it (#{foreign.first})"
+      end
+      unless configs.any? { |n| n.end_with?('.vmcx') && attributed.include?(n.delete_suffix('.vmcx')) }
+        raise Fog::Hyperv::Errors::UnsafeDeletion,
+              "refusing to delete #{folder.inspect}: the folder holds no config file of this machine"
+      end
+      true
     end
 
     # Compose a caller-given configuration path onto the host's config root,

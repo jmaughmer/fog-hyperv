@@ -1,0 +1,193 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+
+require 'fog/hyperv/compute/models/server'
+
+# Server#destroy(underlying:) unregisters a machine and may empty its folder —
+# two different promises, and the old code guessed the bigger one from a path
+# suffix: a VM named vm stored under C:\VMs\my-other-vm matched end_with? and
+# had the WRONG folder deleted, recursively. The default is now the smaller
+# promise, and the opt-in is verified rather than trusted: the folder must end
+# with the machine's name as a whole segment, must not be a root, and must
+# hold this machine's own config files and no other machine's — read in one
+# script before anything mutates.
+class UnitServerDestroyTest < Minitest::Test
+  class FakeCompute
+    attr_reader :calls
+    attr_accessor :contents_answer
+
+    def initialize
+      @calls = []
+      @contents_answer = 'NAMES:web1.vmcx;web1.vmrs'
+    end
+
+    def run_cmd(script, **options)
+      @calls << [:read, script, options]
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(contents_answer, '', 0)
+    end
+
+    def remove_vm(**options)
+      @calls << [:remove_vm, options]
+      {}
+    end
+
+    def remove_item(**options)
+      @calls << [:remove_item, options]
+      true
+    end
+  end
+
+  PATH = 'C:\VMs\web1'
+
+  def build_server(name: 'web1', path: PATH)
+    @service = FakeCompute.new
+    Fog::Hyperv::Compute::Server.new(
+      service: @service, id: 'E8F37F42-1111-2222-3333-444455556666',
+      name: name, path: path, computer_name: 'HV-NODE1'
+    )
+  end
+
+  def call_kinds
+    @service.calls.map(&:first)
+  end
+
+  # The smaller promise is the default: unregistering is what destroy was
+  # asked for, and no folder is touched without the caller saying so.
+  def test_destroy_without_underlying_never_touches_a_folder
+    assert build_server.destroy
+
+    assert_equal [:remove_vm], call_kinds
+  end
+
+  # The old guess, pinned as the regression it was: a machine named vm whose
+  # folder is my-other-vm matched the suffix and had that folder — with
+  # somebody else's machines in it — recursively deleted. Today the default
+  # deletes nothing, and the opt-in refuses the folder (the last segment is
+  # not the machine's name).
+  def test_a_sibling_suffix_of_the_name_no_longer_proves_the_folder
+    build_server(name: 'vm', path: 'C:\VMs\my-other-vm').destroy
+
+    assert_equal [:remove_vm], call_kinds
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
+      build_server(name: 'vm', path: 'C:\VMs\my-other-vm').destroy(underlying: true)
+    end
+    assert_empty @service.calls, 'the refusal precedes every mutation'
+  end
+
+  # The verified opt-in runs one script and only then mutates: read,
+  # unregister, folder.
+  def test_underlying_reads_before_it_mutates
+    assert build_server.destroy(underlying: true)
+
+    assert_equal %i[read remove_vm remove_item], call_kinds
+  end
+
+  # The one proof script asks both halves of the question (exists, contents)
+  # of the machine that owns the folder, raw.
+  def test_the_proof_script_is_one_read_of_exists_and_contents
+    build_server.destroy(underlying: true)
+    _kind, script, options = @service.calls.first
+
+    assert_includes script, 'Test-Path -LiteralPath'
+    assert_includes script, 'Get-ChildItem -LiteralPath'
+    assert options[:_skip_json]
+  end
+
+  def test_the_proof_rides_the_machines_own_computer
+    build_server.destroy(underlying: true)
+    _kind, _script, options = @service.calls.first
+
+    assert_equal 'HV-NODE1', options[:computer_name]
+  end
+
+  # The folder delete that follows is the recursive one destroy opted into,
+  # against the path the caller named.
+  def test_the_folder_delete_follows_the_verified_proof
+    build_server.destroy(underlying: true)
+    _kind, remove = @service.calls.last
+
+    assert_equal PATH, remove[:path]
+    assert remove[:recurse]
+  end
+
+  # A root holds every machine on the volume. The segment check catches the
+  # drive root (its last segment is not the machine name) and the CSV root
+  # refuses on its own rule.
+  def test_underlying_refuses_a_root
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
+      build_server(path: 'C:\\').destroy(underlying: true)
+    end
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
+      build_server(name: 'Volume1', path: 'C:\ClusterStorage\Volume1').destroy(underlying: true)
+    end
+    assert_empty @service.calls
+  end
+
+  # Another machine's config file in the folder means the folder holds more
+  # than the machine being destroyed — no read answer licenses that delete.
+  def test_underlying_refuses_a_folder_holding_another_machines_config
+    server = build_server
+    @service.contents_answer = 'NAMES:web1.vmcx;other1.vmcx'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds, 'the failed proof read once and mutated nothing'
+  end
+
+  # The folder must positively hold THIS machine's config: a folder of nobody's
+  # files, or only .vmrs runtime files, is not proven to be the machine's home.
+  def test_underlying_refuses_a_folder_without_this_machines_config
+    server = build_server
+    @service.contents_answer = 'NAMES:web1.vmrs'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds
+  end
+
+  # An answer this rule does not know (truncated output, a shell error
+  # rendered as text) licenses nothing: the caller opted into the delete,
+  # and the proof failed to arrive.
+  def test_underlying_refuses_when_the_read_answers_garbage
+    server = build_server
+    @service.contents_answer = 'Cannot find path because it does not exist'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds
+  end
+
+  # A folder already gone is not a failure: the unregister was the request,
+  # and there is simply nothing left to remove.
+  def test_underlying_removes_nothing_when_the_folder_is_already_absent
+    server = build_server
+    @service.contents_answer = 'ABSENT'
+
+    assert server.destroy(underlying: true)
+
+    assert_equal %i[read remove_vm], call_kinds
+  end
+
+  # The machine's GUID is an attribution too: Hyper-V names config files by
+  # id as readily as by name.
+  def test_underlying_accepts_the_config_named_by_the_machine_guid
+    server = build_server
+    @service.contents_answer = 'NAMES:e8f37f42-1111-2222-3333-444455556666.vmcx'
+
+    assert server.destroy(underlying: true)
+
+    assert_equal %i[read remove_vm remove_item], call_kinds
+  end
+
+  # The quote in the path must not close its own literal — one apostrophe in
+  # a machine name is legal and the read is still a script string.
+  def test_the_read_escapes_the_path_it_carries
+    server = build_server(name: "we'eb1", path: "C:\\VMs\\we'eb1")
+    @service.contents_answer = "NAMES:we'eb1.vmcx"
+
+    server.destroy(underlying: true)
+
+    _kind, script, = @service.calls.first
+
+    assert_includes script, "'C:\\VMs\\we''eb1'"
+  end
+end

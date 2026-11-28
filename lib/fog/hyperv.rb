@@ -140,6 +140,16 @@ module Fog
       # door a name has to pass before it can name a machine anywhere.
       class InvalidHostInput < ServiceError; end
 
+      # A recursive delete was refused before it reached the wire: the path
+      # was a root, was not the machine's own folder, or held files that
+      # belong to another machine. Nothing on the host changed.
+      class UnsafeDeletion < ServiceError; end
+
+      # A disk delete was refused because the file sits in a checkpoint
+      # (differencing) chain that still has child disks: deleting the parent
+      # under them would orphan every child. Nothing on the host changed.
+      class CheckpointChainRefused < ServiceError; end
+
       # The underlying file behind a virtual hard drive was asked to be deleted
       # while its shared-disk state was not exactly proven absent.
       # SupportPersistentReservations reads true on a disk several machines
