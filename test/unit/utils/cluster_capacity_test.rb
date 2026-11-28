@@ -41,22 +41,6 @@ class UnitClusterCapacityTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::ClusterCapacityUninterpretable, &block)
   end
 
-  # -- the capability ---------------------------------------------------------------
-
-  # The behaviour probe the plan freezes: the projection and its refusals are this
-  # build's code, so every client of it answers true, and an older gem answers no
-  # constant at all.
-  def test_the_build_advertises_the_capability
-    assert_includes Fog::Hyperv::CAPABILITIES, :cluster_capacity_projection
-
-    Fog.mock!
-    client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-
-    assert_predicate client, :supports_cluster_capacity_projection?
-  ensure
-    Fog.unmock!
-  end
-
   # -- the mock request --------------------------------------------------------------
 
   # The Mock mirrors the Real answer shapes: flat rows, and an offline volume that

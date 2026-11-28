@@ -183,12 +183,17 @@ module Fog
     end
 
     module Utils
+      autoload :BootOrder, File.expand_path('hyperv/utils/boot_order', __dir__)
       autoload :ClusterCapacity, File.expand_path('hyperv/utils/cluster_capacity', __dir__)
       autoload :ClusterRole, File.expand_path('hyperv/utils/cluster_role', __dir__)
+      autoload :ContainedPath, File.expand_path('hyperv/utils/contained_path', __dir__)
       autoload :DestructivePath, File.expand_path('hyperv/utils/destructive_path', __dir__)
+      autoload :FilePull, File.expand_path('hyperv/utils/file_pull', __dir__)
       autoload :HostInput, File.expand_path('hyperv/utils/host_input', __dir__)
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
+      autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)
+      autoload :WqlQuote, File.expand_path('hyperv/utils/wql_quote', __dir__)
     end
 
     autoload :Collection, File.expand_path('hyperv/collection', __dir__)
@@ -292,12 +297,10 @@ module Fog
     # URL; a failed check removes the .part and rethrows; any stdout other than
     # the script's final PULLED=<bytes> raises PullVerdictUninterpretable rather
     # than being read as a successful pull.
-    # A caller on an older gem sees no constant here and must treat every fork
-    # behaviour as absent.
-    CAPABILITIES = %i[tri_state_cluster exact_host_connection literal_path_destructive stdout_json_hygiene
-                      input_hardening cluster_capacity_projection cluster_role_failback
-                      cluster_role_owner_nodes cluster_role_owner_nodes_write
-                      contained_file_removal file_pull].freeze
+    # Attributes a model carries for its own bookkeeping and no cmdlet
+    # property names: they must never ride a Select projection, where every
+    # name asks the host for a property it does not have.
+    NON_WIRE_ATTRIBUTES = %i[placement_path allow_unverified_paths].freeze
 
     service(:compute, 'Compute')
 

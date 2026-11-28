@@ -26,6 +26,12 @@ class UnitServerTest < Minitest::Test
     assert_equal :Ok, server.primary_operational_status.to_s.to_sym
   end
 
+  # A Server built with no payload at all answers nil: that is what tells a
+  # caller the cluster question was never asked, as opposed to answered.
+  def test_a_fresh_server_reads_the_cluster_question_as_unknown
+    assert_nil Fog::Hyperv::Compute::Server.new.is_clustered
+  end
+
   # ApplyingSnapshot is 32_769 in the snapshot status family (the codes are
   # contiguous). The fork shipped 23_769, so a machine actually applying a
   # snapshot decoded to the unknown code instead of the symbol.
@@ -100,29 +106,6 @@ class UnitServerTest < Minitest::Test
     assert_equal 'MOCK-HOST', server.owner_node
   end
 
-  # The behaviour probe the plan freezes: a Server built with no payload at all
-  # answers nil, which is what tells a caller this gem is the tri-state one.
-  def test_a_fresh_server_reads_the_cluster_question_as_unknown
-    assert_nil Fog::Hyperv::Compute::Server.new.is_clustered
-    assert_equal %i[tri_state_cluster exact_host_connection literal_path_destructive stdout_json_hygiene
-                    input_hardening cluster_capacity_projection cluster_role_failback cluster_role_owner_nodes
-                    cluster_role_owner_nodes_write contained_file_removal file_pull],
-                 Fog::Hyperv::CAPABILITIES
-  end
-
-  # The Mock client answers the capability questions exactly as a Real client
-  # of this build does: these behaviours live in this code, not in a machine.
-  def test_the_mock_client_advertises_the_same_build_behaviours
-    assert_includes Fog::Hyperv::CAPABILITIES, :literal_path_destructive
-    assert_predicate @client, :supports_literal_path_destructive?
-  end
-
-  # The same answer for the stdout hygiene contract, for the same reason: the
-  # merge and the router live in the run path this Mock shares.
-  def test_the_mock_client_advertises_the_stdout_hygiene_behaviour
-    assert_includes Fog::Hyperv::CAPABILITIES, :stdout_json_hygiene
-    assert_predicate @client, :supports_stdout_json_hygiene?
-  end
 
   # The cluster's own answer beats the payload: the VM fixtures say IsClustered is
   # false for mockvm2 while the role fixtures give it a role, and a role on the

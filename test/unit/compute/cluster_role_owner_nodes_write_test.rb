@@ -63,12 +63,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
                      wanted: wanted, actual: actual)
   end
 
-  # -- the advertised capability ------------------------------------------------
-
-  def test_the_gem_advertises_cluster_role_owner_nodes_write
-    assert_includes Fog::Hyperv::CAPABILITIES, :cluster_role_owner_nodes_write
-  end
-
   # -- the owners argument -------------------------------------------------------
 
   # This is a write: nil would have to mean both "leave it alone" and "I asked

@@ -99,11 +99,4 @@ class UnitRemoveItemTest < Minitest::Test
 
     assert_empty @client.cmd_calls
   end
-
-  # The capability the plan freezes for this behaviour: present on every
-  # instance of this build, with no probe — it is a property of this code.
-  def test_the_build_advertises_the_capability
-    assert_includes Fog::Hyperv::CAPABILITIES, :literal_path_destructive
-    assert_predicate @client, :supports_literal_path_destructive?
-  end
 end

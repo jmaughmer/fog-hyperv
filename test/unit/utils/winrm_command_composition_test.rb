@@ -23,9 +23,7 @@ require 'test_helper'
 # syntax. What is NOT promised: the Select line's BYTES move for every
 # existing caller (Name,Id becomes 'Name','Id'), because argument-mode bare
 # words already parsed as exactly those strings — the parsed arguments are
-# identical, and every field-less and depth-default render is untouched. The
-# _from_json: false double-quoted option map and its dead shell_quoted arms
-# are FOG-31's ground and stay exactly as FOG-23 left them. One step is
+# identical, and every field-less and depth-default render is untouched. One step is
 # unchanged around all of this: fields ride Fog::Hyperv.camelize first (that
 # is the projection's own pre-existing step, base included), so the expected
 # bytes below carry its capitalize as well as the escape.

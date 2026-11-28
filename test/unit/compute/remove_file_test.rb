@@ -279,12 +279,6 @@ class UnitRemoveFileTest < Minitest::Test
                  'Test-Path, Get-Item and Remove-Item all bind the same variable'
   end
 
-  # Fog's capability list is what the plugin gates new behaviour on — a name
-  # here is an interface, not a note.
-  def test_the_capability_is_advertised
-    assert_includes Fog::Hyperv::CAPABILITIES, :contained_file_removal
-  end
-
   private
 
   def assert_refused(path, root)

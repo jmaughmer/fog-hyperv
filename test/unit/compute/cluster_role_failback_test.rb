@@ -63,14 +63,6 @@ class UnitClusterRoleFailbackTest < Minitest::Test
                      wanted: wanted, actual: actual)
   end
 
-  # -- the advertised capability ----------------------------------------------
-
-  # A plugin on an older gem must be able to ask whether this contract exists
-  # before calling it, the way every other fork behaviour is gated.
-  def test_the_gem_advertises_cluster_role_failback
-    assert_includes Fog::Hyperv::CAPABILITIES, :cluster_role_failback
-  end
-
   # -- the role read grows the HA properties -----------------------------------
 
   # The Registration cell will display failback state, and reading these

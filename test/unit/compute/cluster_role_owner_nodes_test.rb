@@ -47,15 +47,6 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
       state: 2, priority: 0 }.merge(extra)
   end
 
-  # -- the advertised capability ----------------------------------------------
-
-  # The plugin gates the new display on this constant so an older gem renders
-  # the section in silence instead of claiming Unknown for a field that
-  # contract never had.
-  def test_the_gem_advertises_cluster_role_owner_nodes
-    assert_includes Fog::Hyperv::CAPABILITIES, :cluster_role_owner_nodes
-  end
-
   # -- the read script grows the owner list ------------------------------------
 
   # Measured shape first: the source is Get-ClusterOwnerNode -Group, per

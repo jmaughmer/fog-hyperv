@@ -72,7 +72,7 @@ module Fog::Hyperv
 
     def search_attributes
       attributes.merge(
-        _return_fields: model.attributes
+        _return_fields: model.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
       )
     end
 

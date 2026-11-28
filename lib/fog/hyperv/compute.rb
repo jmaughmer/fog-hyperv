@@ -165,15 +165,9 @@ module Fog::Hyperv
 
       attr_reader :logger
 
-      attr_accessor :bake_optmap, :bake_json
-
       def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
         require 'fog/json'
         require 'logging'
-
-        # Transfer cmdlet parameters as JSON object
-        @bake_json = true
-        @bake_optmap = true
 
         @connections = {}
         # FOG-27: the endpoint's self-reported names, kept from connect
@@ -331,63 +325,6 @@ module Fog::Hyperv
       def cluster_refusal_permanent?(error)
         error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010/i)
       end
-
-      # Does this build's connection path accept only hosts inside the
-      # configured endpoint set. The refusal is a property of this code, not of
-      # the machine at the other end of the wire, so there is nothing to ask:
-      # any instance of this build enforces it. A caller on an older fog does
-      # not answer this question at all — that absence is the signal to treat
-      # the behaviour as missing.
-      # @return [Boolean] true for every instance of this build
-      def supports_exact_host_connections?
-        true
-      end
-
-      # Does this build's destructive path requests bind -LiteralPath and refuse
-      # a path that cannot name one exact location. Like the host-scope answer
-      # there is nothing to probe: this is a property of this code, not of the
-      # machine at the other end of the wire.
-      # @return [Boolean] true for every instance of this build
-      def supports_literal_path_destructive?
-        true
-      end
-
-      # Does this build keep advisory streams out of the JSON payload — every
-      # rendered cmdlet call routes warning, verbose, debug and information
-      # records to the host's error channel, so a cmdlet that advises cannot
-      # corrupt the reply. Again a property of this code: the machine's cmdlets
-      # warn either way, and the render is what this answer is about.
-      # @return [Boolean] true for every instance of this build
-      def supports_stdout_json_hygiene?
-        true
-      end
-
-      # Does this build check host-shaped inputs — the host option, the
-      # endpoint URL, and every name reaching the connection path — against
-      # one allowlist before they compose or carry an endpoint, and has it
-      # removed the remote name completion that used to turn a host string
-      # into remote PowerShell text. A property of this code like the others:
-      # the checks run on this side of the wire, and a caller can prove the
-      # rule itself without a machine through Fog::Hyperv::Utils::HostInput.
-      # @return [Boolean] true for every instance of this build
-      def supports_input_hardening?
-        true
-      end
-
-      # Does this build read Cluster Shared Volumes through the measured-shape
-      # script (Fog::Hyperv::Utils::ClusterCapacity): cluster witness before any
-      # volume list, flat rows with volume_path only when it exists on the dialled
-      # node, the measured state enum, and a raise — never a path-less online row
-      # or an unattributed list — for every answer that contradicts the measured
-      # cmdlet shapes (a witnessed zero-volume cluster answers the empty list; a
-      # measured Offline row legitimately has no path). A
-      # property of this code like the others: the refusal logic is a pure function
-      # (parse_capacity_read) a caller can prove without a machine.
-      # @return [Boolean] true for every instance of this build
-      def supports_cluster_capacity_projection?
-        true
-      end
-
       private
 
       # A form or a configuration file hands numbers over as strings, and the
@@ -436,58 +373,6 @@ module Fog::Hyperv
       rescue StandardError
         false
       end
-
-      # True for every mocked client, for the same reason the real one answers true:
-      # the exact-host refusal lives in the connection path this Mock shares, not
-      # in a machine. A consumer gating on respond_to? gets the same answer here
-      # as on a real client of this build.
-      #
-      # @return [Boolean] does this build's connection path accept only hosts
-      #   inside the configured endpoint set
-      def supports_exact_host_connections?
-        true
-      end
-
-      # True for every mocked client, for the same reason the real one answers
-      # true: the literal-path binding and the refusal live in the request code
-      # this Mock shares, not in a machine.
-      #
-      # @return [Boolean] do this build's destructive path requests bind
-      #   -LiteralPath and refuse an unprovable path
-      def supports_literal_path_destructive?
-        true
-      end
-
-      # True for every mocked client, for the same reason the real one answers
-      # true: the stream routing lives in the run path this Mock shares.
-      #
-      # @return [Boolean] does this build keep advisory streams out of the JSON
-      #   payload on every shell run
-      def supports_stdout_json_hygiene?
-        true
-      end
-
-      # True for every mocked client, for the same reason the real one answers
-      # true: the host-input checks are this build's code, and the probe —
-      # Fog::Hyperv::Utils::HostInput — answers without a machine.
-      #
-      # @return [Boolean] does this build harden host-shaped inputs on every
-      #   door a host can enter through
-      def supports_input_hardening?
-        true
-      end
-
-      # True for every mocked client, for the same reason the real one answers
-      # true: the capacity reading and its refusal rules are this build's code,
-      # and the probe — Fog::Hyperv::Utils::ClusterCapacity.parse_capacity_read —
-      # answers without a machine.
-      #
-      # @return [Boolean] does this build answer shared volumes as flat,
-      #   witnessed, refuse-don't-guess rows
-      def supports_cluster_capacity_projection?
-        true
-      end
-
       def method_missing(method, *args)
         if requests.find { |_, k| k == method }
           # handle_mock_response takes keyword arguments, and a request's arguments
