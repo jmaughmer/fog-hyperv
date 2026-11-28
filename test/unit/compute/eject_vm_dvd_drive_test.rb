@@ -4,15 +4,15 @@ require 'test_helper'
 
 require 'fog/hyperv/compute/requests/eject_vm_dvd_drive'
 
-# FOG-21 (BD-1 fog PR-1): ejecting the installer ISO is its own request, not a
-# set with a remembered previous state. The bootdisk transition wants "this drive,
-# no media" as ONE idempotent step: the detach task can be retried after a partial
-# failure (or after the host already dropped the media), and a request that read
-# the drive first and refused when it was already empty would turn a retry into a
-# false failure. Set-VMDvdDrive -Path $null is exactly that no-op-on-repeat, so
-# this request is addressed by the drive Id (never "the first drive"), and it
-# answers the ejected drive through -Passthru so the caller sees its own work,
-# the same merge-back shape set_vm_dvd_drive documents.
+# Ejecting the installer ISO is its own request, not a set with a remembered
+# previous state. The bootdisk transition wants "this drive, no media" as ONE
+# idempotent step: the detach task can be retried after a partial failure (or
+# after the host already dropped the media), and a request that read the drive
+# first and refused when it was already empty would turn a retry into a false
+# failure. Set-VMDvdDrive -Path $null is exactly that no-op-on-repeat, so this
+# request is addressed by the drive Id (never "the first drive"), and it answers
+# with a re-read of the ejected drive — the after state and the shape
+# set_vm_dvd_drive answers, not the pre-change object -Passthru used to return.
 class UnitEjectVmDvdDriveTest < Minitest::Test
   # The OfflineClient shape FOG-11 established: connect dials nothing, run_cmdlist
   # records. The request only ever reaches run_cmdlist.
@@ -72,13 +72,27 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
                  'the eject must target the drive the caller named, not whichever drive comes first'
   end
 
-  def test_the_eject_writes_the_null_path_and_passes_the_drive_back
+  def test_the_eject_writes_the_null_path_without_passthru
     call_eject
 
-    assert_equal ['$DVD | Set-VMDvdDrive', { _always_include: %i[path], passthru: true, path: nil }],
+    assert_equal ['$DVD | Set-VMDvdDrive', { _always_include: %i[path], path: nil }],
                  commands[2],
-                 'the eject is exactly -Path $null -Passthru: the null is the eject, the ' \
-                 'passthru is how the caller reads its own work'
+                 'the eject is exactly -Path $null: the null is the eject, and no ' \
+                 '-Passthru — the after-state re-read below is the answer now'
+  end
+
+  # The answer is the drive as it stands AFTER the eject, projected to the
+  # fields the drive model reads — the sibling set's shape. -Passthru measured
+  # back the pre-eject drive (the released file rode in it), so every caller
+  # that needed the truth re-read anyway; the re-read now rides the same shell.
+  def test_the_eject_answers_the_ejected_drive_by_a_projected_reread
+    call_eject
+
+    assert_equal ['$DVD = $VM | Get-VMDvdDrive',
+                  { _by_id: DRIVE_ID,
+                    _return_fields: %i[id name vmname path controller_number controller_location] }],
+                 commands[3],
+                 'the after-state read names the same drive the caller named'
   end
 
   def test_the_rendered_eject_call_sends_path_null_itself
@@ -92,20 +106,22 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     # it as -Path $null. This assertion renders, because only the rendered call
     # is what the host sees.
     rendered = @client.send(:build_pscall, '$DVD | Set-VMDvdDrive',
-                            _always_include: %i[path], passthru: true, path: nil, _ps_version: 5).join("\n")
+                            _always_include: %i[path], path: nil, _ps_version: 5).join("\n")
 
     assert_includes rendered, '"Path":null',
                     'a nil argument the caller asked to always include must survive into the rendered parameters'
     assert_includes rendered, 'Set-VMDvdDrive @'
-    assert_includes rendered, '"Passthru":true'
+    refute_includes rendered, 'Passthru',
+                    'the eject answers by re-read; the passthrough object measured back the pre-eject drive'
   end
 
   def test_the_eject_carries_no_existence_guard_so_a_retry_is_a_no_op
     call_eject
 
-    assert_equal 3, commands.size,
-                 'read-the-drive-then-check-if-it-has-media would make the second eject of an ' \
-                 'already-empty drive a failure; Set-VMDvdDrive -Path $null repeats cleanly'
+    assert_equal 4, commands.size,
+                 'one write, one after-state re-read: a read-the-drive media check BEFORE the ' \
+                 'write would make the second eject of an already-empty drive a failure; ' \
+                 'Set-VMDvdDrive -Path $null repeats cleanly'
     _commands, options = recorded
 
     assert_nil options[:skip_json], 'the answer is the ejected drive, so the JSON must not be skipped'
@@ -123,10 +139,11 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
 
     ejected = client.eject_vm_dvd_drive(vm_id: FIXTURE_VM_ID, id: FIXTURE_DRIVE_ID)
 
-    # The lab measured the real Passthru answer as the drive BEFORE the change,
-    # and the fixture drive holds no media, so that is the shape this answers.
-    # A caller confirms the eject with a fresh read, never with this answer.
-    assert_nil ejected[:path], 'the answer is the pre-change drive, so it cannot confirm the eject'
+    # The eject is a set with a fixed -Path $null, so the Mock is the set's
+    # Mock; the fixture drive holds no media, which is also the after state a
+    # real eject's re-read answers. A caller that must confirm still reads the
+    # drive fresh — under the Mock that is the same fixture.
+    assert_nil ejected[:path], 'the drive answers without media'
     assert_equal FIXTURE_DRIVE_ID, ejected[:id]
   ensure
     Fog.unmock!

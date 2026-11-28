@@ -131,6 +131,13 @@
   entry behind in place, a read-back that restores the captured order and
   raises on disagreement, and refusals for a DvdDrive Id pair or a class the
   BIOS order does not carry — a BIOS entry addresses a class, never one drive.
+- eject_vm_dvd_drive answers the drive as it stands AFTER the eject. Its
+  -Passthru answer measured back the drive as it was BEFORE (the released
+  file rode in it, whole and unfiltered), so every caller that needed the
+  truth re-read the drive anyway; the request now re-reads on the same shell
+  and projects the answer to the drive model's fields — the shape its
+  sibling set_vm_dvd_drive already answers — instead of hauling the cmdlet's
+  whole drive object across for a pre-change state nobody acts on.
 - Cluster networks, quorum and available-disks read surface is dropped
   (ClusterNetwork(s), get_cluster_network, get_cluster_quorum,
   get_cluster_available_disk): no consumer in the gem or the plugin, and
