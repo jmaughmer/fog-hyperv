@@ -38,7 +38,11 @@
   slack, cap 7200 s) which the call's operation window always outlasts — the
   slow pull now ends in the script's own named refusal with the .part removed,
   not in a killed shell. The window computation additionally never falls below
-  the deadline plus a margin.
+  the deadline plus a margin, and it no longer carries the fork-era per-byte
+  formula at all: measured on the lab WAN emulator (850 ms RTT, 3 Mbps — the
+  245 MB boot ISO in 754 s at constant memory, a mid-pull server kill resumed
+  from byte 44,532,599, RAM flat at ~80 MB against the old code's 2,529 MB
+  peak), that formula could never outlast the deadline it now yields to.
 - ContainedPath accepts the ordinary NTFS name characters ( ) + , @ and
   refuses a colon everywhere except the drive prefix: C:\store\a.iso:marker is
   an NTFS alternate data stream, and deleting a stream answers success while

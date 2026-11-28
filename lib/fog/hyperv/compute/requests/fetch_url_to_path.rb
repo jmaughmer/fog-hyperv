@@ -52,11 +52,11 @@ class Fog::Hyperv::Compute
     # No Mock, like remove_file: the answer is a marker the script prints, not a
     # drive shape a fixture could carry.
     #
-    # The one call rides its OWN operation window: see pull_operation_timeout
-    # below — and it never rides a SHORTER window than the script's own
-    # wall-clock deadline plus a margin, so the verdict a slow pull gets is the
-    # script's (PROGRESS heartbeats, .part cleanup, named refusal) rather than
-    # the WinRM service killing the shell mid-retry.
+    # The one call rides its OWN operation window — the script's deadline plus
+    # the margin below, widened but never narrowed by a configured
+    # hyperv_operation_timeout — so the verdict a slow pull gets is the
+    # script's (PROGRESS heartbeats, .part cleanup, named refusal) rather
+    # than the WinRM service killing the shell mid-retry.
     def fetch_url_to_path(url:, path:, sha256:, size:, computer_name: nil, # rubocop:disable Metrics/ParameterLists
                           pull_timeout_seconds: nil)
       raise ArgumentError, "url must be an http(s) URL the host can reach; got #{url.inspect}" unless url.to_s.match?(%r{\Ahttps?://})
@@ -75,7 +75,7 @@ class Fog::Hyperv::Compute
         Fog::Hyperv::Utils::FilePull.build_script(url: url, path: dest, sha256: sha256, size: size, deadline: deadline),
         _skip_json: true,
         _target_computer: computer_name,
-        _operation_timeout: [pull_operation_timeout(size), deadline + PULL_WINDOW_MARGIN_SECONDS].max
+        _operation_timeout: [deadline + PULL_WINDOW_MARGIN_SECONDS, @hyperv_operation_timeout.to_i].max
       )
 
       # The script's last act prints PULLED=<bytes> and nothing else can reach
@@ -92,52 +92,29 @@ class Fog::Hyperv::Compute
       end
     end
 
-    # The budget under which the window is computed: one MiB per
-    # second, a rate set BELOW every pull rate this fork has measured — the
-    # spike's 148.9 MB/s LAN ride included — so a link fast enough for any
-    # measured pull finishes inside its window with room, and a slower link
-    # gets proportionally more time instead of hitting a fixed-window cliff.
-    # The window it yields is clamped at both ends. The 90 s floor is the
-    # window the plugin pins for its boot-disk clients today, so the caller
-    # that matters keeps the window it has always had for small files (and a
-    # client that configured nothing — the gem's own 60 s default — is
-    # widened, never narrowed, by this change). The 3600 s cap bounds the
-    # COMPUTED window: an hour at the budget is 3600 MiB — just over 3.5 GiB
-    # — and a size needing more than that is a size the caller should
-    # re-examine, not a download the gem babysits overnight. One value rides above the cap on purpose: a
-    # client explicitly configured with a longer hyperv_operation_timeout
-    # keeps it — the window this method computes can only ever widen an
-    # operator's explicit number, never narrow it.
-    PULL_MIN_BYTES_PER_SECOND = 1_048_576
-    PULL_OPERATION_TIMEOUT_FLOOR = 90
-    PULL_OPERATION_TIMEOUT_CEILING = 3_600
-
-    # @param size [Integer] the byte count the request already carries
-    # @return [Integer] the per-call WinRM operation window in seconds
-    def pull_operation_timeout(size)
-      computed = (size + PULL_MIN_BYTES_PER_SECOND - 1) / PULL_MIN_BYTES_PER_SECOND
-      computed = PULL_OPERATION_TIMEOUT_FLOOR if computed < PULL_OPERATION_TIMEOUT_FLOOR
-      computed = PULL_OPERATION_TIMEOUT_CEILING if computed > PULL_OPERATION_TIMEOUT_CEILING
-      [computed, @hyperv_operation_timeout.to_i].max
-    end
-
-    # The script's own wall-clock deadline when the caller names none: a byte
-    # budget of 128 KiB/s (~1 Mbps), the floor the streaming pull's retries and
-    # heartbeats assume for slow links — well below every rate this fork has
-    # measured and below the 3 Mbps satellite budget the plugin plans for —
-    # plus 300 s of slack for connects, backoffs and the resume's hash re-seed,
-    # capped at two hours. A file that cannot cross its link inside that is a
-    # file that will never land on that link, and the deadline says so by name
-    # instead of streaming into a shell the host eventually kills.
+    # The budget under which the script's deadline is set: 128 KiB/s
+    # (~1 Mbps), the floor the streaming pull's retries and heartbeats assume
+    # for slow links. The lab's WAN emulator (850 ms RTT, 3 Mbps) drove this
+    # pull at 341 KB/s — 2.6x the budget — and the fork's LAN measurements at
+    # 148.9 MB/s, so every measured link finishes well inside the deadline it
+    # computes, while a slower link gets proportionally more time instead of a
+    # fixed-window cliff. Measured on that emulator (245 MB in 754 s), this
+    # budget-based deadline made the fork-era per-byte operation-window
+    # formula pure restatement: at 1 MiB/s of window budget the formula ran
+    # 5.7 s per MiB against the deadline's 8 s per MiB plus 600 s, so it could
+    # never win the max, and it went. A file that cannot cross its link inside
+    # the deadline is a file that will never land on that link, and the
+    # deadline says so by name — with the .part removed — instead of streaming
+    # into a shell the host eventually kills.
     PULL_DEADLINE_BYTES_PER_SECOND = 131_072
     PULL_DEADLINE_SLACK_SECONDS = 300
     PULL_DEADLINE_CEILING_SECONDS = 7_200
 
     # Slack that makes the script's verdict beat the host's kill on the
-    # slowest lawful pull: the window must outlast the script's own deadline by
-    # the worst overshoot past its last deadline check — a read still in flight
-    # (bounded by the script's 60 s ReadWriteTimeout), the close, and the final
-    # hash.
+    # slowest lawful pull: the window the WinRM service grants the command
+    # must outlast the script's own deadline by the worst overshoot past its
+    # last deadline check — a read still in flight (bounded by the script's
+    # 60 s ReadWriteTimeout), the close, and the final hash.
     PULL_WINDOW_MARGIN_SECONDS = 300
 
     # @param size [Integer] the byte count the request already carries
