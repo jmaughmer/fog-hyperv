@@ -118,11 +118,14 @@ class Fog::Hyperv::Compute
     #   @return [Symbol] the VM firmware generation
     attribute :generation, type: :hypervenum, values: VM_GENERATION_VALUES, default: :UEFI
     # @!attribute [r] is_clustered
-    #   @return [Boolean,nil] true when the cluster confirms this machine runs as a
-    #     role, false when the cluster positively answered that it has none, and nil
-    #     when nothing was established — no id, or an endpoint that is not a cluster
-    #     and so could not be asked. There is no default: an unchecked machine has to
-    #     read as unknown, because false is the answer that licenses disk removal.
+    #   @return [Boolean,nil] the cluster flag the machine's own payload carried:
+    #     the node that answered the read says this machine fails over (true), does
+    #     not (false), or the read did not carry the field (nil — unknown, never
+    #     coerced to false, because false is the answer that licenses disk removal).
+    #   Zero wire on purpose: a listing walks this reader per machine, and a live
+    #   role question per row is a WinRM storm. The live, classified question — did
+    #   the cluster itself confirm a role, which a node's payload cannot say when
+    #   its cluster service is down — lives on #cluster_role and #clustered?.
     attribute :is_clustered, type: :boolean
     # @!attribute [r] state
     #   @return [Symbol] the state of the VM
@@ -465,9 +468,12 @@ class Fog::Hyperv::Compute
     #   @return [ClusterVirtualMachineRole,nil] the clustered role this machine runs
     #     as, or nil when it has none — which covers a machine on clustered hardware
     #     that was never made highly available, and a machine on a stand-alone host,
-    #     where there is no cluster to ask. Memoised, including the nil, because every
-    #     later call is free once one has been made; #reload drops the memo so a model
-    #     that survives a failover re-asks rather than repeats.
+    #     where there is no cluster to ask. Memoised, including the cluster's
+    #     negative, because every later call is free once one has been made;
+    #     #reload drops the memo so a model that survives a failover re-asks
+    #     rather than repeats. The UNASKABLE state (no id, no cluster-speaking
+    #     service) answers nil without memoising it — that nil was never the
+    #     cluster's answer, and a model that later gains an id must be asked.
     #
     #   The lookup is by the machine's GUID, the way the plugin holds it: the role
     #     group's real name is the machine's name as the cluster knows it, which is
@@ -481,7 +487,11 @@ class Fog::Hyperv::Compute
       unless cluster_queriable?
         # Nothing to ask about, or an endpoint that cannot answer cluster
         # questions at all — asking would raise before it ever reached a role.
-        return @cluster_role = nil
+        # The nil is NOT memoised: it is the answer to a question that was
+        # never possible, not the cluster's answer, and a model that gains an
+        # id (or a client whose gate opens) must be asked rather than repeat
+        # it. The unaskable check itself costs no wire, so re-checking is free.
+        return nil
       end
 
       @cluster_role = begin
@@ -500,58 +510,9 @@ class Fog::Hyperv::Compute
       !cluster_role.nil?
     end
 
-    # @!attribute [r] is_clustered
-    #   @return [Boolean,nil] the tri-state of the cluster question: true when the
-    #     cluster confirmed a role for this machine, false when the cluster answered
-    #     that it has none, and nil when the question was never answered — a machine
-    #     with no id to ask about, or an endpoint that is not a cluster endpoint and
-    #     so cannot answer it. An error is never flattened into nil or false either:
-    #     it propagates.
-    #
-    #   Not knowing and being told no are kept apart on purpose. The false is only
-    #     ever reached through a read that classified the cluster's answer, because
-    #     downstream disk removal is gated on that answer, and a probe that merely
-    #     failed to find a cluster does not distinguish a stand-alone host from a
-    #     clustered node whose cluster service is down. Get-VM's own IsClustered
-    #     property is deliberately not used as the source of this value: it is the
-    #     payload of the node the machine was read from, and this method exists to
-    #     say something the payload cannot. #attributes still carries it for callers
-    #     that want it.
-    #
-    #   Memoises every answer including the negative, and checks the memo
-    #   before anything else (Real#supports_clusters? is a live
-    #   root/mscluster round trip, and for a model the guard could ask
-    #   about, running it before the memo check billed it to every call —
-    #   the count this PR changes). A first call still pays the probes the
-    #   question needs: since FOG-36 the client memoises Real#supports_clusters?
-    #   itself, so the mscluster dial happens once per client session and even
-    #   this method's cold path — which asks through this guard AND
-    #   #cluster_role's askable-guard — dials once, not the two base paid
-    #   (the method is still CALLED twice; the second call rides the client's
-    #   memory). Every later call on a model that HOLDS an answer is
-    #   free; a model that was never answered keeps ASKING per call on an
-    #   endpoint that cannot answer it, as it always did — since FOG-36 the
-    #   client's memo answers those asks without a dial (the no-id model
-    #   short-circuits before any ask, also as it always did). An answer
-    #   therefore outlives a gate that flips after it
-    #   was given — the endpoint gave it while it could. #reload is what
-    #   re-asks: it drops this memo and #cluster_role's. Fog's own
-    #   persistence methods read #attributes, so the memo never leaks into
-    #   anything saved.
-    #
-    #   The name matches the IsClustered property of every payload this model reads,
-    #   which is why it stays non-predicate despite returning the tri-state: it is a
-    #   published attribute name, not a local boolean choice.
-    def is_clustered # rubocop:disable Naming/PredicatePrefix
-      return @is_clustered if instance_variable_defined?(:@is_clustered)
-      return nil unless cluster_queriable?
-
-      @is_clustered = !cluster_role.nil?
-    end
-
-    # Whether the cluster question can be asked at all: it needs a machine id to ask
-    # about and a service that speaks clusters. A machine with neither has not been
-    # asked, which is the nil of the tri-state rather than an answer.
+    # Whether the live cluster question (#cluster_role) can be asked at all: it
+    # needs a machine id to ask about and a service that speaks clusters. A machine
+    # with neither has no role to find, which is nil rather than an answer.
     # @return [Boolean]
     def cluster_queriable?
       !id.nil? && !(service.respond_to?(:supports_clusters?) && !service.supports_clusters?)
@@ -570,13 +531,13 @@ class Fog::Hyperv::Compute
 
     # Reload the VM attributes from the Hyper-V server.
     #
-    # A reload also drops the cluster memos (#cluster_role and
-    # #is_clustered): they are the machine's answers, not the payload's, and
-    # a model held across a failover must re-ask them rather than repeat
-    # them — the staleness #owner_node documents is exactly what a memo that
-    # survived reload would reintroduce. They are dropped BEFORE the read,
-    # so even a reload that finds nothing does not leave a stale cluster
-    # answer standing: the next cluster question goes to the endpoint again.
+    # A reload also drops the live role memo (#cluster_role): it is the
+    # machine's answer, not the payload's, and a model held across a failover
+    # must re-ask rather than repeat — the staleness #owner_node documents is
+    # exactly what a memo that survived reload would reintroduce. It is dropped
+    # BEFORE the read, so even a reload that finds nothing does not leave a
+    # stale cluster answer standing. #is_clustered needs no dropping: it is the
+    # payload, and the read replaces it.
     # #cluster — the association the collection handed the model when it
     # built it — is not one of these answers and survives by design: a
     # failover moves a role, not the cluster.
@@ -597,9 +558,7 @@ class Fog::Hyperv::Compute
     def reload
       requires :id
 
-      %i[@cluster_role @is_clustered].each do |ivar|
-        remove_instance_variable(ivar) if instance_variable_defined?(ivar)
-      end
+      remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
       # The security object is the machine's answer, not the payload's: a
       # reload re-asks, so the memo goes with the other remembered answers.
       associations.delete(:security)

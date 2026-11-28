@@ -59,9 +59,10 @@ class UnitServerTest < Minitest::Test
     assert_equal 'mock-node2', server.owner_node
   end
 
-  # The GUID the lookup ran on is exposed back to the caller under both names:
-  # vm_id as a real ClusterGroup carries it, and virtual_machine_id, the
-  # attribute the model and the plugin have always read.
+  # The GUID the lookup ran on answers under both names: virtual_machine_id,
+  # the attribute the model and the plugin read — the one key the role read
+  # renders — and vm_id, the cmdlet's spelling, answered by the model's reader
+  # from whichever key the payload carried.
   def test_the_role_carries_the_machine_guid_under_both_names
     role = @client.servers.get('mockvm2').cluster_role
 
@@ -70,8 +71,11 @@ class UnitServerTest < Minitest::Test
   end
 
   # A machine the cluster answers no role for: nothing raises on the way to the
-  # answer, and the cluster question reads as a definite false. This is the path
-  # every machine without a role takes, so it has to be the quiet one.
+  # answer, and the answer is quiet. The cluster flag rides the read that
+  # built the model — the mockvm9 fixture no read built carries no flag, and
+  # the reader refuses to invent one; the flag is exactly what a real read
+  # carried, Get-VM's own false included, as the mockvm1 side of this shows.
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_a_machine_that_is_not_clustered_says_so
     server = Fog::Hyperv::Compute::Server.new(
       service: @client,
@@ -82,7 +86,9 @@ class UnitServerTest < Minitest::Test
 
     assert_nil server.cluster_role
     refute_predicate server, :clustered?
-    assert_same false, server.is_clustered
+    assert_nil server.is_clustered
+
+    assert_same false, @client.servers.get('mockvm1').is_clustered
   end
 
   # Without a role there is nothing newer than the payload to answer from, and
@@ -98,8 +104,9 @@ class UnitServerTest < Minitest::Test
     assert_equal 'MOCK-HOST', server.owner_node
   end
 
-  # A machine with no id cannot be asked about at all: the cluster question is nil
-  # (unknown), not false, because false is the answer that licenses disk removal.
+  # A machine with no id cannot be asked about at all: the role answer is nil
+  # (unknown), not false, because false licenses disk removal — and a model no
+  # read built carries no payload flag either.
   def test_a_machine_with_no_id_cannot_be_asked
     server = Fog::Hyperv::Compute::Server.new(service: @client, name: 'mockvm9', computer_name: 'MOCK-HOST')
 
@@ -108,20 +115,22 @@ class UnitServerTest < Minitest::Test
     assert_equal 'MOCK-HOST', server.owner_node
   end
 
-  # The cluster's own answer beats the payload: the VM fixtures say IsClustered is
-  # false for mockvm2 while the role fixtures give it a role, and a role on the
-  # cluster is what makes a machine fail over. Both sides are checked as exact
-  # tri-state values — true from the cluster, false from the payload — because
-  # nil (never asked) must not pass either assertion.
-  def test_the_cluster_answer_beats_the_payload
+  # The cluster flag is the payload's; the role is the cluster's live answer —
+  # and the fixtures make the two disagree for mockvm2, whose read came from a
+  # node whose Get-VM says false while the cluster holds a role for it. That is
+  # why destructive gates ask the live question: #clustered? and #cluster_role
+  # beat a stale payload, and #owner_node comes from the role.
+  def test_the_cluster_flag_is_the_payloads_and_the_role_is_live
     server = @client.servers.get('mockvm2')
 
-    assert_same true, server.is_clustered
-    assert_same false, server.attributes[:is_clustered]
+    assert_same false, server.is_clustered
+    assert_predicate server, :clustered?
+    assert_equal 'mock-node2', server.owner_node
   end
 
-  # The answer is memoised with the nil, or every call would ask again; the
-  # role, the owner built from it, and the tri-state all settle on one ask.
+  # The role answer is memoised with the nil, or every call would ask again;
+  # the role, the owner built from it, and the live predicate all settle on
+  # one ask.
   def test_the_cluster_role_is_only_asked_for_once
     server = Fog::Hyperv::Compute::Server.new(
       service: @client,
@@ -157,6 +166,8 @@ class UnitServerTest < Minitest::Test
     end
 
     assert_raises(Fog::Hyperv::Errors::PSError) { server.cluster_role }
-    assert_raises(Fog::Hyperv::Errors::PSError) { server.is_clustered }
+    assert_raises(Fog::Hyperv::Errors::PSError) { server.clustered? }
+    # The payload's flag answers without asking: this reader cannot raise.
+    assert_nil server.is_clustered
   end
 end

@@ -93,9 +93,9 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_equal 1, mscluster_probes, 'the no answer rides the same memo — the destroy-gate probe count'
   end
 
-  # The double-probe the review measured: a COLD model's first is_clustered
-  # asks cluster_queriable? (probe) and then cluster_role's askable-guard
-  # (probe again) before any role read. With the client memo the second ask
+  # The double-probe the review measured: a COLD model's first live cluster
+  # question (#clustered?) asks cluster_queriable? (probe) and then
+  # cluster_role's askable-guard (probe again) before any role read. With the client memo the second ask
   # hits the remembered answer, so the cold path pays ONE mscluster dial —
   # the role read itself (Server#cluster_role dials
   # service.cluster_virtual_machine_roles.get(vm_id:)) is a different request
@@ -110,7 +110,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     @client.define_singleton_method(:cluster_virtual_machine_roles) { roles }
     server = Fog::Hyperv::Compute::Server.new(service: @client, id: GUID, name: 'vm1', computer_name: 'HV-NODE1')
 
-    assert_same false, server.is_clustered
+    refute_predicate server, :clustered?
     assert_equal 1, mscluster_probes, 'base dialled twice here: guard + askable-guard'
     assert_equal 1, role_asks[:n]
   end

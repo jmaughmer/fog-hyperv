@@ -2,25 +2,24 @@
 
 require 'test_helper'
 
-# FOG-28 (review F15): the lifetime of the Server model's cluster memos.
+# The lifetime of the Server model's cluster answers.
 #
-# Two answers about a machine are memoised on the model — #cluster_role and the
-# tri-state #is_clustered — and this suite pins WHO may pay for them and WHEN
-# they are re-asked. Before this PR the guard that decides whether the cluster
-# question can be asked ran BEFORE the tri-state memo check, so every call to
-# is_clustered on a model with an id dialled root/mscluster over WinRM even
-# when the answer had been given seconds ago (Real#supports_clusters? was then
-# a round trip per ask and nothing above the connection cached it; the model
-# memo this PR added became the first cache, and FOG-36 later added the
-# client-level one). And #reload refreshed
-# the payload while leaving @cluster_role in place — so a model held across a
-# live migration re-merged the machine's data and still answered the OLD
-# owner_node, which is exactly the staleness #owner_node exists to avoid.
+# #is_clustered is the payload's flag now (review F5): the reader answers the
+# IsClustered the Get-VM payload carried, zero wire, so a listing can walk it
+# per machine without a WinRM storm. The live question — #cluster_role, and
+# the #clustered? that reads it — is what this suite governs: WHO may pay for
+# it and WHEN it is re-asked. Before the memo work the guard that decides
+# whether the cluster question can be asked ran before the memo check, so
+# every call dialled root/mscluster over WinRM even when the answer had been
+# given seconds ago, and #reload refreshed the payload while leaving
+# @cluster_role in place — a model held across a live migration re-merged the
+# machine's data and still answered the OLD owner_node, the exact staleness
+# #owner_node exists to avoid.
 #
-# The contract now: the first call asks the role once (the capability gate
-# still ASKS twice on the cold path, but since FOG-36 a Real client answers
-# the second ask from its own memo — and on the Mock these tests run on, an
-# ask is a fixture read either way), every later call on a model that
+# The contract now: the first live call asks the role once (the capability
+# gate still ASKS twice on the cold path, but since FOG-36 a Real client
+# answers the second ask from its own memo — and on the Mock these tests run
+# on, an ask is a fixture read either way), every later call on a model that
 # holds an answer is free, and #reload is the one thing that makes the model
 # re-ask. A gate that flips AFTER an answer was given (the endpoint stops
 # answering cluster questions) does not erase the answer — it was the
@@ -63,26 +62,29 @@ class UnitServerClusterMemoTest < Minitest::Test
     counter
   end
 
-  # -- new behaviour (red on the base gem) -------------------------------------
+  # -- the page-cost fix, in its final shape -----------------------------------
 
-  # The page-cost fix: one model answering the cluster question many times
-  # re-dials the endpoint only for its first answer. On the base gem every
-  # call re-probed before its memo check, so this is exactly where the round
-  # trips pile up.
-  def test_an_answered_model_never_re_asks_the_endpoint
+  # The cluster flag is the payload: reading it — per machine, on every page
+  # refresh — dials nothing, first call included. The live role answer is
+  # asked once per model and memoised, the negative included.
+  def test_the_flag_reader_never_dials_and_the_role_answer_is_asked_once
     # rubocop:disable Minitest/MultipleAssertions
     server = plain_server
     counter = probe_counter
 
-    # The counter is live for the first ask; it is zeroed on the next line
-    # so only the repeat reads below are measured.
-    assert_same false, server.is_clustered
-    counter[:n] = 0
+    assert_nil server.is_clustered # a model no read built carries no flag
+    server.attributes[:is_clustered] = false
 
     assert_same false, server.is_clustered
     assert_same false, server.is_clustered
+    assert_equal 0, counter[:n], 'the payload reader asks nothing, ever'
+
+    assert_nil server.cluster_role
+    counter[:n] = 0
+
+    assert_nil server.cluster_role
     refute_predicate server, :clustered?
-    assert_equal 0, counter[:n]
+    assert_equal 0, counter[:n], 'the role answer is memoised'
     # rubocop:enable Minitest/MultipleAssertions
   end
 
@@ -116,21 +118,24 @@ class UnitServerClusterMemoTest < Minitest::Test
   end
 
   # An answer the endpoint gave stays the model's answer until reload, even if
-  # the endpoint would not answer a NEW question that way — the false tri-state
-  # (and the nil) are for endpoints that were never able to answer, not for
-  # gates that flipped after answering.
-  def test_a_memoised_answer_survives_the_gate_flipping_afterwards
+  # the endpoint would not answer a NEW question that way. The payload's flag
+  # is no gate's answer at all — the fixture's false rides while the memoised
+  # role, and the live predicate built from it, ride the cluster's earlier yes.
+  def test_a_memoised_role_survives_the_gate_flipping_afterwards
+    # rubocop:disable Minitest/MultipleAssertions
     vm = @client.servers.get('mockvm2')
 
-    assert_same true, vm.is_clustered
+    assert_predicate vm, :clustered?
 
     @client.define_singleton_method(:supports_clusters?) { false }
 
-    assert_same true, vm.is_clustered
     assert_predicate vm, :clustered?
+    assert_equal 'mock-node2', vm.owner_node
+    assert_same false, vm.is_clustered # the payload's flag, gate or no gate
+    # rubocop:enable Minitest/MultipleAssertions
   end
 
-  # A reload that finds NOTHING still re-asks: the memos are dropped before
+  # A reload that finds NOTHING still re-asks: the memo is dropped before
   # the payload read, so a failed reload (the machine could not be read)
   # does not leave a stale cluster answer standing either.
   def test_a_reload_that_finds_nothing_still_re_asks
@@ -156,15 +161,10 @@ class UnitServerClusterMemoTest < Minitest::Test
     assert_equal 'mock-node3', vm.cluster_role.owner_node # ...but the answer was dropped anyway
     assert_predicate vm, :clustered? # rides the same fresh read, asks no more
     assert_equal 1, role_asks[:n]
-
-    counter = probe_counter
-
-    assert_same true, vm.is_clustered # its own memo is gone too: this goes to the endpoint
-    assert_equal 1, counter[:n] # its own guard's probe; cluster_role's fresh answer asks none
     # rubocop:enable Minitest/MultipleAssertions
   end
 
-  # -- pins: behaviour this PR must not lose (green on both trees) -------------
+  # -- pins: behaviour this suite must not lose ---------------------------------
 
   # "Could not tell" is still not an answer: a refused role read propagates on
   # every call and is never memoised as true, false, or nil.
@@ -175,21 +175,24 @@ class UnitServerClusterMemoTest < Minitest::Test
       raise Fog::Hyperv::Errors::PSError.new(output, 'cluster read refused')
     end
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { server.is_clustered }
-    assert_raises(Fog::Hyperv::Errors::PSError) { server.is_clustered }
+    assert_raises(Fog::Hyperv::Errors::PSError) { server.cluster_role }
+    assert_raises(Fog::Hyperv::Errors::PSError) { server.clustered? }
   end
 
-  # A machine with no id was never asked: nil, not false — and when it gets an
-  # id it has been, because the nil of the tri-state is never memoised.
-  def test_no_id_is_still_no_answer_and_a_later_id_is_still_asked
+  # A machine with no id has nothing to ask — nil, and nothing dialled; once
+  # an id arrives the question goes out.
+  def test_no_id_asks_nothing_and_a_later_id_is_still_asked
+    # rubocop:disable Minitest/MultipleAssertions
     server = Fog::Hyperv::Compute::Server.new(service: @client, name: 'mockvm9', computer_name: 'MOCK-HOST')
-
-    assert_nil server.is_clustered
-
     counter = probe_counter
+
+    assert_nil server.cluster_role
+    assert_equal 0, counter[:n]
+
     server.id = GUID
 
-    assert_same false, server.is_clustered
+    assert_nil server.cluster_role # the fixture answers no role — but it ASKED
     assert_operator counter[:n], :>=, 1
+    # rubocop:enable Minitest/MultipleAssertions
   end
 end
