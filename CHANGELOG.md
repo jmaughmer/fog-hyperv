@@ -103,7 +103,28 @@
   $false for an unreadable folder exactly as for an empty one and failed
   open into a recursive delete. No "#{path}.*" glob reaches the wire, and a
   bracketed name rides as the literal file it is.
-- Every single-build claim in the shipped comments now names the build its
+- The clustered-role read answers every row's machine id from ONE
+  enumeration of the cluster's Virtual Machine resources instead of asking
+  Get-ClusterResource once per group, and the role list is filtered to
+  GroupType VirtualMachine inside PowerShell BEFORE the per-group loop — the
+  preferred-owners read is now dialed once per VM role and never for the
+  cluster's own groups. Each row carries its GUID once, under
+  virtualMachineId (the name the model and the plugin read); the cmdlet
+  spelling vm_id still answers through the model's reader.
+- Add-ClusterVirtualMachineRole answered with the whole cluster group for a
+  caller that reads none of it; the add now rides back name, owner_node and
+  state.
+- Server#is_clustered is the payload's flag: it answers the IsClustered the
+  Get-VM read carried, zero wire, so listing a cluster's machines walks it
+  per machine without a WinRM storm (it used to pay a live role read per
+  model). The live, classified question — did the cluster itself confirm a
+  role, which a node's stale payload cannot say after a move — lives on
+  #cluster_role and #clustered?, and destructive gates ask THAT; #reload
+  re-asks the role and refreshes the flag with the payload.
+- Cluster networks, quorum and available-disks read surface is dropped
+  (ClusterNetwork(s), get_cluster_network, get_cluster_quorum,
+  get_cluster_available_disk): no consumer in the gem or the plugin, and
+  the plugin's own node discovery speaks Get-ClusterNetwork directly.- Every single-build claim in the shipped comments now names the build its
   evidence was captured on (FOG-39, FOG-38's recorded follow-up). Thirteen
   sites across five files spoke as though the lab had one build: six said
   "the measured build" outright (the role scripts' VmID NULL home and its

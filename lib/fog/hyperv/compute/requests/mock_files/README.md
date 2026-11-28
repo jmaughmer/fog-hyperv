@@ -19,8 +19,7 @@ cluster work is in progress:
 * **provisional — re-capture in the lab** — written from Microsoft's documented
   output because no cluster has been reachable while these were written:
   `get_cluster_shared_volume.json`, `get_cluster_virtual_machine_role.json`,
-  `get_cluster_network.json`, `get_cluster_quorum.json`,
-  `get_cluster_available_disk.json`, `get_vm_high_availability.json`, and the
+  `get_vm_high_availability.json`, and the
   `mock-node2` entry in `get_cluster_node.json` with the `MOCK-NODE2` entry in
   `get_vm_host.json` that lets `Cluster#hosts` resolve it.
 

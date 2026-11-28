@@ -143,7 +143,8 @@ name is how a working configuration fails with a WinRM error nobody can explain.
   whose storage is on a local path.
 
 Two honesty notes about the cluster surface. Enum-valued properties (`State`,
-`Priority`, quorum type) come back as the raw integers the cmdlet answers with — the
+`Priority`, a role's `AutoFailbackType`) come back as the raw integers the cmdlet
+answers with — the
 names are not mapped, because a wrong mapping is worse than a number. And the mocked
 cluster fixtures other than `get_cluster.json`/`get_cluster_node.json` were written
 from cmdlet documentation, not captured from a real cluster: see

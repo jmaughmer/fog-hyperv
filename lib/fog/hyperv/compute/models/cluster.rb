@@ -57,28 +57,6 @@ class Fog::Hyperv::Compute
       service.cluster_nodes.all(id: id)
     end
 
-    # @!attribute [r] networks
-    #   @return [Array<ClusterNetwork>] the cluster's own networks: heartbeats, live
-    #     migration and the address clients reach the cluster through. Not the
-    #     switches a virtual machine connects to, which are Host#switches.
-    def networks
-      return [] unless persisted?
-
-      requires :id
-      service.cluster_networks.all(id: id)
-    end
-
-    # @!attribute [r] quorum
-    #   @return [Hash] how the cluster votes — its quorum type and the witness behind
-    #     it, as the cmdlet answers. A hash rather than a model because a cluster has
-    #     exactly one quorum and nothing about it is addressable.
-    def quorum
-      return {} unless persisted?
-
-      requires :id
-      [service.get_cluster_quorum(id: id)].flatten.compact.first.to_h
-    end
-
     # @!attribute [r] shared_volumes
     #   @return [Array<ClusterSharedVolume>] the Cluster Shared Volumes of this
     #     cluster, which is where the disks of its virtual machines have to live.
@@ -88,19 +66,6 @@ class Fog::Hyperv::Compute
 
       requires :id
       service.cluster_shared_volumes.all(id: id)
-    end
-
-    # @!attribute [r] available_disks
-    #   @return [Array<Hash>] the disks the cluster can see that no cluster role owns
-    #     yet, the pool a new shared volume would be built from. Plain hashes rather
-    #     than models: a free disk has no identity anyone acts on, only a number, a
-    #     size and a path, and it stops being one the moment it is added to the
-    #     cluster.
-    def available_disks
-      return [] unless persisted?
-
-      requires :id
-      [service.get_cluster_available_disk(id: id)].flatten.compact
     end
 
     # Reload the cluster information from Hyper-V
