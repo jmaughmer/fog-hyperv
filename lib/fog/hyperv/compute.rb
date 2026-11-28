@@ -492,13 +492,10 @@ module Fog::Hyperv
       private
 
       def handle_mock_response(_method: nil, **args)
-        if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('4.0')
-          _method ||= caller[0][/'.*'/][1..-2].split('#').last
-          _method ||= caller[1][/'.*'/][1..-2].split('#').last
-        else
-          _method ||= caller[0][/`.*'/][1..-2]
-          _method ||= caller[1][/`.*'/][1..-2]
-        end
+        # base_label is the bare method name on every supported Ruby — parsing the
+        # caller string broke on 3.4, which switched to 'Class#method' quoting
+        # while the old branch only changed format at 4.0.
+        _method ||= caller_locations(1, 1).first.base_label
 
         path = File.join File.dirname(__FILE__), 'compute', 'requests', 'mock_files', "#{_method}.json"
         raise Fog::Errors::MockNotImplemented, "No mocked data for #{path}" unless File.exist? path

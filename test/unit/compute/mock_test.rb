@@ -54,4 +54,27 @@ class UnitMockTest < Minitest::Test
                  @client.hosts.get('MOCK-NODE2').virtual_hard_disk_path
     assert_raises(Fog::Errors::NotFound) { @client.hosts.get('MOCK-NODE3') }
   end
+
+  # Fixture dispatch names itself from the CALLING FRAME, not from a
+  # caller string parsed between backticks. Ruby 3.4 switched those strings to
+  # 'Class#method' quoting while the old branch only changed format at 4.0, so
+  # on 3.4 every caller-derived read died on nil before reaching its fixture.
+  # method_missing passes _method: explicitly, so a green fixture read alone
+  # never exercises this path — the helper below is deliberately named after a
+  # fixture and calls WITHOUT _method:. A caller naming no fixture must say so
+  # through the frame it came from as well.
+  def test_the_calling_frame_names_the_fixture
+    assert_equal 'MOCK-HOST', get_vm_host.first[:name]
+  end
+
+  def test_a_caller_naming_no_fixture_raises_for_that_name
+    error = assert_raises(Fog::Errors::MockNotImplemented) { @client.send(:handle_mock_response) }
+    assert_includes error.message, 'test_a_caller_naming_no_fixture_raises_for_that_name.json'
+  end
+
+  # Named after mock_files/get_vm_host.json on purpose: the frame name is what
+  # the dispatch resolves.
+  def get_vm_host
+    @client.send(:handle_mock_response)
+  end
 end
