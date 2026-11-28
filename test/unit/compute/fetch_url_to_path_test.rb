@@ -181,6 +181,42 @@ class UnitFetchUrlToPathTest < Minitest::Test
     # rubocop:enable Minitest/MultipleAssertions
   end
 
+  # The first live-lab pull caught this: the attempt wrote every byte, the
+  # loop asked again with Range: bytes=<size>-, the server answered 416
+  # Requested Range Not Satisfiable, and a pull that had already succeeded
+  # died at the attempt cap. A finished attempt must leave the loop.
+  def test_the_attempt_that_finished_every_byte_leaves_the_loop
+    call_fetch
+
+    finished = script.index('the body ended at')
+    leaves = Regexp.new('\n[ \t]*break[ \t]*\n').match(script, finished)
+    closes = script.index('} catch {', finished)
+
+    refute_nil finished, 'the test lost the end-of-body check'
+    refute_nil leaves, 'the success path must break out of the attempt loop'
+    assert_operator leaves.begin(0), :<, closes,
+                    'the break is the last act of a good attempt, before the retry catch'
+  end
+
+  # The same first live-lab run then tried to move a file it still had open:
+  # Windows refuses the move of a handle this very script holds, and the
+  # digest check that precedes it reads a file that is not flushed yet. The
+  # finished attempt must hand the part back before anything hashes or moves
+  # it.
+  def test_the_finished_part_is_closed_before_it_is_hashed_and_moved
+    call_fetch
+
+    body_end = script.index('the body ended at')
+    flush = script.index('$fogFile.Flush()', body_end)
+    digest = script.index('TransformFinalBlock')
+
+    refute_nil flush, 'the success path must close its own write handle'
+    assert_operator flush, :<, digest,
+                    'the part is flushed and closed before the digest reads the hasher'
+    assert_includes script[flush...digest], '$fogNet.Close()',
+                    'the response stream is closed too, on every success path'
+  end
+
   # A resumed GET answered 200 (not 206) is a server that does not speak Range
   # and is serving the whole file again; appending it to the surviving bytes
   # would write the file twice, so the attempt restarts from zero.

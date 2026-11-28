@@ -144,6 +144,12 @@ module Fog::Hyperv
                     $fogFatal = ($fogWritten -gt $fogSize)
                     throw ('fetch_url_to_path: the body ended at ' + $fogWritten + ' of ' + $fogSize + ' bytes')
                   }
+                  # The attempt delivered every byte: leave the retry loop.
+                  # Without this the loop re-asks for the finished part with
+                  # Range: bytes=<size>-, a server correctly answers 416, and
+                  # a pull that already succeeded dies at the attempt cap —
+                  # measured on the lab the day this shipped.
+                  break
                 } catch {
                   if ($fogFile) { try { $fogFile.Close() } catch { } }
                   if ($fogNet) { try { $fogNet.Close() } catch { } }
@@ -156,6 +162,15 @@ module Fog::Hyperv
                   Start-Sleep -Seconds $fogWait
                 }
               }
+              # Windows will not move an open file: hand the part back to the
+              # disk before the digest check and the move ask anything of it.
+              # Measured on the lab — the move hit a sharing violation on the
+              # pull's own write handle, and the hash then read a file still
+              # being flushed.
+              $fogFile.Flush()
+              $fogFile.Close()
+              $fogNet.Close()
+              $fogResp.Close()
               [void]$fogSha.TransformFinalBlock($fogBuf, 0, 0)
               $fogDigest = [System.BitConverter]::ToString($fogSha.Hash).Replace('-', '')
               if ($fogDigest -ne '#{sha256.upcase}') {
