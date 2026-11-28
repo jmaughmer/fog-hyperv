@@ -13,6 +13,12 @@
   with `mock-vm` from its first day, though the validator has always demanded
   a canonical GUID — only the pwsh-less skips hid it, and the first run on a
   pwsh-equipped host raised before the parser was ever consulted.
+- Test support: the copy-pasted per-file RecordingClient is promoted to
+  `test/support/recording_client.rb`, and
+  `test/support/winrm_budget_helper.rb` is now loaded and called by real
+  code — `test/unit/compute/winrm_budget_test.rb` pins the frozen ceilings
+  for `Vhd#destroy` (one shell) and the DVD-drive write (one shell carrying
+  its own fresh re-read) against the actual request/model paths.
 - Every Fog::Compute.new paid two full PowerShell shells before useful work:
   connect() asked the endpoint's names, and the first cmdlet asked the
   PowerShell version. Both answers ride ONE probe now, asked lazily on the
