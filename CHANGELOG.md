@@ -1,5 +1,28 @@
 ## Unreleased
 
+- Every Fog::Compute.new paid two full PowerShell shells before useful work:
+  connect() asked the endpoint's names, and the first cmdlet asked the
+  PowerShell version. Both answers ride ONE probe now, asked lazily on the
+  first call that needs them; WQL-only clients pay no PowerShell shell at
+  all. ps_version? also read its comparison backwards (a 5.1 host was "not
+  PS 5"); it answers from the machine's side now.
+- Server#security opened a fresh shell on every read (the tpm accessors
+  walk through it); it memoizes and reload invalidates. Host#reload
+  projects its declared fields instead of hauling every property. The
+  DVD-set request folds its own fresh re-read into the write's shell and
+  answers with it, so mounting or ejecting a DVD is one shell, not two.
+- get_vm routed -ComputerName into the cmdlet, so cross-node reads asked the
+  endpoint to hop and WinRM's double-hop refused them; the named machine is
+  dialed directly now.
+- supports_clusters? remembered ANY failure for the client's life, so one
+  satellite timeout made a cluster invisible until reconnect; only a
+  refusal the machine itself worded (missing namespace/class) is
+  remembered now.
+- CAPABILITIES and the ten supports_*? patch flags are gone (SemVer 0.3.0
+  carries that promise); so are the dead _from_json: false option map, the
+  never-read bake knobs, and the dead vhd-mirror arm of Server#create,
+  which now actually mirrors pre-built disks under the real :vhds key.
+- Ruby-only model attributes no longer ride Select projections.
 - Mock request dispatch works on Ruby 3.4. It parsed the caller string to find
   the request name and only switched formats at Ruby 4.0, but 3.4 already uses
   `'Class#method'` quoting, so every mocked request raised `NoMethodError`. It
