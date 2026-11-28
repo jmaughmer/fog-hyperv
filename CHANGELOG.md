@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Mock request dispatch works on Ruby 3.4. It parsed the caller string to find
+  the request name and only switched formats at Ruby 4.0, but 3.4 already uses
+  `'Class#method'` quoting, so every mocked request raised `NoMethodError`. It
+  now reads `caller_locations(1, 1).first.base_label`, and CI tests Ruby 3.4.
+
 - Every single-build claim in the shipped comments now names the build its
   evidence was captured on (FOG-39, FOG-38's recorded follow-up). Thirteen
   sites across five files spoke as though the lab had one build: six said
