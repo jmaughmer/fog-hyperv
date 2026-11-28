@@ -601,7 +601,7 @@ module Fog::Hyperv::Utils::Winrm
     # The version arm is only worth keeping when the machine said it in
     # numbers; a truncated or garbled answer leaves @ps_version to its own
     # dedicated probe.
-    @ps_version ||= { major: major.to_i, minor: minor.to_i } if [major, minor].all? { |arm| arm.match?(/\A\d+\z/) }
+    @ps_version ||= { major: major.to_i, minor: minor.to_i } if [major, minor].all? { |arm| arm.to_s.match?(/\A\d+\z/) }
     [short.to_s, resolved.to_s].map { |name| name.empty? ? nil : name.downcase }
   rescue StandardError => e
     # The resolution is contained inside the script, so a raise here is the
