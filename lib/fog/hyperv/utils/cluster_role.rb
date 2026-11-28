@@ -172,9 +172,10 @@ module Fog
         # characters refused, leaving doubled single quotes as the only escape left
         # to apply. The machine id rides per row as resolved by VM_ID_HELPER — the
         # direct VmID property is NULL for real machine-role groups on the build
-        # the capture ran on (Server 2025 / FailoverCluster 26100) — and it is
-        # duplicated under virtualMachineId because that is the attribute name
-        # the model — and the plugin behind it — reads.
+        # the capture ran on (Server 2025 / FailoverCluster 26100). It rides under
+        # virtualMachineId alone — the attribute name the model and the plugin
+        # read; the second key duplicated the row's payload for a caller that
+        # reads none of it.
         # The three high-availability properties (AutoFailbackType,
         # FailbackWindowStart, FailbackWindowEnd) ride out verbatim: they read
         # fine on the build the capture ran on (HV-CL01 / Server 2025 /
@@ -195,11 +196,13 @@ module Fog
         # removal cmdlet and the classifier answers, not this property), and
         # correctness does not lean on which shape a build has: the value the
         # -VMId filter itself matches on lives on the group's `Virtual Machine`
-        # resource as the VMId cluster parameter, so both scripts
+        # resource as the VMId cluster parameter, so the scripts
         # resolve it from there when the direct property is null — and the
         # 2026-11-27 2022 ride added a role and read it back through these
         # very scripts, which resolve the id through this helper (RUNBOOK
-        # §13). Both embed this one helper: a read and a removal must never
+        # §13). Filtered reads and removals embed this one helper; the
+        # unfiltered read answers the same question from BULK_VM_ID_MAP, one
+        # enumeration for the whole cluster. A read and a removal must never
         # disagree about which machine a group belongs to.
         VM_ID_HELPER = <<~PS
           function Get-FogHypervGroupVmId {
@@ -213,6 +216,22 @@ module Fog
           }
         PS
 
+        # The unfiltered read's machine-id source: ONE enumeration of the
+        # cluster's Virtual Machine resources and one parameter read each,
+        # keyed by owning group. The old shape asked Get-ClusterResource per
+        # group — an enumeration of the same cluster once per role — before the
+        # GroupType filter could spare it. The values mean exactly what
+        # VM_ID_HELPER resolves for a filtered read: the same parameter, read
+        # the same way. (Server 2025 / FailoverCluster 26100 capture; the
+        # unfiltered path is what ClusterVirtualMachineRoles#all walks.)
+        BULK_VM_ID_MAP = <<~PS
+          $fogVmId = @{}
+          foreach ($fogRes in @(Get-ClusterResource | Where-Object { $_.ResourceType.Name -eq 'Virtual Machine' })) {
+            $fogParam = Get-ClusterParameter -InputObject $fogRes -Name VMId
+            if ($null -ne $fogParam) { $fogVmId[[string]$fogRes.OwnerGroup.Name] = [string]$fogParam.Value }
+          }
+        PS
+
         def build_read_script(vm_id: nil, name: nil)
           filter =
             if vm_id
@@ -221,14 +240,27 @@ module Fog
             elsif name
               name = validate_role_name!(name, __method__)
               "@(Get-ClusterGroup -Name '#{Fog::Hyperv::Utils::PsQuote.escape(name)}')"
-            else
-              '@(Get-ClusterGroup)'
             end
+
+          # A filtered read resolves one id through the helper; the unfiltered
+          # read walks every role and takes the bulk map instead — and only
+          # virtual machine groups survive the filter line below, so
+          # Get-ClusterOwnerNode is dialed once per VM role and never for the
+          # cluster's own groups (a name that lands on the Core Cluster Group
+          # answers no role, which is the honest miss).
+          if filter
+            preamble = VM_ID_HELPER
+            id_source = '$vmIdText = Get-FogHypervGroupVmId $group'
+          else
+            filter = '@(Get-ClusterGroup)'
+            preamble = BULK_VM_ID_MAP
+            id_source = '$vmIdText = if ($group.VmID) { [string]$group.VmID } else { [string]$fogVmId[[string]$group.Name] }'
+          end
 
           <<~SCRIPT
             $ErrorActionPreference = 'Stop'
             $WarningPreference = 'SilentlyContinue'
-            #{VM_ID_HELPER}
+            #{preamble}
             $cluster = Get-Cluster
             $answer = [ordered]@{ clusterName = [string]$cluster.Name; miss = ''; roles = @() }
             try {
@@ -237,8 +269,9 @@ module Fog
               $answer['miss'] = $_.FullyQualifiedErrorId
               $groups = @()
             }
+            $groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })
             $answer['roles'] = @(foreach ($group in $groups) {
-              $vmIdText = if ($group.GroupType -eq 'VirtualMachine') { Get-FogHypervGroupVmId $group } else { [string]$group.VmID }
+              #{id_source}
               $preferredOwners = $null
               try {
                 $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
@@ -248,7 +281,6 @@ module Fog
               [ordered]@{
                 name = [string]$group.Name
                 groupType = [string]$group.GroupType
-                vmId = $vmIdText
                 virtualMachineId = $vmIdText
                 ownerNode = [string]$group.OwnerNode
                 state = $group.State

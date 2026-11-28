@@ -32,12 +32,13 @@ class Fog::Hyperv::Compute
     # @!attribute [r] virtual_machine_id
     #   @return [String] the GUID of the machine this role was made for. A real
     #     ClusterGroup carries the value as VmID — measured in the lab — and the
-    #     role read mirrors it onto this attribute so readers keyed on either
-    #     name see the same value.
+    #     role read renders it under this name, the one this model and the
+    #     plugin behind it read: one key per row, not the same GUID twice.
     attribute :virtual_machine_id
     # @!attribute [r] vm_id
-    #   @return [String] the machine GUID as the cluster property spells it
-    #     (VmID), kept alongside virtual_machine_id rather than replacing it
+    #   @return [String,nil] the same GUID as the cluster property spells it
+    #     (VmID) — carried by fixtures written in that spelling; the live read
+    #     sends virtualMachineId and #vm_id answers through it
     attribute :vm_id
     # @!attribute [r] priority
     #   @return [Integer] the order roles fail over in when several move at once

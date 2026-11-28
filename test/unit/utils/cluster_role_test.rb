@@ -188,8 +188,46 @@ class UnitClusterRoleTest < Minitest::Test
     script = subject.build_read_script(vm_id: GUID, name: nil)
 
     assert_includes script, subject::VM_ID_HELPER, 'the read carries the shared resolution helper'
-    assert_includes script, 'vmId = $vmIdText', 'the rows carry the resolved id, not the null property'
-    assert_includes script, 'virtualMachineId = $vmIdText'
+    assert_includes script, 'virtualMachineId = $vmIdText', 'the row carries the resolved id, not the null property'
+    refute_includes script, "\n    vmId = $vmIdText",
+                    'the same GUID rides once, under the name the model and the plugin read'
+  end
+
+  # W6: only virtual machine groups survive the filter line, and it runs
+  # BEFORE the loop — the preferred-owners read is dialed once per VM role
+  # and never for the cluster's own groups. A name that lands on the Core
+  # Cluster Group answers no role, which is the honest miss.
+  def test_the_read_script_keeps_virtual_machine_groups_before_the_loop
+    [['filtered', subject.build_read_script(vm_id: GUID, name: nil)],
+     ['unfiltered', subject.build_read_script(vm_id: nil, name: nil)]].each do |kind, script|
+      filter = script.index("$groups | Where-Object { $_.GroupType -eq 'VirtualMachine' }")
+      owners = script.index('Get-ClusterOwnerNode')
+
+      assert filter, "#{kind}: the group list is filtered to VM roles"
+      assert_operator filter, :<, owners, "#{kind}: the filter runs before any owner read"
+    end
+  end
+
+  # The unfiltered read walks every role, so every row's machine id comes
+  # from ONE cluster-wide enumeration of the VM resources — the old shape
+  # asked Get-ClusterResource once per group over the same cluster.
+  # rubocop:disable-next Minitest/MultipleAssertions
+  def test_the_unfiltered_read_fetches_the_machine_ids_in_bulk
+    script = subject.build_read_script(vm_id: nil, name: nil)
+
+    assert_includes script, '$fogVmId = @{}'
+    assert_includes script, "Get-ClusterResource | Where-Object { $_.ResourceType.Name -eq 'Virtual Machine' }"
+    assert_includes script, '$fogVmId[[string]$fogRes.OwnerGroup.Name] = [string]$fogParam.Value'
+    assert_includes script, '$fogVmId[[string]$group.Name]', 'the rows resolve through the bulk map'
+    refute_includes script, 'function Get-FogHypervGroupVmId',
+                    'the bulk map replaces the per-group helper for the full walk'
+  end
+
+  def test_the_filtered_read_resolves_one_id_without_enumerating_the_cluster
+    script = subject.build_read_script(vm_id: GUID, name: nil)
+
+    assert_includes script, '$vmIdText = Get-FogHypervGroupVmId $group'
+    refute_includes script, '$fogVmId = @{}', 'one asked group does not enumerate the whole cluster for its id'
   end
 
   def test_the_removal_script_resolves_the_id_before_comparing_it

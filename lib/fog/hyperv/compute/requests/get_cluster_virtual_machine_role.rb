@@ -100,9 +100,9 @@ class Fog::Hyperv::Compute
       name = Fog::Hyperv::Utils::ClusterRole.validate_role_name!(options[:name], __method__) unless options[:name].nil?
 
       if vm_id
-        # The fixture stores the machine GUID under virtual_machine_id; a real
-        # ClusterGroup answers VmID, which the real request mirrors onto both keys
-        # so readers on either name get the same value.
+        # The fixture stores the machine GUID under virtual_machine_id; the real
+        # read renders the same GUID under that name alone (a real ClusterGroup
+        # spells it VmID; the script picks the one key the model and plugin read).
         match = data.find { |role| role[:virtual_machine_id].to_s.casecmp(vm_id).zero? }
         return match ? [match] : []
       end
