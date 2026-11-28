@@ -22,9 +22,12 @@ module Fog
       #
       # The accepted characters are the Foreman side's SAFE_PATH set
       # (foreman_hyperv/lib/foreman_hyperv/input_validation.rb: letters, digits,
-      # space, dot, dash, underscore, colon, backslash) plus the single quote,
-      # which NTFS allows in a name and which the removal script escapes by
-      # doubling. Matching that set is not decoration. Everything else outside it
+      # space, dot, dash, underscore, colon, backslash) extended with the names
+      # NTFS allows and this side must not punish — the single quote, which the
+      # removal script escapes by doubling, and `( ) + , @`, which carry no
+      # PowerShell meaning outside a subexpression — and with the colon fenced
+      # to its drive prefix (see ALLOWED_CHARS). Matching that set is not
+      # decoration. Everything outside it
       # is either something PowerShell re-expands before the cmdlet sees it —
       # `$` inside a double-quoted string, a backtick as the escape character,
       # `;` and `|` as statement separators, `<` and `>` as redirection — or
@@ -43,8 +46,28 @@ module Fog
         ABSOLUTE = /\A(?:[A-Za-z]:\\|\\\\)/
 
         # The path characters the removal script can render without the shell
-        # re-reading them, plus the doubled single quote (see above).
-        ALLOWED_CHARS = /\A[\p{L}\p{N} .\-_:\\']+\z/
+        # re-reading them, plus the doubled single quote (see above). Parentheses
+        # and `+ , @` ride because NTFS allows them in names, they carry no
+        # PowerShell meaning outside a subexpression (which needs `$`), and a
+        # refusal here would punish perfectly valid file names. Colon rides the
+        # character set but is refused below everywhere except its drive prefix.
+        ALLOWED_CHARS = /\A[\p{L}\p{N} .\-_:\\'()+,@]+\z/
+
+        # NTFS keeps alternate data streams in the name after a colon:
+        # `C:\store\a.iso:marker` is a stream OF a.iso, and a delete that
+        # answers success has removed a stream while the file — and the bytes a
+        # containment check just licensed — stands. A UNC location carries no
+        # colon at all; a drive location carries exactly one, at `X:\`. Nothing
+        # real this gem stages into a contained root needs a second colon, and
+        # an ADS suffix on a pulled or removed file is a name the size and hash
+        # checks never certified.
+        def colon_ok?(value)
+          if value.start_with?('\\\\')
+            value.index(':').nil?
+          else
+            value.match?(/\A[A-Za-z]:\\/) && value.index(':', 2).nil?
+          end
+        end
 
         # One path naming one location, returned as given: DestructivePath's
         # whole answer (blank, non-string, list, wildcard), then the three things
@@ -57,9 +80,16 @@ module Fog
           unless value.match?(ALLOWED_CHARS)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} refuses a path outside the accepted characters " \
-                  "(letters, digits, space, . - _ : \\ and '): $ and a backtick are expanded by the " \
-                  'shell, ; | < > would end the statement, and / is a real NTFS separator a containment ' \
-                  'comparison on \\ alone would not see'
+                  "(letters, digits, space, . - _ : \\ ' ( ) + , @): $ and a backtick are expanded by " \
+                  'the shell, ; | < > would end the statement, and / is a real NTFS separator a ' \
+                  'containment comparison on \\ alone would not see'
+          end
+
+          unless colon_ok?(value)
+            raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                  "#{request} refuses a colon outside the drive prefix: `#{value}` names an NTFS " \
+                  'alternate data stream, and deleting a stream answers success while the file the ' \
+                  'containment check licensed still stands'
           end
 
           unless value.match?(ABSOLUTE)
@@ -89,7 +119,7 @@ module Fog
         def validate_root!(value, request)
           Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
-          unless value.match?(ALLOWED_CHARS) && value.match?(ABSOLUTE)
+          unless value.match?(ALLOWED_CHARS) && colon_ok?(value) && value.match?(ABSOLUTE)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} takes the directory it may work inside as an absolute path and got " \
                   "`#{value.inspect}`; a relative or unanchored root contains nothing"

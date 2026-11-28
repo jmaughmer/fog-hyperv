@@ -271,6 +271,7 @@ class UnitFetchUrlToPathTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { call_fetch(path: 'C:drive-relative.iso') }
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { call_fetch(path: "#{DEST}*.iso") }
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { call_fetch(path: 'C:\store\..\escape.iso') }
+    assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { call_fetch(path: "#{DEST}:marker") }
 
     assert_empty @client.list_calls, 'a refused pull must not have reached the host'
     # rubocop:enable Minitest/MultipleAssertions

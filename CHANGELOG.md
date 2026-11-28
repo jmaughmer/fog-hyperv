@@ -39,6 +39,11 @@
   slow pull now ends in the script's own named refusal with the .part removed,
   not in a killed shell. The window computation additionally never falls below
   the deadline plus a margin.
+- ContainedPath accepts the ordinary NTFS name characters ( ) + , @ and
+  refuses a colon everywhere except the drive prefix: C:\store\a.iso:marker is
+  an NTFS alternate data stream, and deleting a stream answers success while
+  the file the containment check licensed still stands.
+
 - Every Fog::Compute.new paid two full PowerShell shells before useful work:
   connect() asked the endpoint's names, and the first cmdlet asked the
   PowerShell version. Both answers ride ONE probe now, asked lazily on the
