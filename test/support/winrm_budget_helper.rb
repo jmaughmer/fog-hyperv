@@ -17,6 +17,7 @@ module WinRmBudgetHelper
     result = yield
     used_shells = client.recorded_shells.size - before_shells
     used_wql = client.recorded_wql.size - before_wql
+
     assert_operator used_shells, :<=, max_shells,
                     "WinRM shell budget exceeded: #{used_shells} > #{max_shells}"
     assert_operator used_wql, :<=, max_wql,

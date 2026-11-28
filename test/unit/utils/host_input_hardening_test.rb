@@ -163,6 +163,7 @@ class UnitHostInputHardeningTest < Minitest::Test
   # machine's say-so — that completion is gone for good.
   def assert_no_name_asked(client)
     asks = client.cmd_calls.reject { |cmd, _opts| cmd.include?('$env:computerName') }
+
     assert_empty asks, 'a named target composes verbatim — nothing asks a machine about it'
   end
 

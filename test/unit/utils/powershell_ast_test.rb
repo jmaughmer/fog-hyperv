@@ -37,16 +37,19 @@ class UnitPowershellAstTest < Minitest::Test
 
   def assert_parses(name, script)
     ok, report = parse(script)
+
     assert ok, "PowerShell AST parse failed for #{name}:\n#{report}\n--- script ---\n#{script}"
   end
 
   def refute_parses(name, script)
     ok, = parse(script)
+
     refute ok, "expected the real PowerShell parser to reject #{name}"
   end
 
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
+
     assert_parses 'BootOrder.build_read_script',
                   Fog::Hyperv::Utils::BootOrder.build_read_script
     assert_parses 'ClusterCapacity.build_read_script',
@@ -84,6 +87,7 @@ class UnitPowershellAstTest < Minitest::Test
     dir = ENV.fetch('EXTRA_PS_DIR', '')
     skip 'EXTRA_PS_DIR not set' if dir.empty?
     skip "EXTRA_PS_DIR #{dir} does not exist" unless Dir.exist?(dir)
+
     Dir[File.join(dir, '*.ps1')].each do |path|
       assert_parses File.basename(path), File.read(path)
     end
