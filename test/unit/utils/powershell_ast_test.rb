@@ -54,6 +54,15 @@ class UnitPowershellAstTest < Minitest::Test
 
     assert_parses 'BootOrder.build_read_script',
                   Fog::Hyperv::Utils::BootOrder.build_read_script
+    assert_parses 'BootOrder.build_attach_script',
+                  Fog::Hyperv::Utils::BootOrder.build_attach_script(
+                    path: 'C:\\ClusterStorage\\Volume1\\boot-disks\\host.example.com.iso',
+                    secure_boot_template: 'MicrosoftUEFICertificateAuthority'
+                  )
+    assert_parses 'BootOrder.build_attach_script without a template',
+                  Fog::Hyperv::Utils::BootOrder.build_attach_script(
+                    path: 'C:\\Virtual Machines\\host.example.com.iso'
+                  )
     assert_parses 'ClusterCapacity.build_read_script',
                   Fog::Hyperv::Utils::ClusterCapacity.build_read_script
     assert_parses 'ClusterRole.build_read_script',

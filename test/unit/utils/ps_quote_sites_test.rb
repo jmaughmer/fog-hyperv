@@ -5,6 +5,7 @@ require 'test_helper'
 require 'fog/json'
 
 require 'fog/hyperv/utils/boot_order'
+require 'fog/hyperv/utils/boot_order_attach'
 require 'fog/hyperv/utils/cluster_role'
 require 'fog/hyperv/utils/destructive_path'
 require 'fog/hyperv/utils/file_pull'
@@ -157,6 +158,23 @@ class UnitPsQuoteSitesTest < Minitest::Test
     json = Fog::JSON.encode(requests)
 
     assert_includes script, "$fogReq = ConvertFrom-Json -InputObject '#{json}'"
+  end
+
+  # --- the attach compound (path and template literals) ----------------------
+
+  def test_the_attach_media_path_escapes_quotes
+    path = "C:\\VMs\\it#{CURLY}s.iso"
+    script = Fog::Hyperv::Utils::BootOrder.build_attach_script(path: path)
+
+    assert_includes script, "$DVD | Set-VMDvdDrive -Path '#{doubled(path)}'"
+  end
+
+  def test_the_attach_secure_boot_template_escapes_quotes
+    template = "Custom#{CURLY}Template"
+    script = Fog::Hyperv::Utils::BootOrder.build_attach_script(path: 'C:\\VMs\\x.iso',
+                                                               secure_boot_template: template)
+
+    assert_includes script, "Set-VMFirmware -SecureBootTemplate '#{doubled(template)}'"
   end
 
   # --- the cmdlet option map (every run_cmd call rides this) ----------------

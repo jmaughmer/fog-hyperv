@@ -240,6 +240,26 @@ module Fog::Hyperv
           SCRIPT
         end
 
+        # The shared BIOS write tail: ONE Set-VMBios of the complete list,
+        # read back, and restore + raise on any disagreement — the whole-order
+        # trap and the restore promise are the same whichever half computed
+        # $fogNew. Answers the read-back rows.
+        def bios_verify_tail
+          <<~SCRIPT
+            Set-VMBios -VM $VM -BootOrder $fogNew
+            $fogAfter = @((Get-VMBios -VM $VM).BootOrder)
+            if (($fogAfter -join ',') -ne ($fogNew -join ',')) {
+              $fogRestored = $true
+              try { Set-VMBios -VM $VM -BootOrder $fogOrig } catch { $fogRestored = $false }
+              $fogWord = if ($fogRestored) { 'restored' } else { 'NOT restorable' }
+              throw "Set-VMBios read back ($($fogAfter -join ',')) instead of ($($fogNew -join ','));" +
+                    " the previous order ($($fogOrig -join ',')) was $fogWord"
+            }
+            $fogBios = @($fogAfter)
+            #{bios_rows_render}
+          SCRIPT
+        end
+
         # The Gen1 reorder in one script, mirroring the UEFI contract: capture
         # the full current order, front-load the requested classes (fog classes
         # translated to BIOS tokens), keep every other entry in place, write in
@@ -270,17 +290,7 @@ module Fog::Hyperv
             }
             $fogRest = @($fogBios | Where-Object { -not $fogFront.Contains($_) })
             $fogNew = @(@($fogFront) + $fogRest)
-            Set-VMBios -VM $VM -BootOrder $fogNew
-            $fogAfter = @((Get-VMBios -VM $VM).BootOrder)
-            if (($fogAfter -join ',') -ne ($fogNew -join ',')) {
-              $fogRestored = $true
-              try { Set-VMBios -VM $VM -BootOrder $fogOrig } catch { $fogRestored = $false }
-              $fogWord = if ($fogRestored) { 'restored' } else { 'NOT restorable' }
-              throw "Set-VMBios read back ($($fogAfter -join ',')) instead of ($($fogNew -join ','));" +
-                    " the previous order ($($fogOrig -join ',')) was $fogWord"
-            }
-            $fogBios = @($fogAfter)
-            #{bios_rows_render}
+            #{bios_verify_tail}
           SCRIPT
         end
 
@@ -347,7 +357,7 @@ module Fog::Hyperv
         # the order intact is a host fact this project has never measured, and a
         # restore invented around an unmeasured atomicity could itself be the
         # thing that reorders the VM.
-        def verify_half
+        def verify_half(label = 'set_vm_boot_order')
           <<~SCRIPT
             $fogBoot = @()
             $fogReadFail = $null
@@ -360,7 +370,7 @@ module Fog::Hyperv
                         { "the read-back order ($($fogGot -join ';')) is not what was written ($($fogWant -join ';'))" }
               $fogBack = if ($fogRestoreErr) { "RESTORING THE PREVIOUS ORDER ALSO FAILED: $fogRestoreErr" } else \
                          { 'the previous order has been restored' }
-              throw ("set_vm_boot_order: $fogWhy; $fogBack")
+              throw ("#{label}: $fogWhy; $fogBack")
             }
             #{rows_render}
           SCRIPT

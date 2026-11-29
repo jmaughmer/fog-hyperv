@@ -37,6 +37,7 @@ class UnitRequestRegistrationTest < Minitest::Test
   # The request files this repo added, each measured undefined against the
   # installed gem before its declaration landed.
   FORK_REQUESTS = %i[
+    attach_vm_boot_dvd
     eject_vm_dvd_drive
     fetch_url_to_path
     get_vm_boot_order

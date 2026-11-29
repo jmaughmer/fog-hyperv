@@ -53,6 +53,7 @@ module Fog::Hyperv
     request :add_vm_dvd_drive
     request :add_vm_hard_disk_drive
     request :add_vm_network_adapter
+    request :attach_vm_boot_dvd
     request :connect_vm_network_adapter
     request :disable_vm_integration_service
     request :disable_vm_tpm
