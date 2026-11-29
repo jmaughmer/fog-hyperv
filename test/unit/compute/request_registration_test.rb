@@ -41,6 +41,7 @@ class UnitRequestRegistrationTest < Minitest::Test
     eject_vm_dvd_drive
     fetch_url_to_path
     remove_file
+    remove_files
   ].freeze
 
   # Request files deliberately NOT declared. update_vm predates this fork

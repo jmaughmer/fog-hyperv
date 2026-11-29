@@ -91,6 +91,7 @@ module Fog::Hyperv
     request :optimize_vhd
     request :remove_cluster_virtual_machine_role
     request :remove_file
+    request :remove_files
     request :remove_item
     request :remove_vm
     request :remove_vm_dvd_drive
@@ -318,6 +319,8 @@ module Fog::Hyperv
         end
       end
 
+      private
+
       # Whether a failed mscluster probe is the machine's own standing answer:
       # the namespace or the class it was asked for is not there. The host
       # states that in the shell's stderr, so it reads from the error message.
@@ -327,8 +330,6 @@ module Fog::Hyperv
       def cluster_refusal_permanent?(error)
         error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010/i)
       end
-
-      private
 
       # A form or a configuration file hands numbers over as strings, and the
       # gem wants Integers and raises on anything else, so the answer says which

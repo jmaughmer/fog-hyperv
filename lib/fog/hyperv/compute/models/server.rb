@@ -308,34 +308,6 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # The first firmware row of the machine's own generation, hydrated through
-    # the same construction the lazy #bios read uses. A section that answered
-    # nil — or nothing — is left for the lazy read to answer.
-    def load_display_firmware(rows)
-      rows = [rows].flatten.compact
-      return if rows.empty? || associations[:bios]
-
-      klass = generation == :BIOS ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware
-      associations[:bios] = klass.new(**rows.first, vm: self, service: service, computer: @computer, cluster: @cluster)
-    end
-
-    # Each VHD row is pinned to the drive whose path the host opened it as
-    # (the case-insensitive containment Hyper-V itself applies); drives with
-    # no row — physical drives, or a VHD the batch could not open — keep the
-    # lazy #vhd read, which is the same answer Get-VHD would have given.
-    def load_display_vhds(rows)
-      by_path = {}
-      Array(rows).each { |row| by_path[row[:path].to_s.downcase] = row if row[:path] }
-      return if by_path.empty?
-
-      hard_drives.each do |hdd|
-        row = by_path[hdd.path.to_s.downcase]
-        next unless row
-
-        hdd.vhd = Fog::Hyperv::Compute::Vhd.new(**row, service: service, computer_name: computer_name)
-      end
-    end
-
     # Start the VM
     def start
       requires :id
@@ -423,6 +395,38 @@ class Fog::Hyperv::Compute
 
       service.remove_vm(computer_name: computer_name, id: id)
       service.remove_item(path: path, computer_name: computer_name, recurse: true) if folder_present
+      true
+    end
+
+    # Remove the VM and everything the caller named, in as few shells as the
+    # promise allows: stop-if-running, unregister, the approved VHDs, and —
+    # when opted into and proven — the machine's own folder all ride ONE
+    # script; the folder proof is the only extra read, and it runs BEFORE
+    # anything mutates, so a refused proof leaves the machine untouched.
+    #
+    # @param delete_vhd_paths [Array<String>] disk paths to delete after the
+    #   unregister. Each is validated before any traffic: a path this side
+    #   cannot name exactly is a scope this side will not delete. A disk a
+    #   child still names as its parent is skipped, never orphaned.
+    # @param [Boolean] underlying also remove the verified configuration
+    #   directory, same proof as {#destroy}.
+    def teardown(delete_vhd_paths: [], underlying: false)
+      requires :id
+      requires :path if underlying
+
+      vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
+        Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: false)
+      end
+      # The proof reads before it mutates: an UnsafeDeletion here leaves a
+      # running, registered machine with all of its disks.
+      folder_present = underlying && verify_underlying_deletable!
+
+      service.run_cmd(
+        teardown_script(vhd_paths, folder_present),
+        _target_computer: computer_name,
+        _skip_json: true
+      )
+      self.state = :Off
       true
     end
 
@@ -569,14 +573,6 @@ class Fog::Hyperv::Compute
       !cluster_role.nil?
     end
 
-    # Whether the live cluster question (#cluster_role) can be asked at all: it
-    # needs a machine id to ask about and a service that speaks clusters. A machine
-    # with neither has no role to find, which is nil rather than an answer.
-    # @return [Boolean]
-    def cluster_queriable?
-      !id.nil? && !(service.respond_to?(:supports_clusters?) && !service.supports_clusters?)
-    end
-
     # @!attribute [r] owner_node
     #   @return [String] the node running this machine now. computer_name is the node
     #     the machine was read from, and that goes stale the moment a role moves: the
@@ -675,6 +671,110 @@ class Fog::Hyperv::Compute
       [config_root, name, subdir].compact.join('\\')
     end
 
+    # Get the username of the main system account
+    # @return [String] the system account username - usually "Administrator" or "root"
+    def username
+      @username || 'Administrator'
+    end
+
+    # @return [Boolean] if the VM is ready? (i.e. #state is +:Running+)
+    def ready?
+      state_num == 2
+    end
+
+    # @return [Array<String>] the MAC addresses of all attached network adapters
+    def mac_addresses
+      network_adapters.map(&:mac_address)
+    end
+
+    # @return [Array<String>] the IP addresses of all attached network adapters
+    def ip_addresses
+      network_adapters.map(&:ip_addresses).flatten
+    end
+
+    # @return [Array<String>] the public (not link-local) IP addresses of all attached network adapters
+    def public_ip_addresses
+      ip_addresses
+        .map { |a| IPAddr.new a }
+        .reject(&:link_local?)
+        .map(&:to_s)
+    end
+
+    # @return [String,nil] the first public IP address of the VM - if any
+    def public_ip_address
+      public_ip_addresses.first
+    end
+
+    private
+
+    # The one script #teardown runs: stop unless already Off, unregister,
+    # delete each approved disk, then the verified folder. It is the whole
+    # mutation promise in a single shell, so nothing after a failure has to
+    # be reasoned about per-command — the script either carries the whole
+    # promise or the shell reports where it stopped.
+    #
+    # Each disk delete re-checks parentage on the host: a child disk that
+    # still names the file as its ParentPath is skipped rather than orphaned,
+    # and a file already gone is no error here (the unregister may have
+    # merged it away).
+    def teardown_script(vhd_paths, folder_present)
+      lines = [
+        "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
+        "if ($fogVm.State -ne 'Off') { Stop-VM -VM $fogVm -TurnOff -Force }",
+        'Remove-VM -VM $fogVm -Force'
+      ]
+      vhd_paths.each do |vhd_path|
+        lines += [
+          "$fogDisk = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
+          'if (Test-Path -LiteralPath $fogDisk) {',
+          '  $fogKids = @(Get-VHD -Path (Join-Path (Split-Path -LiteralPath $fogDisk -Parent) \'*\') ' \
+          '-ErrorAction SilentlyContinue | Where-Object { $_.ParentPath -eq $fogDisk })',
+          '  if ($fogKids.Count -eq 0) { Remove-Item -LiteralPath $fogDisk -Force }',
+          '}'
+        ]
+      end
+      if folder_present
+        lines << "Remove-Item -LiteralPath '#{Fog::Hyperv::Utils::PsQuote.escape(path)}' -Recurse -Force"
+      end
+      lines.join("\n")
+    end
+
+    # The first firmware row of the machine's own generation, hydrated through
+    # the same construction the lazy #bios read uses. A section that answered
+    # nil — or nothing — is left for the lazy read to answer.
+    def load_display_firmware(rows)
+      rows = [rows].flatten.compact
+      return if rows.empty? || associations[:bios]
+
+      klass = generation == :BIOS ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware
+      associations[:bios] = klass.new(**rows.first, vm: self, service: service, computer: @computer, cluster: @cluster)
+    end
+
+    # Each VHD row is pinned to the drive whose path the host opened it as
+    # (the case-insensitive containment Hyper-V itself applies); drives with
+    # no row — physical drives, or a VHD the batch could not open — keep the
+    # lazy #vhd read, which is the same answer Get-VHD would have given.
+    def load_display_vhds(rows)
+      by_path = {}
+      Array(rows).each { |row| by_path[row[:path].to_s.downcase] = row if row[:path] }
+      return if by_path.empty?
+
+      hard_drives.each do |hdd|
+        row = by_path[hdd.path.to_s.downcase]
+        next unless row
+
+        hdd.vhd = Fog::Hyperv::Compute::Vhd.new(**row, service: service, computer_name: computer_name)
+      end
+    end
+
+    # Whether the live cluster question (#cluster_role) can be asked at all: it
+    # needs a machine id to ask about and a service that speaks clusters. A machine
+    # with neither has no role to find, which is nil rather than an answer.
+    # @return [Boolean]
+    def cluster_queriable?
+      !id.nil? && !(service.respond_to?(:supports_clusters?) && !service.supports_clusters?)
+    end
+
     # The machine's named placement folder, if the caller named one.
     # @return [String, nil] the placement folder when one was set
     # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when the folder
@@ -718,42 +818,6 @@ class Fog::Hyperv::Compute
       config_root = config_root!("Refusing to resolve the relative config path #{path.inspect}")
       [config_root, path].join('\\')
     end
-
-    # Get the username of the main system account
-    # @return [String] the system account username - usually "Administrator" or "root"
-    def username
-      @username || 'Administrator'
-    end
-
-    # @return [Boolean] if the VM is ready? (i.e. #state is +:Running+)
-    def ready?
-      state_num == 2
-    end
-
-    # @return [Array<String>] the MAC addresses of all attached network adapters
-    def mac_addresses
-      network_adapters.map(&:mac_address)
-    end
-
-    # @return [Array<String>] the IP addresses of all attached network adapters
-    def ip_addresses
-      network_adapters.map(&:ip_addresses).flatten
-    end
-
-    # @return [Array<String>] the public (not link-local) IP addresses of all attached network adapters
-    def public_ip_addresses
-      ip_addresses
-        .map { |a| IPAddr.new a }
-        .reject(&:link_local?)
-        .map(&:to_s)
-    end
-
-    # @return [String,nil] the first public IP address of the VM - if any
-    def public_ip_address
-      public_ip_addresses.first
-    end
-
-    private
 
     # The host's configuration root, refused rather than joined when the host
     # answers none — a relative join would be resolved by the remote shell.

@@ -110,6 +110,8 @@ class UnitVhdPlacementTest < Minitest::Test
   def test_an_absolute_placement_folder_is_the_folder_the_vhd_lands_in
     server = build_server(@service, placement: CSV_FOLDER)
 
+    assert_equal CSV_FOLDER, server.send(:placement_folder)
+
     path = server.build_vhd_path('web1.vhdx')
 
     assert_equal 'C:\\ClusterStorage\\Volume1\\web1\\web1.vhdx', path,
@@ -119,6 +121,7 @@ class UnitVhdPlacementTest < Minitest::Test
   def test_an_explicit_placement_folder_needs_no_host_read_at_all
     server = build_server(@service, placement: CSV_FOLDER)
 
+    server.send(:placement_folder)
     server.build_vhd_path('web1.vhdx')
 
     assert_equal 0, @service.host_lookups,
@@ -142,7 +145,7 @@ class UnitVhdPlacementTest < Minitest::Test
   def test_a_relative_placement_folder_is_refused_naming_itself
     server = build_server(@service, placement: 'Volume1\web1')
 
-    error = assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.build_vhd_path('web1.vhdx') }
+    error = assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.send(:placement_folder) }
 
     assert_includes error.message, 'Volume1'
     assert_includes error.message, 'relative folder'
@@ -150,6 +153,8 @@ class UnitVhdPlacementTest < Minitest::Test
 
   def test_a_blank_placement_folder_is_no_placement_at_all
     server = build_server(@service, placement: '   ')
+
+    assert_nil server.send(:placement_folder)
 
     path = server.build_vhd_path('web1.vhdx')
 

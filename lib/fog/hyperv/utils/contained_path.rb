@@ -6,8 +6,8 @@ module Fog
   module Hyperv
     module Utils
       # The checks a path has to pass before it is honoured as ONE location
-      # inside a directory the caller names as its root, and the script that
-      # removes exactly such a file.
+      # inside a directory the caller names as its root, and the scripts that
+      # remove exactly such files — one, or a batch answered per file.
       #
       # Why this sits beside DestructivePath rather than inside it:
       # DestructivePath answers "does this name one exact location", which every
@@ -189,6 +189,45 @@ module Fog
               Remove-Item -LiteralPath $fogPath -Force
               'REMOVED=true'
             }
+          SCRIPT
+        end
+
+        # Remove MANY files as ONE script: every path is quoted into one array,
+        # one loop answers per file, and the batch prints ONE compressed JSON
+        # array of { path, removed, error } objects, so a caller sweeping a
+        # store learns per file what went away in a single round trip. The
+        # per-file answers are remove_file's: absent answers removed=false with
+        # no error — gone is the request satisfied — and a folder is REFUSED per
+        # file (an error string, the loop continues), because whether a
+        # folder's contents go is a scope decision this script will not take
+        # silently. A hard failure (access denied) still raises under the
+        # shell's Stop preference and costs the whole batch its verdict; a
+        # retry is safe because absence, too, answers removed=false. Paths
+        # arrive validated by the caller and are re-validated here so no caller
+        # can reach the loop with a half-checked name.
+        def build_files_removal_script(paths)
+          quoted = paths.map do |path|
+            Fog::Hyperv::Utils::PsQuote.quote(validate_contained_path!(path, 'the batched file cleanup'))
+          end
+
+          # One array so the loop, the per-file rows, and the names echoed back
+          # in them cannot disagree about which files were being discussed.
+          <<~SCRIPT
+            $fogPaths = @(#{quoted.join(', ')})
+            $fogResults = foreach ($p in $fogPaths) {
+              $fogRemoved = $false
+              $fogError = ''
+              if (-not (Test-Path -LiteralPath $p)) {
+                # Absent: removed=false and no error — gone is the request satisfied.
+              } elseif ((Get-Item -LiteralPath $p -Force).PSIsContainer) {
+                $fogError = 'remove_files removes files, not folders: a folder''s contents are a scope decision it will not take'
+              } else {
+                Remove-Item -LiteralPath $p -Force
+                $fogRemoved = $true
+              }
+              [ordered]@{ path = $p; removed = $fogRemoved; error = $fogError }
+            }
+            $fogResults | ConvertTo-Json -Compress -Depth 3
           SCRIPT
         end
 

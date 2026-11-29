@@ -69,22 +69,37 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_includes @shell.calls.first, "$ErrorActionPreference = 'Stop'"
   end
 
-  # The settings are session state, and the runspace is now session-long: they
-  # ride the shell's OPENING — one run, before any command — and the reused
-  # shell keeps them for every later call. Prepending them to each first call
-  # re-paid the same bytes on every shell the client ever opened, and the old
-  # per-call shell made that every call.
-  def test_the_settings_ride_the_shell_opening_once
-    assert_includes @shell.calls.first, "$ProgressPreference = 'SilentlyContinue'"
+  # The settings are session state, and the runspace is now session-long: a
+  # fresh runspace gets them prepended to its OPENING script — one run, not a
+  # dedicated call — and the reused shell keeps them for every later call, so
+  # they are never re-sent on that runspace. A runspace that is reopened (lost
+  # or closed) starts a fresh session and so carries them again.
+  def test_the_settings_ride_the_first_script_once_per_runspace
+    first = ScriptedShell.new
+    conn = QueueConnection.new([first, ScriptedShell.new])
 
-    command_run = @shell.calls.find { |call| call.include?('Get-VM') }
-    refute_includes command_run, 'ProgressPreference',
-                    'the settings belong to the runspace, not to each script'
+    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
 
-    @client.run_cmd('Get-VM', _skip_json: true)
+    assert_equal 1, first.calls.size, 'one run carries the settings and the command together'
+    assert first.calls.first.start_with?(Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS),
+           'the opening script begins with the session settings'
+    assert_includes first.calls.first, 'Get-VM'
 
-    settings_runs = @shell.calls.count { |call| call.include?('$ProgressPreference') }
-    assert_equal 1, settings_runs, 'a reused runspace is not configured twice'
+    # A second command rides the same runspace: no re-issued settings.
+    @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') }
+
+    assert_equal 2, first.calls.size, 'the reused runspace adds the command only'
+    assert_equal 'Stop-VM', first.calls.last, 'a reused runspace is not configured twice'
+
+    # Closing hands the runspace back; the next call opens a fresh one, which
+    # must carry the settings again.
+    @client.close
+    reopened = ScriptedShell.new
+    @client.define_singleton_method(:connection) { |_computer| QueueConnection.new([reopened]) }
+    @client.send(:with_reusable_shell, QueueConnection.new([reopened])) { |run| run.call('Get-VM') }
+
+    assert reopened.calls.first.start_with?(Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS),
+           'a fresh runspace gets the settings prefixed again'
   end
 
   # ------------------------------------------------ the reopen-and-replay guard
@@ -125,6 +140,7 @@ class UnitWinrmSetupTest < Minitest::Test
       @calls << cmd
       outcome = @outcomes.shift
       raise outcome if outcome.is_a?(Exception) || (outcome.is_a?(Class) && outcome <= Exception)
+      return outcome if outcome.is_a?(Fog::Hyperv::Utils::Winrm::LocalExecOutput)
 
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{}', '', 0)
     end
