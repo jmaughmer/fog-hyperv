@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-11: connection(host) answers only for hosts inside the instance's
+# connection(host) answers only for hosts inside the instance's
 # configured endpoint set — the endpoint itself, the aliases connect()
 # registered for it, and short names addressing a node under a registered host.
 # A name carried by request data (a filter, or a model's computer_name) can no
@@ -58,7 +58,7 @@ class UnitWinrmExactHostTest < Minitest::Test
 
     # The one remote command of the routing path, answered from the knobs the
     # test sets: discovery (the $env:computerName probe, answered with
-    # streams). Completion is GONE — FOG-9 removed the remote GetHostByName —
+    # streams). Completion is GONE — the contract removed the remote GetHostByName —
     # so a completion call now falls into the raise below, and the suite fails
     # the moment anything starts completing names again.
     def run_cmd(cmd, _skip_json: false, **opts)
@@ -75,7 +75,7 @@ class UnitWinrmExactHostTest < Minitest::Test
   end
 
   FQDN_ENDPOINT = 'http://hyperv.lab.example:5985/wsman'
-  IP_ENDPOINT = 'http://192.168.1.71:5985/wsman'
+  IP_ENDPOINT = 'http://192.0.2.71:5985/wsman'
 
   def fqdn_client
     build_client(FQDN_ENDPOINT)
@@ -90,8 +90,8 @@ class UnitWinrmExactHostTest < Minitest::Test
   end
 
   def with_discovery(client)
-    client.discovered_fqdn = 'hv-node10.lab.example'
-    client.discovered_shortname = 'HV-NODE10'
+    client.discovered_fqdn = 'node10.lab.example'
+    client.discovered_shortname = 'NODE10'
     # Nothing has been asked yet — the names land on the client's first
     # named ask, which triggers the lazy self-report.
     client
@@ -154,14 +154,14 @@ class UnitWinrmExactHostTest < Minitest::Test
     client = fqdn_client
     client.discovery_fails = true
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node10') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node10') }
   end
 
   def test_discovery_failure_leaves_no_completion_attempted
     client = fqdn_client
     client.discovery_fails = true
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node10') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node10') }
     assert_empty completion_attempts(client)
   end
 
@@ -171,13 +171,13 @@ class UnitWinrmExactHostTest < Minitest::Test
   def test_an_ip_endpoint_answers_for_a_discovered_name
     client = with_discovery(ip_client)
 
-    assert_same client.connections['192.168.1.71'], connect_to(client, 'HV-NODE10')
+    assert_same client.connections['192.0.2.71'], connect_to(client, 'NODE10')
   end
 
   def test_a_discovered_fqdn_is_in_the_set_itself
     client = with_discovery(ip_client)
 
-    assert_same client.connections['192.168.1.71'], connect_to(client, 'hv-node10.lab.example')
+    assert_same client.connections['192.0.2.71'], connect_to(client, 'node10.lab.example')
   end
 
   # The prefix rung stays for short names only: hyperv addresses the node the
@@ -232,7 +232,7 @@ class UnitWinrmExactHostTest < Minitest::Test
   def test_an_ip_endpoint_answers_for_its_literal_address
     client = ip_client
 
-    assert_same client.connections['192.168.1.71'], connect_to(client, '192.168.1.71')
+    assert_same client.connections['192.0.2.71'], connect_to(client, '192.0.2.71')
   end
 
   # The '.' sentinel and localhost stay registered by connect(), so the
@@ -295,18 +295,18 @@ class UnitWinrmExactHostTest < Minitest::Test
   def test_a_cluster_member_is_in_the_set_after_one_read
     client = admission_client
     client.clustered = true
-    client.cluster_nodes = %w[HV-NODE2 HV-NODE3]
+    client.cluster_nodes = %w[NODE2 NODE3]
 
-    connect_to(client, 'hv-node2')
+    connect_to(client, 'node2')
 
-    assert_includes client.dialed, 'http://hv-node2:5985/wsman'
+    assert_includes client.dialed, 'http://node2:5985/wsman'
     assert_equal 1, cluster_reads(client), 'the member list is read once, not once per lookup'
 
-    connect_to(client, 'HV-NODE3')
+    connect_to(client, 'NODE3')
 
     # the node fully qualified under the endpoint's own domain is the same
     # machine spelled out, and the short-name rule reaches it
-    connect_to(client, 'hv-node2.lab.example')
+    connect_to(client, 'node2.lab.example')
 
     assert_equal 1, cluster_reads(client)
   end
@@ -314,10 +314,10 @@ class UnitWinrmExactHostTest < Minitest::Test
   def test_a_stranger_is_refused_even_by_a_clustered_endpoint
     client = admission_client
     client.clustered = true
-    client.cluster_nodes = ['HV-NODE2']
+    client.cluster_nodes = ['NODE2']
 
     assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'evil.example') }
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node9') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node9') }
   end
 
   # A standalone endpoint never spends the cluster read at all.
@@ -325,7 +325,7 @@ class UnitWinrmExactHostTest < Minitest::Test
     client = admission_client
     client.clustered = false
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node2') }
     assert_equal 0, cluster_reads(client)
   end
 
@@ -337,8 +337,8 @@ class UnitWinrmExactHostTest < Minitest::Test
     client.clustered = true
     client.cluster_nodes = :raise
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node3') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node2') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node3') }
     assert_equal 2, cluster_reads(client)
   end
 
@@ -348,18 +348,18 @@ class UnitWinrmExactHostTest < Minitest::Test
   def test_a_transient_cluster_read_failure_recovers_on_the_next_lookup
     client = admission_client
     client.clustered = true
-    client.cluster_nodes = ['HV-NODE2']
+    client.cluster_nodes = ['NODE2']
     client.cluster_read_failures = 1
 
     # The first read dies: the node is refused for this lookup only.
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'node2') }
 
     # The next lookup re-asks, the read succeeds, and the node is admitted.
-    connect_to(client, 'hv-node2')
-    assert_includes client.dialed, 'http://hv-node2:5985/wsman'
+    connect_to(client, 'node2')
+    assert_includes client.dialed, 'http://node2:5985/wsman'
 
     # The successful list is memoized now: a later lookup rides it unread.
-    connect_to(client, 'hv-node2.lab.example')
+    connect_to(client, 'node2.lab.example')
 
     assert_equal 2, cluster_reads(client)
   end

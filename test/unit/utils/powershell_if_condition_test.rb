@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# Measured on HV-CL01 through the plugin's own WinRM path (production.log
+# Measured on CLUSTER1 through the plugin's own WinRM path (production.log
 # 99f1679a): the preferred-owners write exited 0 and printed nothing, and the
 # only thing the shell answered was a PARSE error —
 #
@@ -101,7 +101,7 @@ class UnitPowershellIfConditionTest < Minitest::Test
   # closes immediately before the block that assigns it.
   def test_the_owners_verdict_condition_wraps_the_whole_comparison
     script = Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
-      id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[hv-node2 hv-node3]
+      id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node2 node3]
     )
 
     verdict = script.lines.find { |line| line.include?("$answer['result'] = if") }

@@ -33,7 +33,7 @@ class UnitVhdDestroyTest < Minitest::Test
   VHD_PATH = 'C:\ClusterStorage\Volume1\web1\web1.vhdx'
   VMPATH = 'C:\ClusterStorage\Volume1\web1'
 
-  def build_vhd(path: VHD_PATH, vm_name: 'web1', computer_name: 'HV-NODE1')
+  def build_vhd(path: VHD_PATH, vm_name: 'web1', computer_name: 'NODE1')
     @service = FakeCompute.new
     Fog::Hyperv::Compute::Vhd.new(
       service: @service,
@@ -56,7 +56,7 @@ class UnitVhdDestroyTest < Minitest::Test
 
     assert_equal 1, @service.cmdlists.size
     assert_equal 1, commands.size
-    assert_equal({ skip_json: true, target_computer: 'HV-NODE1' }, options)
+    assert_equal({ skip_json: true, target_computer: 'NODE1' }, options)
   end
 
   # The glob was the sibling-deletion mechanism: web[12].vhdx.* through -Path
@@ -152,7 +152,7 @@ class UnitVhdDestroyTest < Minitest::Test
         service: @service,
         vm: Struct.new(:name).new('web1'),
         path: value,
-        computer_name: 'HV-NODE1'
+        computer_name: 'NODE1'
       )
 
       assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath, "#{value.inspect} must be refused") do

@@ -44,7 +44,7 @@ class UnitServerDestroyTest < Minitest::Test
     @service = FakeCompute.new
     Fog::Hyperv::Compute::Server.new(
       service: @service, id: 'E8F37F42-1111-2222-3333-444455556666',
-      name: name, path: path, computer_name: 'HV-NODE1'
+      name: name, path: path, computer_name: 'NODE1'
     )
   end
 
@@ -103,7 +103,7 @@ class UnitServerDestroyTest < Minitest::Test
     build_server.destroy(underlying: true)
     _kind, _script, options = @service.calls.first
 
-    assert_equal 'HV-NODE1', options[:_target_computer]
+    assert_equal 'NODE1', options[:_target_computer]
     assert_nil options[:computer_name]
   end
 

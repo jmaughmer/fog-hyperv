@@ -61,7 +61,7 @@ class UnitStdoutHygieneTest < Minitest::Test
     attr_accessor :mock_ps_major
 
     def initialize(options)
-      @recording_shell = RecordingShell.new(stdout: '{"Name":"HV-NODE1"}')
+      @recording_shell = RecordingShell.new(stdout: '{"Name":"NODE1"}')
       super
     end
 
@@ -131,7 +131,7 @@ class UnitStdoutHygieneTest < Minitest::Test
   # carries the merge and the router after the pipe and before the JSON arm.
   def test_a_piped_cmdlet_call_merges_the_noise_streams_into_a_router
     @client.run_cmdlist(
-      [['$Cluster = Get-Cluster', {}], ['$Cluster | Get-ClusterNode', { name: 'hv-node1' }]],
+      [['$Cluster = Get-Cluster', {}], ['$Cluster | Get-ClusterNode', { name: 'node1' }]],
       skip_json: false
     )
 
@@ -255,6 +255,6 @@ class UnitStdoutHygieneTest < Minitest::Test
   def test_the_parsed_reply_is_the_payload_not_the_shell_chatter
     reply = @client.run_cmd('Get-VM', name: 'web1')
 
-    assert_equal({ name: 'HV-NODE1' }, reply)
+    assert_equal({ name: 'NODE1' }, reply)
   end
 end

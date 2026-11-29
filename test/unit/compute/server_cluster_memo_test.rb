@@ -17,7 +17,7 @@ require 'test_helper'
 # #owner_node exists to avoid.
 #
 # The contract now: the first live call asks the role once (the capability
-# gate still ASKS twice on the cold path, but since FOG-36 a Real client
+# gate still ASKS twice on the cold path, but since the contract a Real client
 # answers the second ask from its own memo — and on the Mock these tests run
 # on, an ask is a fixture read either way), every later call on a model that
 # holds an answer is free, and #reload is the one thing that makes the model
@@ -50,7 +50,7 @@ class UnitServerClusterMemoTest < Minitest::Test
   # answers from the get_cluster fixture instead of dialling — the stand-in
   # this fork gives the WQL probe a Real client pays over the wire. The count
   # is of ASKS: on a Real client of this build the first ask per session is
-  # the one dial (FOG-36 memoises the answer), and on these Mocks every ask
+  # the one dial , and on these Mocks every ask
   # re-reads the fixture, so a model-level memo pin measured here counts the
   # model's asks, exactly what this suite has always pinned.
   def probe_counter

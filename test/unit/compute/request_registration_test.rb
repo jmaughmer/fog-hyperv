@@ -4,13 +4,13 @@ require 'test_helper'
 require 'rbconfig'
 require 'open3'
 
-# FOG-22 (BD-1 fog PR-4): a request file only EXISTS until the service DECLARES
+# the contract (BD-1 fog PR-4): a request file only EXISTS until the service DECLARES
 # it. fog-core 2.6's Service#require_requests_and_mock (fog-core-2.6.0,
 # service.rb:299) walks the list built by the `request :name` DSL and requires
 # exactly those files. Service.setup_requirements runs that walk once per
 # process, memoized by @required (service.rb:128-141). An undeclared request
 # file is therefore dead weight on a real install: no method on Real, no Mock
-# answer, and respond_to? says false. (Mock mechanism note, round 20: fog-core
+# answer, and respond_to? says false. (Mock mechanism note, review: fog-core
 # would define a raise-on-call placeholder for a declared request with no Mock
 # method, but this fork's Mock.self.method_defined? override answers truthy for
 # every DECLARED name, so fog-core takes its mocked_requests branch instead and
@@ -46,7 +46,7 @@ class UnitRequestRegistrationTest < Minitest::Test
 
   # Request files deliberately NOT declared. update_vm predates this fork
   # (upstream commit e6a1410, Real and Mock both) and is out of scope for
-  # FOG-22; recording the exception HERE is what makes the disk-vs-declared
+  # the contract; recording the exception HERE is what makes the disk-vs-declared
   # test a statement of policy rather than an accident — declaring it (or
   # deleting it) must be a decision, same as joining a capability word on
   # the plugin's opt-in side.
@@ -70,7 +70,7 @@ class UnitRequestRegistrationTest < Minitest::Test
   end
 
   def test_every_request_file_on_disk_is_declared_or_excused
-    # The round-18 fold: FORK_REQUESTS alone cannot catch the NEXT forgotten
+    # The review fold: FORK_REQUESTS alone cannot catch the NEXT forgotten
     # declaration, because it is a hand-kept list. This one compares the
     # directory to the service's own list, so a sixth request file that
     # forgets its `request :` line fails here without touching any list.
@@ -88,7 +88,7 @@ class UnitRequestRegistrationTest < Minitest::Test
     # Fog::Errors::MockNotImplemented from this fork's handle_mock_response
     # ('No mocked data for ...'), not from fog-core's placeholder branch - the
     # fork's Mock.self.method_defined? override keeps fog-core off that branch
-    # entirely (round-20 finding 3, verified on the tree). Under Fog.mock!
+    # entirely (review finding 3, verified on the tree). Under Fog.mock!
     # respond_to? is true for declared names either way; mock-mode consumers
     # must not read this as a working fake (PR body says the same).
     was_mocking = Fog.mocking?
@@ -105,7 +105,7 @@ class UnitRequestRegistrationTest < Minitest::Test
   end
 
   def test_a_clean_process_sees_the_methods_on_a_real_client
-    # Round-18 finding 1: the in-process Real class is NOT trustworthy here —
+    # Note: the in-process Real class is NOT trustworthy here —
     # sibling test files require these request files directly, so by suite
     # time Real has the methods whether or not the service declares them.
     # A consumer's process is clean, so this probe is a subprocess: fog-core
@@ -114,7 +114,7 @@ class UnitRequestRegistrationTest < Minitest::Test
     # tree by an absolute -I of this repo's lib. Non-mocked build:
     # Real#initialize composes the WinRM endpoint eagerly, so the client is
     # given a host; construction DOES attempt a WinRM discovery round trip against that
-    # fake host and the rescue swallows its failure (round-20 finding N2), so
+    # fake host and the rescue swallows its failure (review finding N2), so
     # expect a brief stall on networks that blackhole the attempt; the test
     # still sends no request.
     script = <<~RUBY

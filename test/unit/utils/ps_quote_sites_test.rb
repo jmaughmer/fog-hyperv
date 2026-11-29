@@ -39,7 +39,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
       @runs << script
       return Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('True', '', 0) if script == '$?'
 
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{"Name":"HV-NODE1"}', '', 0)
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{"Name":"NODE1"}', '', 0)
     end
   end
 

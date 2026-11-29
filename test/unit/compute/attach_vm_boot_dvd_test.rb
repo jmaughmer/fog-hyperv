@@ -57,7 +57,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
 
   def call(path: PATH, template: nil)
     @client.attach_vm_boot_dvd(vm_id: VM_ID, path: path, secure_boot_template: template,
-                               computer_name: 'HV-NODE1')
+                               computer_name: 'NODE1')
   end
 
   def script
@@ -74,7 +74,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                  'media write and reorder share one script: split calls leave windows ' \
                  'for a half-attached VM between them'
     _commands, options = @client.list_calls.first
-    assert_equal 'HV-NODE1', options[:target_computer],
+    assert_equal 'NODE1', options[:target_computer],
                  'a clustered machine is attached THROUGH its holding node'
     assert_includes script, 'Get-VMDvdDrive'
     assert_includes script, 'Add-VMDvdDrive -PassThru'

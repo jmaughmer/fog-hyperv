@@ -8,7 +8,7 @@ them. So the shapes here are what the cmdlets answer, not what a model wants.
 Two kinds of fixture live here, and the difference matters while the failover
 cluster work is in progress:
 
-* **captured** — taken from a real Hyper-V host (`JM-WORKSTATION`, Windows 11
+* **captured** — taken from a real Hyper-V host (Windows 11
   build 26300) through the same `ConvertTo-Json` the real requests emit, then
   trimmed. `get_vm_host.json`, `get_vm.json`, `get_switch.json` and the rest of the
   single-host set are this kind.

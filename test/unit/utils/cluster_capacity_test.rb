@@ -24,13 +24,13 @@ class UnitClusterCapacityTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterCapacity
   end
 
-  def envelope(volumes: [row], cluster_name: 'HV-CL01', cluster_id: CLUSTER_ID, **overrides)
+  def envelope(volumes: [row], cluster_name: 'CLUSTER1', cluster_id: CLUSTER_ID, **overrides)
     Fog::JSON.encode({ clusterName: cluster_name, clusterId: cluster_id, volumes: volumes }.merge(overrides))
   end
 
   def row(name: 'Cluster Volume1', state: 2, volume_path: 'C:\\ClusterStorage\\Volume1', **extra)
     {
-      name: name, id: VOLUME_ID, state: state, ownerNode: 'hv-node1', volumePath: volume_path,
+      name: name, id: VOLUME_ID, state: state, ownerNode: 'node1', volumePath: volume_path,
       sharedVolumeInfoCount: state == 2 ? 1 : 0, size: state == 2 ? 1_073_741_824_000 : nil,
       freeSpace: state == 2 ? 703_699_976_192 : nil, percentFree: state == 2 ? 65 : nil,
       faultState: '', maintenanceMode: false, redirectedAccess: false
@@ -152,7 +152,7 @@ class UnitClusterCapacityTest < Minitest::Test
 
   def test_undecodable_and_off_shape_answers_are_refused
     refusal { subject.parse_capacity_read('Cluster Volume1') }
-    refusal { subject.parse_capacity_read('{"clusterName": "HV-CL01" oops') }
+    refusal { subject.parse_capacity_read('{"clusterName": "CLUSTER1" oops') }
     refusal { subject.parse_capacity_read(Fog::JSON.encode([row])) }
   end
 
@@ -164,7 +164,7 @@ class UnitClusterCapacityTest < Minitest::Test
   def test_a_different_answering_cluster_than_the_one_named_is_refused
     refusal { subject.parse_capacity_read(envelope, cluster_name: 'OTHER-CL') }
 
-    assert_instance_of Array, subject.parse_capacity_read(envelope, cluster_name: 'hv-cl01')
+    assert_instance_of Array, subject.parse_capacity_read(envelope, cluster_name: 'cluster1')
   end
 
   # -- the cluster id cross-check -------------------------------------------------
@@ -201,7 +201,7 @@ class UnitClusterCapacityTest < Minitest::Test
   def test_a_witnessed_cluster_answering_no_volumes_is_the_empty_answer
     assert_equal [], subject.parse_capacity_read(envelope(volumes: []))
     # A null rather than an empty array is the same answer in a different coat.
-    assert_equal [], subject.parse_capacity_read(Fog::JSON.encode(clusterName: 'HV-CL01', clusterId: CLUSTER_ID, volumes: nil))
+    assert_equal [], subject.parse_capacity_read(Fog::JSON.encode(clusterName: 'CLUSTER1', clusterId: CLUSTER_ID, volumes: nil))
     # The expected-cluster ask is answered the same way once its witness matched.
     assert_equal [], subject.parse_capacity_read(envelope(volumes: []), cluster_id: CLUSTER_ID)
   end
@@ -219,7 +219,7 @@ class UnitClusterCapacityTest < Minitest::Test
   # build collapses a one-element array to a bare object (evidence section 26),
   # and the callers all take arrays.
   def test_a_single_volume_answer_stays_a_list
-    rows = subject.parse_capacity_read(Fog::JSON.encode(clusterName: 'HV-CL01', clusterId: CLUSTER_ID, volumes: row))
+    rows = subject.parse_capacity_read(Fog::JSON.encode(clusterName: 'CLUSTER1', clusterId: CLUSTER_ID, volumes: row))
 
     assert_equal ['Cluster Volume1'], rows.map { |r| r[:name] }
   end
@@ -268,27 +268,27 @@ class UnitClusterCapacityTest < Minitest::Test
 
   # One whole-answer comparison rather than point checks: it proves the rows carry
   # exactly the twelve projected fields — nothing dropped, nothing invented — in
-  # the flat snake_case shape PLG-14 places against, with the offline volume
+  # the flat snake_case shape the contract places against, with the offline volume
   # keeping its nils.
   def test_the_measured_volume_shapes_come_back_flat_and_untouched
     volumes = [
       row,
       row(name: 'Cluster Volume2', state: 3, volume_path: nil, sharedVolumeInfoCount: 0,
-          size: nil, freeSpace: nil, percentFree: nil, ownerNode: 'hv-node1'),
-      row(name: 'Cluster Volume3', ownerNode: 'hv-node2', id: '0c39d470-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+          size: nil, freeSpace: nil, percentFree: nil, ownerNode: 'node1'),
+      row(name: 'Cluster Volume3', ownerNode: 'node2', id: '0c39d470-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
           volume_path: 'C:\\ClusterStorage\\Volume3')
     ]
 
     assert_equal [
-      { name: 'Cluster Volume1', id: VOLUME_ID, state: 2, owner_node: 'hv-node1',
+      { name: 'Cluster Volume1', id: VOLUME_ID, state: 2, owner_node: 'node1',
         volume_path: 'C:\\ClusterStorage\\Volume1', shared_volume_info_count: 1, size: 1_073_741_824_000,
         free_space: 703_699_976_192, percent_free: 65, fault_state: '', maintenance_mode: false,
         redirected_access: false },
-      { name: 'Cluster Volume2', id: VOLUME_ID, state: 3, owner_node: 'hv-node1',
+      { name: 'Cluster Volume2', id: VOLUME_ID, state: 3, owner_node: 'node1',
         volume_path: nil, shared_volume_info_count: 0, size: nil,
         free_space: nil, percent_free: nil, fault_state: '', maintenance_mode: false,
         redirected_access: false },
-      { name: 'Cluster Volume3', id: '0c39d470-5e6f-4a7b-8c9d-0e1f2a3b4c5d', state: 2, owner_node: 'hv-node2',
+      { name: 'Cluster Volume3', id: '0c39d470-5e6f-4a7b-8c9d-0e1f2a3b4c5d', state: 2, owner_node: 'node2',
         volume_path: 'C:\\ClusterStorage\\Volume3', shared_volume_info_count: 1, size: 1_073_741_824_000,
         free_space: 703_699_976_192, percent_free: 65, fault_state: '', maintenance_mode: false,
         redirected_access: false }

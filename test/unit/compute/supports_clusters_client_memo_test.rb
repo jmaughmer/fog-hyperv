@@ -2,8 +2,8 @@
 
 require 'test_helper'
 
-# FOG-36 (whole-fork review, supports_clusters? finding): Real#supports_clusters?
-# is a live root/mscluster WQL round trip. The FOG-28 model memos keep it off
+# the contract (whole-fork review, supports_clusters? finding): Real#supports_clusters?
+# is a live root/mscluster WQL round trip. The the contract model memos keep it off
 # steady-state model calls, but every cold model's FIRST cluster question still
 # paid it — and the cold path paid it twice, because cluster_queriable? probes
 # and then cluster_role's own askable-guard probes again before the role read.
@@ -11,13 +11,13 @@ require 'test_helper'
 # endpoint that can never answer yes. A host's cluster membership does not
 # change underneath a live client session any more than its reported identity
 # does (the connection's own host-name set is already trusted for the whole
-# connection lifetime — PLG-43), so this client answers the question once and
+# connection lifetime — the contract), so this client answers the question once and
 # remembers, true and false alike. What remembering means on purpose: a host
 # that joins or leaves a cluster while a client is alive keeps the answer it
 # gave — rebuilding the compute resource's connection (the operator action
 # that already refreshes everything else about the endpoint) starts a client
 # that re-asks. Mock deliberately does NOT memoize: its answer is a fixture
-# read, not a dial, and the mock-based suites (FOG-28's among them) redefine
+# read, not a dial, and the mock-based suites  redefine
 # the method to model gate flips, which a memo would only make stale for free.
 class UnitSupportsClustersClientMemoTest < Minitest::Test
   GUID = '2c60b75f-6437-4b39-b156-a90538413c1b'
@@ -108,7 +108,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
       nil
     end
     @client.define_singleton_method(:cluster_virtual_machine_roles) { roles }
-    server = Fog::Hyperv::Compute::Server.new(service: @client, id: GUID, name: 'vm1', computer_name: 'HV-NODE1')
+    server = Fog::Hyperv::Compute::Server.new(service: @client, id: GUID, name: 'vm1', computer_name: 'NODE1')
 
     refute_predicate server, :clustered?
     assert_equal 1, mscluster_probes, 'base dialled twice here: guard + askable-guard'

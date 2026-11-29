@@ -77,7 +77,7 @@ class UnitConnectionTest < Minitest::Test
   # A second node is addressed on the configured endpoint's own scheme, port and
   # path: until this was derived, a second node was always asked on plain
   # HTTP/5985, so a cluster with WinRM on 5986 over HTTPS could not be managed.
-  # FOG-11 moved that derivation out of connection()'s reach for names outside
+  # the contract moved that derivation out of connection()'s reach for names outside
   # the configured endpoint set — connection() refuses them — so what these pin
   # is endpoint_for, the derivation itself. connection() gets its own refusal
   # tests in utils/winrm_exact_host_test.rb.
@@ -119,7 +119,7 @@ class UnitConnectionTest < Minitest::Test
     assert_equal ['http://node2.example:5985/wsman'], [client.send(:endpoint_for, 'node2.example')]
   end
 
-  # The FOG-11 contract from this side: a node name that was never registered
+  # The the contract contract from this side: a node name that was never registered
   # is refused outright — no completion, no derivation, no dial. The way to
   # reach a second node is its own configured endpoint.
   def test_an_unregistered_node_name_is_refused
@@ -302,7 +302,7 @@ class UnitConnectionTest < Minitest::Test
   # two separate shell runs - a command and a receive apiece, each one round
   # trip its own on the wire - before it could answer anything else. Both names
   # come off the same $env:computerName, so they are asked together now.
-  # FOG-29 keeps the single call and separates the ARMS: the resolution rides
+  # the contract keeps the single call and separates the ARMS: the resolution rides
   # inside its own try, so a machine whose own name does not resolve answers
   # the FQDN empty and still prints the short name it reads first.
 
@@ -351,13 +351,13 @@ class UnitConnectionTest < Minitest::Test
     assert_nil fqdn
   end
 
-  # FOG-29 (review observation 2): the resolution used to ride BARE in the
+  # the contract (review observation 2): the resolution used to ride BARE in the
   # script, so a machine whose own name does not resolve threw and the throw
   # took BOTH names down - losing the short-name alias an IP/CNAME endpoint
   # needs most. The resolution now rides inside its own try.
   # rubocop:disable Minitest/MultipleAssertions
   def test_the_resolution_arm_rides_in_a_try
-    client, calls = discovery_client("HV-NODE1; hv-node1.lab.example\r\n")
+    client, calls = discovery_client("NODE1; node1.lab.example\r\n")
     client.send(:discover_host_names, 'hyperv.example')
 
     script = calls.first
@@ -379,7 +379,7 @@ class UnitConnectionTest < Minitest::Test
   # or falls on GetHostByName: the machine's real degraded output ("short; ")
   # keeps the short name and answers no FQDN.
   def test_the_short_name_is_answered_outside_the_resolution_arm
-    client, calls = discovery_client("HV-NODE1; \r\n")
+    client, calls = discovery_client("NODE1; \r\n")
     hostname, fqdn = client.send(:discover_host_names, 'hyperv.example')
 
     script = calls.first
@@ -390,7 +390,7 @@ class UnitConnectionTest < Minitest::Test
     refute_nil assignment, 'the short name is read off $env:computerName'
     refute_nil emit
     assert_operator emit, :>, catch_at, 'the short name is emitted after the catch, not inside the guarded arm'
-    assert_equal 'hv-node1', hostname
+    assert_equal 'node1', hostname
     assert_nil fqdn
   end
   # rubocop:enable Minitest/MultipleAssertions
@@ -413,9 +413,9 @@ class UnitConnectionTest < Minitest::Test
     assert_nil fqdn
   end
 
-  # FOG-27 (the caller side of review F11): a caller asking "is this node
+  # the contract (the caller side of review F11): a caller asking "is this node
   # name the machine behind this client?" is only as good as the names it
-  # has, and matched as a node name, the URL host of 10.0.0.5 reduces to
+  # has, and matched as a node name, the URL host of 192.0.2.5 reduces to
   # its first label, '10'. The endpoint ANSWERS its own names on the
   # client's first ask that needs them — it answers what it learned, as
   # one frozen list, so the identity rule can use the names the machine

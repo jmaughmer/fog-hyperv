@@ -4,7 +4,7 @@ require 'test_helper'
 
 require 'fog/hyperv/compute/models/hard_drive'
 
-# FOG-14: hard_drive#destroy carried support_persistent_reservations — the
+# hard_drive#destroy carried support_persistent_reservations — the
 # attribute its own documentation comment describes as "set when multiple VMs
 # share the same underlying disk" — and destroy ignored it. Asking for the
 # underlying file deleted a disk another running machine is reading, on a host
@@ -45,7 +45,7 @@ class UnitHardDriveDestroyTest < Minitest::Test
       service: @service,
       id: '9A2F1D3E-1111-2222-3333-444455556666',
       vm_id: 'e8f37f42-2222-3333-4444-555566667777',
-      computer_name: 'HV-NODE1',
+      computer_name: 'NODE1',
       path: 'C:\ClusterStorage\Volume1\web1\disk1.vhdx'
     }
     attributes[:support_persistent_reservations] = underlying_flag unless underlying_flag == :absent
@@ -54,7 +54,7 @@ class UnitHardDriveDestroyTest < Minitest::Test
         service: @service,
         vm: Struct.new(:name).new('some-other-machine'), # folder arm stays out
         path: attributes[:path],
-        computer_name: 'HV-NODE1'
+        computer_name: 'NODE1'
       )
     end
     Fog::Hyperv::Compute::HardDrive.new(attributes)

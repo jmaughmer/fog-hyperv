@@ -4,7 +4,7 @@ require 'test_helper'
 
 require 'fog/hyperv/utils/contained_path'
 
-# FOG-21: ContainedPath decides the one question a file delete in a
+# ContainedPath decides the one question a file delete in a
 # caller-configured directory cannot ask the remote cmdlet — "is this location
 # inside the scope the operator's setting allows". The predicate is tested on its
 # own because it is a pure function over two strings and every interesting case
@@ -59,8 +59,8 @@ class UnitContainedPathTest < Minitest::Test
   end
 
   def test_a_unc_share_behaves_like_a_drive_letter
-    assert Fog::Hyperv::Utils::ContainedPath.contained?('\\hv-node1\bootdisk\a.iso', '\\hv-node1\bootdisk')
-    refute Fog::Hyperv::Utils::ContainedPath.contained?('\\hv-node1\bootdisk-old\a.iso', '\\hv-node1\bootdisk')
+    assert Fog::Hyperv::Utils::ContainedPath.contained?('\\node1\bootdisk\a.iso', '\\node1\bootdisk')
+    refute Fog::Hyperv::Utils::ContainedPath.contained?('\\node1\bootdisk-old\a.iso', '\\node1\bootdisk')
   end
 
   # Nothing here resolves a link or a `..`, because nothing here knows the host's
@@ -129,7 +129,7 @@ class UnitContainedPathTest < Minitest::Test
     [
       "#{ROOT}\\a.iso:marker",
       "#{ROOT}\\s:ecret\\a.iso",
-      '\\\\hv-node1\\share:x\\a.iso'
+      '\\\\node1\\share:x\\a.iso'
     ].each do |bad|
       error = assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) do
         Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(bad, 'req')

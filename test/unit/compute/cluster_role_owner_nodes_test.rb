@@ -4,9 +4,8 @@ require 'test_helper'
 
 require 'fog/json'
 
-# PLG-31b: the cluster's preferred owners for a role — the nodes it PREFERS
-# to run the machine on — make the same trip into the role read as PLG-30's
-# failback properties did, so the VM detail page can show what Failover
+# the cluster's preferred owners for a role — the nodes it PREFERS
+# to run the machine on — make the same trip into the role read as # failback properties did, so the VM detail page can show what Failover
 # Cluster Manager's Owners tab shows without a second round trip.
 #
 # Everything here is pinned to the build the lab's owner-node and failover
@@ -38,12 +37,12 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def envelope(rows:, cluster_name: 'HV-CL01')
+  def envelope(rows:, cluster_name: 'CLUSTER1')
     Fog::JSON.encode(clusterName: cluster_name, miss: '', roles: rows)
   end
 
   def row(**extra)
-    { name: 'role-vm', groupType: 'VirtualMachine', vmId: GUID, ownerNode: 'hv-node2',
+    { name: 'role-vm', groupType: 'VirtualMachine', vmId: GUID, ownerNode: 'node2',
       state: 2, priority: 0 }.merge(extra)
   end
 
@@ -55,7 +54,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   # (N-F7) — a leaked preference would change what a later request on the same
   # runspace hears on its warning stream.
   def test_the_owner_nodes_script_silences_warnings_scoped_and_repeats_no_shell_settings
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[hv-node1])
+    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
     refute_includes script, "$ErrorActionPreference = 'Stop'"
     assert script.include?('& {'), 'the body rides inside a script-block call'
@@ -100,13 +99,13 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   # rubocop:disable Minitest/MultipleAssertions
   def test_the_three_owner_states_survive_the_parser_apart
     restricted = subject.parse_role_read(
-      envelope(rows: [row(preferredNodeNames: %w[hv-node1 hv-node3])])
+      envelope(rows: [row(preferredNodeNames: %w[node1 node3])])
     ).first
     unset = subject.parse_role_read(envelope(rows: [row(preferredNodeNames: [])])).first
     unknown = subject.parse_role_read(envelope(rows: [row(preferredNodeNames: nil)])).first
     absent = subject.parse_role_read(envelope(rows: [row])).first
 
-    assert_equal %w[hv-node1 hv-node3], restricted[:preferred_node_names]
+    assert_equal %w[node1 node3], restricted[:preferred_node_names]
     # Exactly []: nil here would read the cluster's "no restricted list"
     # answer as "the field never arrived".
     assert_equal [], unset[:preferred_node_names]
@@ -120,11 +119,11 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   # No interpretation on this side: [] and nil are different claims about the
   # cluster and only the display layer is allowed to label them.
   def test_the_model_reports_preferred_node_names_verbatim
-    restricted = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(preferred_node_names: %w[hv-node1])
+    restricted = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(preferred_node_names: %w[node1])
     unset = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(preferred_node_names: [])
     unknown = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(name: 'Virtual Machine x')
 
-    assert_equal ['hv-node1'], restricted.preferred_node_names
+    assert_equal ['node1'], restricted.preferred_node_names
     assert_equal [], unset.preferred_node_names
     assert_nil unknown.preferred_node_names
   end

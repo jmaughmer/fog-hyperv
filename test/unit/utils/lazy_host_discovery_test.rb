@@ -25,7 +25,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
 
     def initialize(options)
       @cmd_calls = []
-      @probe_stdout = "HV-NODE1; hv-node1.example.com;5;1\r\n"
+      @probe_stdout = "NODE1; node1.example.com;5;1\r\n"
       super
     end
 
@@ -60,7 +60,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
 
   def setup
     @client = OfflineClient.new(
-      hyperv_endpoint: 'http://hv-node1.example.com:5985/wsman',
+      hyperv_endpoint: 'http://node1.example.com:5985/wsman',
       hyperv_username: 'test',
       hyperv_password: 'test'
     )
@@ -102,11 +102,11 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # The probe answers once per client: a second named ask, and a later
   # version read, both live off what the first one said.
   def test_the_self_report_is_asked_once_per_client
-    @client.send(:connection, 'hv-node1')
-    @client.send(:connection, 'hv-node1.example.com')
+    @client.send(:connection, 'node1')
+    @client.send(:connection, 'node1.example.com')
 
     assert_equal 1, probes(@client).size, 'the self-report is not a per-call toll'
-    assert_equal ['hv-node1', 'hv-node1.example.com'], @client.local_host_names
+    assert_equal ['node1', 'node1.example.com'], @client.local_host_names
     assert_predicate @client.local_host_names, :frozen?
   end
 
@@ -128,11 +128,11 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # The fallback must hold names AND re-ask version.
   # rubocop:disable-next Minitest/MultipleAssertions
   def test_a_probe_without_the_version_arm_falls_back_to_the_version_probe
-    @client.probe_stdout = "HV-NODE1; hv-node1.example.com\r\n"
+    @client.probe_stdout = "NODE1; node1.example.com\r\n"
 
     assert_equal({ major: 5, minor: 1 }, @client.send(:ps_version))
     assert_equal 1, probes(@client).size
     assert_includes @client.cmd_calls.map(&:first), '$PSVersionTable.PSVersion'
-    assert_equal ['hv-node1', 'hv-node1.example.com'], @client.local_host_names
+    assert_equal ['node1', 'node1.example.com'], @client.local_host_names
   end
 end

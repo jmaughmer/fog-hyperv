@@ -17,11 +17,11 @@ class UnitClusterRoleTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def envelope(rows: [], miss: '', cluster_name: 'HV-CL01')
+  def envelope(rows: [], miss: '', cluster_name: 'CLUSTER1')
     Fog::JSON.encode(clusterName: cluster_name, miss: miss, roles: rows)
   end
 
-  def row(name: 'role-vm', group_type: 'VirtualMachine', vm_id: GUID, owner_node: 'hv-node2', **extra)
+  def row(name: 'role-vm', group_type: 'VirtualMachine', vm_id: GUID, owner_node: 'node2', **extra)
     { name: name, groupType: group_type, vmId: vm_id, ownerNode: owner_node, state: 2, priority: 0 }.merge(extra)
   end
 
@@ -53,7 +53,7 @@ class UnitClusterRoleTest < Minitest::Test
       end
     end
 
-    ['E4-ROLETEST', 'Virtual Machine web 01', 'backup.domain.local'].each do |good|
+    ['ROLETEST', 'Virtual Machine web 01', 'backup.domain.local'].each do |good|
       assert_equal good, subject.validate_role_name!(good, 'req')
     end
   end
@@ -187,7 +187,7 @@ class UnitClusterRoleTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) { subject.build_removal_script(nil) }
   end
 
-  # -- the machine id's real home (FOG-16, measured on the lab cluster) ------
+  # -- the machine id's real home  ------
   #
   # A real cluster group matched by -VMId carries VmID = NULL: the property
   # the original scripts read is not populated on the build the capture ran
@@ -287,10 +287,10 @@ class UnitClusterRoleTest < Minitest::Test
     end
 
     assert_raises(Fog::Hyperv::Errors::RoleReadUninterpretable) do
-      subject.parse_role_read(envelope(cluster_name: 'HV-CL02'), cluster_name: 'HV-CL01')
+      subject.parse_role_read(envelope(cluster_name: 'CLUSTER2'), cluster_name: 'CLUSTER1')
     end
 
-    rows = subject.parse_role_read(envelope(rows: [row], cluster_name: 'hv-cl01'), cluster_name: 'HV-CL01', vm_id: GUID)
+    rows = subject.parse_role_read(envelope(rows: [row], cluster_name: 'cluster1'), cluster_name: 'CLUSTER1', vm_id: GUID)
 
     # same cluster, different case, is the same cluster
     assert_equal 1, rows.size
@@ -334,7 +334,7 @@ class UnitClusterRoleTest < Minitest::Test
 
     assert_equal 1, rows.size
     assert_equal [GUID, GUID], rows.first.values_at(:vm_id, :virtual_machine_id)
-    assert_equal 'hv-node2', rows.first[:owner_node]
+    assert_equal 'node2', rows.first[:owner_node]
   end
 
   # A row that already carries the machine id under the attribute name the model
@@ -360,9 +360,9 @@ class UnitClusterRoleTest < Minitest::Test
   # whose DNS name exceeds 15 chars reports the truncated form through
   # $env:COMPUTERNAME.
   def test_the_node_guard_accepts_a_single_name_with_its_netbios_truncation
-    guard = subject.build_node_identity_guard('HV-CL01')
+    guard = subject.build_node_identity_guard('CLUSTER1')
 
-    assert_includes guard, "'hv-cl01'"
+    assert_includes guard, "'cluster1'"
     assert_includes guard, '$env:COMPUTERNAME -notin @('
     assert_includes guard, 'fog_hyperv node identity mismatch'
   end
@@ -376,11 +376,11 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_the_node_guard_accepts_an_array_of_candidates_deduplicated
-    guard = subject.build_node_identity_guard(['HV-CL01', 'hv-cl02', 'hv-cl01'])
+    guard = subject.build_node_identity_guard(['CLUSTER1', 'cluster2', 'cluster1'])
 
-    assert_includes guard, "'hv-cl01'"
-    assert_includes guard, "'hv-cl02'"
-    assert_equal 1, guard.scan("'hv-cl01'").size, 'a repeated candidate is listed once'
+    assert_includes guard, "'cluster1'"
+    assert_includes guard, "'cluster2'"
+    assert_equal 1, guard.scan("'cluster1'").size, 'a repeated candidate is listed once'
   end
 
   def test_the_node_guard_refuses_invalid_or_empty_names

@@ -5,7 +5,7 @@ require 'test_helper'
 require 'fog/hyperv/utils/contained_path'
 require 'fog/hyperv/compute/requests/remove_file'
 
-# FOG-21 (BD-1 fog PR-1, first commit): the bootdisk store hands fog a path the
+# the contract (BD-1 fog PR-1, first commit): the bootdisk store hands fog a path the
 # plugin built from a compute-resource setting plus a VM uuid, and asks for that
 # one file to go away — repeatedly, because iso_delete runs on a built save that
 # may already have been reaped. Two gaps had to close before that was safe.
@@ -33,7 +33,7 @@ require 'fog/hyperv/compute/requests/remove_file'
 class UnitRemoveFileTest < Minitest::Test
   # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize; the
   # request under test only ever reaches run_cmdlist, so connect dials nothing
-  # and run_cmdlist is recorded instead — the OfflineClient shape FOG-11
+  # and run_cmdlist is recorded instead — the OfflineClient shape the contract
   # established, widened to the batch form the request actually uses.
   class RecordingClient < Fog::Hyperv::Compute::Real
     attr_reader :list_calls
@@ -76,7 +76,7 @@ class UnitRemoveFileTest < Minitest::Test
     options
   end
 
-  def call(path: "#{ROOT}\\1\\1c51c4ee\\full-host.iso", root: ROOT, computer_name: 'HV-NODE1')
+  def call(path: "#{ROOT}\\1\\1c51c4ee\\full-host.iso", root: ROOT, computer_name: 'NODE1')
     @client.remove_file(path: path, root: root, computer_name: computer_name)
   end
 
@@ -151,9 +151,9 @@ class UnitRemoveFileTest < Minitest::Test
   end
 
   def test_the_target_computer_is_forwarded
-    call(computer_name: 'HV-NODE2')
+    call(computer_name: 'NODE2')
 
-    assert_equal 'HV-NODE2', transport_options[:target_computer]
+    assert_equal 'NODE2', transport_options[:target_computer]
   end
 
   # --- containment: what gets refused before any traffic ---------------------

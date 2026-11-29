@@ -51,14 +51,14 @@ class UnitWinRmBudgetTest < Minitest::Test
   # ---- BUDGETS[:vhd_destroy] ---------------------------------------------
 
   # The scan, the delete and the empty-folder cleanup ride ONE script in ONE
-  # shell — splitting them again (the pre-fog-14 shape) costs two and goes
+  # shell — splitting them again (the legacy shape) costs two and goes
   # red here. O(1) by construction: the disk path never enters the count.
   def test_vhd_destroy_costs_exactly_one_shell_and_no_wql
     vhd = Fog::Hyperv::Compute::Vhd.new(
       service: @client,
       vm: Struct.new(:name).new('web1'),
       path: DISK,
-      computer_name: 'HV-NODE1'
+      computer_name: 'NODE1'
     )
 
     assert assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:vhd_destroy]) { vhd.destroy }
@@ -76,7 +76,7 @@ class UnitWinRmBudgetTest < Minitest::Test
     @client.answer = { id: DVD_ID, vm_id: VM_ID, controller_number: 1 }
 
     assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:dvd_drive_update]) do
-      @client.set_vm_dvd_drive(id: DVD_ID, vm_id: VM_ID, computer_name: 'HV-NODE1',
+      @client.set_vm_dvd_drive(id: DVD_ID, vm_id: VM_ID, computer_name: 'NODE1',
                                path: 'C:\\ISO\\boot.iso')
     end
 

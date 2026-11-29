@@ -4,14 +4,14 @@ require 'test_helper'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
-# FOG-14: remove_item was the one request body with a TODO asking for input
+# remove_item was the one request body with a TODO asking for input
 # validation, a -Path render (PowerShell wildcard semantics), and no shape
 # checks at all. It renders -LiteralPath now, and it refuses, before any wire
 # traffic, every path whose deletion scope is not exactly one location.
 class UnitRemoveItemTest < Minitest::Test
   # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize; the
   # request under test only ever reaches run_cmd, so connect dials nothing and
-  # run_cmd is recorded instead — the OfflineClient shape FOG-11 established.
+  # run_cmd is recorded instead — the OfflineClient shape the contract established.
   class RecordingClient < Fog::Hyperv::Compute::Real
     attr_reader :cmd_calls
 
@@ -42,7 +42,7 @@ class UnitRemoveItemTest < Minitest::Test
   # the bracketed name arrives exactly as its owner wrote it — * and ? remain
   # refused because NTFS forbids them in names: such a path was never a file.
   def test_the_path_is_sent_as_a_literal_path
-    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'HV-NODE1')
+    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'NODE1')
 
     assert_equal 1, @client.cmd_calls.size
 
@@ -53,7 +53,7 @@ class UnitRemoveItemTest < Minitest::Test
   end
 
   def test_the_wildcard_rendering_name_is_gone_from_the_arguments
-    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'HV-NODE1')
+    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'NODE1')
 
     _cmd, opts = @client.cmd_calls.first
 
@@ -73,11 +73,11 @@ class UnitRemoveItemTest < Minitest::Test
   end
 
   def test_the_target_node_still_rides_as_the_meta_argument
-    @client.remove_item(path: 'C:\VMs\web1.vhdx', computer_name: 'HV-NODE2', recurse: true)
+    @client.remove_item(path: 'C:\VMs\web1.vhdx', computer_name: 'NODE2', recurse: true)
 
     _cmd, opts = @client.cmd_calls.first
 
-    assert_equal 'HV-NODE2', opts[:_target_computer]
+    assert_equal 'NODE2', opts[:_target_computer]
     assert opts[:recurse]
   end
 

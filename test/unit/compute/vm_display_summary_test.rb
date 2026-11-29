@@ -70,13 +70,13 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
   def test_the_whole_page_is_one_script_on_the_named_node
     client.verdict = answer
-    reply = client.get_vm_display_summary(vm_id: VM_ID, computer_name: 'HV-NODE2')
+    reply = client.get_vm_display_summary(vm_id: VM_ID, computer_name: 'NODE2')
 
     assert_equal 1, client.list_calls.size, 'one shell, whatever the page shows'
     commands, options = client.list_calls.first
     assert_equal 1, commands.size, 'the legs joined into a single script'
     assert_equal true, options[:skip_json], 'the script renders its own JSON'
-    assert_equal 'HV-NODE2', options[:target_computer]
+    assert_equal 'NODE2', options[:target_computer]
 
     script = commands.first.first
     assert_includes script, "Get-VM -VMId '#{VM_ID}'"
@@ -164,7 +164,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
       vhds: [{ path: DISK.downcase, size: 42 }]
     }
     Fog::Hyperv::Compute::Server.new(
-      service: @service, id: VM_ID, name: 'web1', computer_name: 'HV-NODE1',
+      service: @service, id: VM_ID, name: 'web1', computer_name: 'NODE1',
       generation: generation, path: 'C:\VMs\web1'
     )
   end
@@ -176,7 +176,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal :On, server.firmware.secure_boot, 'the answer rode the model, enums and all'
     assert_equal ['eth0'], server.network_adapters.map(&:name)
     assert_equal 42, server.hard_drives.first.vhd.size, 'the VHD rode the path match, case-insensitively'
-    assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'HV-NODE1', bios: false }]], @service.calls,
+    assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'NODE1', bios: false }]], @service.calls,
                  'and the page never dialed again'
   end
 

@@ -38,12 +38,12 @@ class UnitGetVmTargetTest < Minitest::Test
   end
 
   def test_a_named_machine_routes_the_dial_and_never_renders_a_hop
-    @client.get_vm(computer_name: 'hv-node2', id: '0FA9C1D4-2F9E-4F04-9A9A-6F2A1B000002')
+    @client.get_vm(computer_name: 'node2', id: '0FA9C1D4-2F9E-4F04-9A9A-6F2A1B000002')
 
     cmd, options = @client.calls.first
 
     assert_equal 'Get-VM', cmd
-    assert_equal 'hv-node2', options[:_target_computer]
+    assert_equal 'node2', options[:_target_computer]
     refute_includes options.keys, :computer_name
   end
 

@@ -7,7 +7,7 @@ require 'fog/hyperv/compute/models/server'
 require 'fog/hyperv/compute/models/vhd'
 require 'fog/hyperv/compute/models/host'
 
-# FOG-17: the disk-placement join trusted both of its parts.
+# the disk-placement join trusted both of its parts.
 # build_vhd_path joined [computer.virtual_hard_disk_path, name, filename] and
 # returned whatever came out — including the RELATIVE "web1\web1.vhdx" that
 # happens when the host answers no disk root at all, which the WinRM shell
@@ -62,14 +62,14 @@ class UnitVhdPlacementTest < Minitest::Test
   ABSOLUTE = %r{\A(\w:[\\/]|[\\/]{2}\w+[\\/])}
 
   def host(disk_root: DISK_ROOT, config_root: CONFIG_ROOT)
-    Fog::Hyperv::Compute::Host.new(service: @service, name: 'HV-NODE1',
+    Fog::Hyperv::Compute::Host.new(service: @service, name: 'NODE1',
                                    virtual_hard_disk_path: disk_root,
                                    virtual_machine_path: config_root)
   end
 
   def build_server(service, placement: :unset)
     server = Fog::Hyperv::Compute::Server.new(service: service,
-                                              computer_name: 'HV-NODE1',
+                                              computer_name: 'NODE1',
                                               name: 'web1')
     server.placement_path = placement unless placement == :unset
     server
@@ -131,7 +131,7 @@ class UnitVhdPlacementTest < Minitest::Test
   def test_placement_path_hands_the_absolute_folder_to_the_vhd_create
     server = build_server(@service, placement: CSV_FOLDER)
     vhd = Fog::Hyperv::Compute::Vhd.new(service: @service, vm: server,
-                                        computer_name: 'HV-NODE1',
+                                        computer_name: 'NODE1',
                                         basename: 'web1', size: 1_073_741_824)
 
     vhd.create

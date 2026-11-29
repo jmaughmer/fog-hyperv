@@ -4,7 +4,7 @@ require 'test_helper'
 
 require 'fog/json'
 
-# A scalar where a volume row's hashtable belongs (FOG-32). The capacity
+# A scalar where a volume row's hashtable belongs . The capacity
 # parser flattens [payload[:volumes]] before validating, which drops nils and
 # unwraps lists but passes any other scalar straight through to
 # validate_capacity_row! — where row[:name] then died outright at base:
@@ -27,12 +27,12 @@ class UnitCapacityScalarRowTest < Minitest::Test
   end
 
   def envelope(volumes:)
-    Fog::JSON.encode({ clusterName: 'HV-CL01', clusterId: CLUSTER_ID, volumes: volumes })
+    Fog::JSON.encode({ clusterName: 'CLUSTER1', clusterId: CLUSTER_ID, volumes: volumes })
   end
 
   def row(name: 'Cluster Volume1', state: 2, volume_path: 'C:\\ClusterStorage\\Volume1')
     {
-      name: name, id: 'a49ab1ad-0f1e-4a2b-9c3d-1e2f3a4b5c6d', state: state, ownerNode: 'hv-node1',
+      name: name, id: 'a49ab1ad-0f1e-4a2b-9c3d-1e2f3a4b5c6d', state: state, ownerNode: 'node1',
       volumePath: volume_path, sharedVolumeInfoCount: state == 2 ? 1 : 0,
       size: state == 2 ? 1_073_741_824_000 : nil, freeSpace: state == 2 ? 703_699_976_192 : nil,
       percentFree: state == 2 ? 65 : nil, faultState: '', maintenanceMode: false,

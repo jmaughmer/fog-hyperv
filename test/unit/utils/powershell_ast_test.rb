@@ -9,7 +9,7 @@ require 'test_helper'
 # test box). Here scripts are BUILT through the same generators that ship them
 # down the wire, then parsed with System.Management.Automation.Language.Parser —
 # the parser PowerShell itself uses — via pwsh, which catches what a source scan
-# cannot (stray quotes, unterminated strings, the PLG-20 missing-paren class).
+# cannot (stray quotes, unterminated strings, the the contract missing-paren class).
 class UnitPowershellAstTest < Minitest::Test
   PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
 
@@ -86,7 +86,7 @@ class UnitPowershellAstTest < Minitest::Test
                     sha256: 'ab' * 32,
                     size: 245_159_168
                   )
-    # The PLG-20 owners-write verdict script: the deleted-then-restored
+    # The the contract owners-write verdict script: the deleted-then-restored
     # powershell_if_condition_test.rb pins its shape; this parses it for real.
     assert_parses 'ClusterRole.build_owner_nodes_script',
                   Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
@@ -94,8 +94,7 @@ class UnitPowershellAstTest < Minitest::Test
                   )
   end
 
-  # Static hazard corpus: the shapes that broke before (PLG-20 joined-condition
-  # parse close, FOG-30 stray quote, unterminated strings).
+  # Static hazard corpus: the shapes that broke before .
   def test_hazard_shapes_are_caught
     refute_parses 'if missing parens', 'if -eq $true { "x" }'
     refute_parses 'unterminated string', "Write-Output 'oops"

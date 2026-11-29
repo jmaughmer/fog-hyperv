@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-35 (whole-fork review, pull-timeout finding): the WinRM operation window is
+# the contract (whole-fork review, pull-timeout finding): the WinRM operation window is
 # a per-CONNECTION number — the gem sends whatever operation_timeout the
 # connection was built with in the OperationTimeout header of every message
 # (winrm-2.3.9 wsmv/header.rb shared_headers, merged into all fourteen message

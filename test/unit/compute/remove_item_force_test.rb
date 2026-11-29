@@ -4,7 +4,7 @@ require 'test_helper'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
-# Review F8: upstream's remove_item always sent force: true; the FOG-14
+# Review F8: upstream's remove_item always sent force: true; the the contract
 # -LiteralPath rewrite dropped it, and no caller passes it, so the dropped
 # default was never re-added. Consequence measured against the review's
 # scenario: the folder cleanup behind Server#destroy(true) recurses into the
@@ -42,7 +42,7 @@ class UnitRemoveItemForceTest < Minitest::Test
   # The default: a plain call carries force — the parameter that survives
   # hidden and read-only items — alongside the literal path.
   def test_the_request_sends_force_by_default
-    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'HV-NODE1')
+    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'NODE1')
 
     assert_equal 1, @client.cmd_calls.size
 
@@ -54,7 +54,7 @@ class UnitRemoveItemForceTest < Minitest::Test
 
   # destroy(true)'s real call shape — recurse rides and force rides WITH it.
   def test_the_recursive_destroy_cleanup_sends_force_too
-    @client.remove_item(path: 'C:\ClusterStorage\Volume1\web1', computer_name: 'HV-NODE2', recurse: true)
+    @client.remove_item(path: 'C:\ClusterStorage\Volume1\web1', computer_name: 'NODE2', recurse: true)
 
     _cmd, opts = @client.cmd_calls.first
 

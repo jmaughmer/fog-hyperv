@@ -6,14 +6,14 @@ require 'fog/json'
 
 require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_auto_failback'
 
-# PLG-30: the one per-role High Availability setting this cluster build accepts
-# as a WRITE is automatic failback — measured on HV-CL01 (evidence section 60)
+# the one per-role High Availability setting this cluster build accepts
+# as a WRITE is automatic failback — measured on CLUSTER1 (evidence section 60)
 # by setting $group.AutoFailbackType, reading it back, and restoring it, twice.
 # Priority and the failback window are refused on VM-role groups under the
 # bound identity, so they stay read-only here; preferred owners were recorded
 # here as a silent no-op too, but that was a parameter-binding death on the
 # non-existent -Nodes parameter — with -Owners the write sticks (§76) — and the
-# owner-list contract PLG-31b added reads it without exposing that write.
+# owner-list contract the contract added reads it without exposing that write.
 # Either way this whole contract — script, verdict, errors — exists to make
 # even the one writable knob refuse rather than pretend.
 class UnitClusterRoleFailbackTest < Minitest::Test
@@ -21,7 +21,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
 
   # Fog::Hyperv::Compute::Real dials WinRM on initialize; this request only
   # ever reaches run_cmd, so connect dials nothing and run_cmd is recorded —
-  # the OfflineClient shape FOG-11 established, answering canned stdout.
+  # the OfflineClient shape the contract established, answering canned stdout.
   class RecordingClient < Fog::Hyperv::Compute::Real
     attr_reader :cmd_calls
     attr_accessor :stdout_to_answer
@@ -58,7 +58,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def verdict(result:, wanted: 1, actual: nil, error: '', cluster_name: 'HV-CL01')
+  def verdict(result:, wanted: 1, actual: nil, error: '', cluster_name: 'CLUSTER1')
     Fog::JSON.encode(clusterName: cluster_name, result: result, error: error,
                      wanted: wanted, actual: actual)
   end
@@ -259,7 +259,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     @real.stdout_to_answer = verdict(result: 'applied', actual: 1)
 
     assert @real.set_cluster_virtual_machine_role_auto_failback(
-      id: GUID, auto_failback: true, computer_name: 'HV-NODE2'
+      id: GUID, auto_failback: true, computer_name: 'NODE2'
     )
 
     assert_equal 1, @real.cmd_calls.size
@@ -268,7 +268,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
 
     assert_includes cmd, '$group.AutoFailbackType = 1'
     assert opts[:_skip_json]
-    assert_equal 'HV-NODE2', opts[:_target_computer]
+    assert_equal 'NODE2', opts[:_target_computer]
   end
   # rubocop:enable Minitest/MultipleAssertions
 

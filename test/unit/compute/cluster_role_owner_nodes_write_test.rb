@@ -6,15 +6,15 @@ require 'fog/json'
 
 require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_owner_nodes'
 
-# PLG-36: preferred owners are WRITABLE on this build. Evidence section 76
-# measured the whole contract on HV-CL01 before a line of this ran: the cmdlet
+# preferred owners are WRITABLE on this build. Evidence section 76
+# measured the whole contract on CLUSTER1 before a line of this ran: the cmdlet
 # is Set-ClusterOwnerNode with -Owners (the -Nodes call that made section 60
 # record a "silent no-op" died on parameter binding, not on the cluster); the
 # write sticks across shells; -Owners '' restores the unset [] (while
 # -Owners @() and $null are refused outright, so the clear has exactly one
 # spelling); and the read-back source is Get-ClusterOwnerNode -Group →
 # .OwnerNodes → .Name. This request ships that measured surface in the exact
-# image of PLG-30's failback write: identify the group first, write second,
+# image of failback write: identify the group first, write second,
 # believe the write only when a fresh read of the cluster agrees — and refuse
 # with the cluster's own words when it does not.
 class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
@@ -58,7 +58,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def verdict(result:, wanted:, actual:, error: '', cluster_name: 'HV-CL01')
+  def verdict(result:, wanted:, actual:, error: '', cluster_name: 'CLUSTER1')
     Fog::JSON.encode(clusterName: cluster_name, result: result, error: error,
                      wanted: wanted, actual: actual)
   end
@@ -71,7 +71,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # rubocop:disable Minitest/MultipleAssertions
   def test_only_an_array_of_names_is_accepted
     assert_raises(ArgumentError) { subject.validate_owner_nodes!(nil, 'req') }
-    assert_raises(ArgumentError) { subject.validate_owner_nodes!('hv-node1', 'req') }
+    assert_raises(ArgumentError) { subject.validate_owner_nodes!('node1', 'req') }
     assert_raises(ArgumentError) { subject.validate_owner_nodes!({}, 'req') }
     assert_equal [], subject.validate_owner_nodes!([], 'req')
   end
@@ -82,21 +82,21 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # that guards every host this gem dials. A name needing anything else has no
   # business naming a cluster node.
   def test_every_name_must_be_host_shaped
-    ['', 'hv node', "hv'node", 'hv`node', '$(node)', 'hv-node*', '-hv', 'hv-.'].each do |bad|
+    ['', 'hv node', "hv'node", 'hv`node', '$(node)', 'node*', '-hv', 'hv-.'].each do |bad|
       assert_raises(Fog::Hyperv::Errors::InvalidHostInput, "expected #{bad.inspect} to be refused") do
         subject.validate_owner_nodes!([bad], 'req')
       end
     end
-    assert_equal ['hv-node1', 'HV-NODE2', 'node.example.net'],
-                 subject.validate_owner_nodes!(['hv-node1', 'HV-NODE2', 'node.example.net'], 'req')
+    assert_equal ['node1', 'NODE2', 'node.example.net'],
+                 subject.validate_owner_nodes!(['node1', 'NODE2', 'node.example.net'], 'req')
   end
 
   # The cluster keeps ONE entry per node and answers the read back
   # case-insensitively; a wanted list that names a node twice is a caller
   # mistake this side refuses rather than forwards a doubled -Owners array.
   def test_a_name_doubled_is_refused_whole
-    assert_raises(ArgumentError) { subject.validate_owner_nodes!(%w[hv-node1 HV-NODE1], 'req') }
-    assert_equal %w[hv-node1 hv-node2], subject.validate_owner_nodes!(%w[hv-node1 hv-node2], 'req')
+    assert_raises(ArgumentError) { subject.validate_owner_nodes!(%w[node1 NODE1], 'req') }
+    assert_equal %w[node1 node2], subject.validate_owner_nodes!(%w[node1 node2], 'req')
   end
 
   # -- the write script -----------------------------------------------------------
@@ -106,7 +106,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # lands on whatever the filter matched.
   # rubocop:disable Minitest/MultipleAssertions
   def test_the_script_identifies_the_group_before_writing_anything
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[hv-node1 hv-node2])
+    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1 node2])
 
     assert_includes script, "Get-ClusterGroup -VMId ([guid]'#{GUID}')"
     assert_includes script, 'Count -ne 1'
@@ -120,9 +120,9 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # Resource/Group/Owners/InputObject/Cluster — no -Nodes), and the names ride
   # as a single-quoted array in the caller's order.
   def test_the_script_writes_through_the_measured_owners_parameter
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[hv-node1 hv-node2])
+    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1 node2])
 
-    assert_includes script, "Set-ClusterOwnerNode -Group $group -Owners @('hv-node1','hv-node2')"
+    assert_includes script, "Set-ClusterOwnerNode -Group $group -Owners @('node1','node2')"
     refute_includes script, '-Nodes'
   end
 
@@ -145,7 +145,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # object pushed.
   # rubocop:disable Minitest/MultipleAssertions
   def test_the_script_proves_the_write_by_reading_it_back
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[hv-node1])
+    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
     assert_includes script, 'Get-ClusterOwnerNode -Group $group'
     assert_includes script, '$_.OwnerNodes'
@@ -158,7 +158,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # PSArgument from the -VMId leg is the measured "no virtual machine has this
   # id"; a write on nothing gets the named no-role verdict, unchanged.
   def test_the_script_maps_the_measured_miss_to_a_named_verdict
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[hv-node1])
+    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
     assert_includes script, "'PSArgument*'"
     assert_includes script, 'no-role'
@@ -168,9 +168,9 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # from the cluster comes back through Ruby's interpolation on a later leg.
   # The only Ruby interpolations are the guarded GUID and the guarded names.
   def test_the_script_never_interpolates_remote_values_in_ruby
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[hv-node1])
+    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
-    assert_includes script, '-Owners @(\'hv-node1\')'
+    assert_includes script, '-Owners @(\'node1\')'
     refute_includes script, "-Name '#{GUID}'"
     refute_includes script, "-Group '#{GUID}'"
   end
@@ -178,7 +178,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   [nil, '', 'not-a-guid', '00000000-0000-0000-0000-000000000000'].each_with_index do |bad, i|
     define_method("test_the_script_refuses_an_id_that_would_unfilter_it_#{i}") do
       assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) do
-        subject.build_owner_nodes_script(id: bad, owner_nodes: %w[hv-node1])
+        subject.build_owner_nodes_script(id: bad, owner_nodes: %w[node1])
       end
     end
   end
@@ -189,12 +189,12 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # order and case being the two things the cluster is measured not to preserve.
   def test_an_applied_verdict_with_an_agreeing_read_back_is_the_only_success
     assert subject.parse_owner_nodes_write(
-      verdict(result: 'applied', wanted: %w[hv-node1 hv-node2], actual: %w[hv-node2 hv-node1]),
-      wanted: %w[hv-node1 hv-node2]
+      verdict(result: 'applied', wanted: %w[node1 node2], actual: %w[node2 node1]),
+      wanted: %w[node1 node2]
     )
     assert subject.parse_owner_nodes_write(
-      verdict(result: 'applied', wanted: %w[hv-node1], actual: ['HV-NODE1']),
-      wanted: %w[hv-node1]
+      verdict(result: 'applied', wanted: %w[node1], actual: ['NODE1']),
+      wanted: %w[node1]
     )
     assert subject.parse_owner_nodes_write(
       verdict(result: 'applied', wanted: [], actual: []),
@@ -205,11 +205,11 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # A read-back that names a different set than the one written is the silent
   # no-stick this verdict exists to catch — a refused answer, not a success.
   def test_an_applied_verdict_with_a_disagreeing_read_back_is_refused
-    [%w[hv-node2], %w[hv-node1 hv-node2], %w[]].each do |actual|
+    [%w[node2], %w[node1 node2], %w[]].each do |actual|
       assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused, "expected #{actual.inspect} refused") do
         subject.parse_owner_nodes_write(
-          verdict(result: 'applied', wanted: %w[hv-node1], actual: actual),
-          wanted: %w[hv-node1]
+          verdict(result: 'applied', wanted: %w[node1], actual: actual),
+          wanted: %w[node1]
         )
       end
     end
@@ -218,7 +218,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # A null read-back means the owner read inside the shell failed — unknown,
   # and unknown is not agreement, even when the wanted set is the empty one.
   def test_a_null_read_back_never_agrees
-    [%w[hv-node1], []].each do |wanted|
+    [%w[node1], []].each do |wanted|
       assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
         subject.parse_owner_nodes_write(
           verdict(result: 'applied', wanted: wanted, actual: nil),
@@ -233,9 +233,9 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   def test_a_refused_verdict_raises_with_what_the_cluster_said
     error = assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
       subject.parse_owner_nodes_write(
-        verdict(result: 'refused', wanted: %w[hv-node9], actual: nil,
+        verdict(result: 'refused', wanted: %w[node9], actual: nil,
                 error: 'Server Update Failed: An internal error occurred'),
-        wanted: %w[hv-node9]
+        wanted: %w[node9]
       )
     end
     assert_includes error.message, 'An internal error occurred'
@@ -245,8 +245,8 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # own error so the plugin can tell "not clustered" from "cluster said no".
   def test_a_roleless_machine_raises_its_own_error
     assert_raises(Fog::Hyperv::Errors::ClusterRoleNotFound) do
-      subject.parse_owner_nodes_write(verdict(result: 'no-role', wanted: %w[hv-node1], actual: nil),
-                                      wanted: %w[hv-node1])
+      subject.parse_owner_nodes_write(verdict(result: 'no-role', wanted: %w[node1], actual: nil),
+                                      wanted: %w[node1])
     end
   end
 
@@ -254,10 +254,10 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # non-answer the failback write and the role read already refuse.
   def test_shapes_that_cannot_be_read_are_refused
     ['', 'not json', '5',
-     verdict(result: 'applied', wanted: %w[hv-node1], actual: %w[hv-node1], cluster_name: ''),
-     verdict(result: 'maybe', wanted: %w[hv-node1], actual: %w[hv-node1])].each do |bad|
+     verdict(result: 'applied', wanted: %w[node1], actual: %w[node1], cluster_name: ''),
+     verdict(result: 'maybe', wanted: %w[node1], actual: %w[node1])].each do |bad|
       assert_raises(Fog::Hyperv::Errors::RoleReadUninterpretable, "expected #{bad.inspect} to be refused") do
-        subject.parse_owner_nodes_write(bad, wanted: %w[hv-node1])
+        subject.parse_owner_nodes_write(bad, wanted: %w[node1])
       end
     end
   end
@@ -266,19 +266,19 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
 
   # rubocop:disable Minitest/MultipleAssertions
   def test_the_real_request_sends_the_script_to_the_writing_node
-    @real.stdout_to_answer = verdict(result: 'applied', wanted: %w[hv-node2], actual: %w[hv-node2])
+    @real.stdout_to_answer = verdict(result: 'applied', wanted: %w[node2], actual: %w[node2])
 
     assert @real.set_cluster_virtual_machine_role_owner_nodes(
-      id: GUID, owner_nodes: %w[hv-node2], computer_name: 'HV-NODE2'
+      id: GUID, owner_nodes: %w[node2], computer_name: 'NODE2'
     )
 
     assert_equal 1, @real.cmd_calls.size
 
     cmd, opts = @real.cmd_calls.first
 
-    assert_includes cmd, "Set-ClusterOwnerNode -Group $group -Owners @('hv-node2')"
+    assert_includes cmd, "Set-ClusterOwnerNode -Group $group -Owners @('node2')"
     assert opts[:_skip_json]
-    assert_equal 'HV-NODE2', opts[:_target_computer]
+    assert_equal 'NODE2', opts[:_target_computer]
   end
   # rubocop:enable Minitest/MultipleAssertions
 
@@ -295,17 +295,17 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
 
   def test_the_real_request_refuses_a_bad_id_before_the_wire
     assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) do
-      @real.set_cluster_virtual_machine_role_owner_nodes(id: '', owner_nodes: %w[hv-node1])
+      @real.set_cluster_virtual_machine_role_owner_nodes(id: '', owner_nodes: %w[node1])
     end
     assert_empty @real.cmd_calls
   end
 
   def test_the_real_request_raises_when_the_cluster_refuses
-    @real.stdout_to_answer = verdict(result: 'refused', wanted: %w[hv-node1], actual: %w[hv-node2],
+    @real.stdout_to_answer = verdict(result: 'refused', wanted: %w[node1], actual: %w[node2],
                                      error: 'Failed to retrieve the node')
 
     assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
-      @real.set_cluster_virtual_machine_role_owner_nodes(id: GUID, owner_nodes: %w[hv-node1])
+      @real.set_cluster_virtual_machine_role_owner_nodes(id: GUID, owner_nodes: %w[node1])
     end
   end
 

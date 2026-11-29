@@ -73,11 +73,11 @@ class UnitRemoveFilesTest < Minitest::Test
   def test_three_files_are_removed_in_one_call
     @client.verdict = '[{"path":"a","removed":true,"error":""}]'
 
-    @client.remove_files(targets: targets, computer_name: 'HV-NODE2')
+    @client.remove_files(targets: targets, computer_name: 'NODE2')
 
     assert_equal 1, @client.list_calls.size,
                  'a sweep must be one round trip: one script loops over every path'
-    assert_equal 'HV-NODE2', transport_options[:target_computer]
+    assert_equal 'NODE2', transport_options[:target_computer]
     assert transport_options[:skip_json],
            'the script renders its own ConvertTo-Json; the transport must not wrap it again'
   end

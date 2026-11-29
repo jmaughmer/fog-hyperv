@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-21 (BD-1 fog PR-1): the bootdisk surface drives one DVD drive through its
+# the contract (BD-1 fog PR-1): the bootdisk surface drives one DVD drive through its
 # whole life — add it, put an ISO in it, read it back, eject, remove it — and the
 # plugin's DvdDrive model has to answer the same calls under Fog.mock! the way it
 # does against a real host, because that is the only way the model's own logic is

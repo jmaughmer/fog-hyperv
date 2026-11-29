@@ -14,7 +14,7 @@ require 'fog/hyperv/compute/requests/eject_vm_dvd_drive'
 # with a re-read of the ejected drive — the after state and the shape
 # set_vm_dvd_drive answers, not the pre-change object -Passthru used to return.
 class UnitEjectVmDvdDriveTest < Minitest::Test
-  # The OfflineClient shape FOG-11 established: connect dials nothing, run_cmdlist
+  # The OfflineClient shape the contract established: connect dials nothing, run_cmdlist
   # records. The request only ever reaches run_cmdlist.
   class RecordingClient < Fog::Hyperv::Compute::Real
     attr_reader :list_calls
@@ -50,7 +50,7 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
-  def call_eject(computer_name: 'HV-NODE2')
+  def call_eject(computer_name: 'NODE2')
     @client.eject_vm_dvd_drive(vm_id: VM_ID, id: DRIVE_ID, computer_name: computer_name)
   end
 
@@ -125,7 +125,7 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     _commands, options = recorded
 
     assert_nil options[:skip_json], 'the answer is the ejected drive, so the JSON must not be skipped'
-    assert_equal 'HV-NODE2', options[:target_computer]
+    assert_equal 'NODE2', options[:target_computer]
   end
 
   # --- the Mock -----------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-9: the host strings this gem accepts are checked before they can compose
+# the host strings this gem accepts are checked before they can compose
 # an endpoint or reach the wire, and fog never completes a caller's name with a
 # remote GetHostByName — that call was the one place a host string became
 # remote PowerShell text. The builder validator and the connection-path gate
@@ -131,7 +131,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     # A certificate subject and a Kerberos service principal are host-
     # qualified; upstream's silent answer to exactly this name was a plain
     # http endpoint. Refuse, do not guess.
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://node2:5986/wsman') }
   end
 
   # Two shapes carry a certificate subject without dots, and the dotted-name
@@ -148,14 +148,14 @@ class UnitHostInputHardeningTest < Minitest::Test
     # ssl_verify: false says "I am not asking what the certificate claims",
     # and the name rule exists only for what it claims — refusing the name
     # here would slam the very door the opt-out opens.
-    client = build(hyperv_endpoint: 'https://hv-node2:5986/wsman', hyperv_ssl_verify: false)
+    client = build(hyperv_endpoint: 'https://node2:5986/wsman', hyperv_ssl_verify: false)
 
-    assert_equal ['https://hv-node2:5986/wsman'], client.dialed
+    assert_equal ['https://node2:5986/wsman'], client.dialed
   end
 
   def test_an_unqualified_https_name_is_still_refused_with_verification_on
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman') }
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman', hyperv_ssl_verify: true) }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://node2:5986/wsman') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://node2:5986/wsman', hyperv_ssl_verify: true) }
   end
 
   # --- what must keep working: every real configuration composes and dials
@@ -163,8 +163,8 @@ class UnitHostInputHardeningTest < Minitest::Test
 
   def test_ordinary_hosts_compose_and_dial_exactly_as_before
     assert_equal ['http://hyperv:5985/wsman'], build(hyperv_host: 'hyperv').dialed
-    assert_equal ['http://HV-NODE2:5985/wsman'], build(hyperv_host: 'HV-NODE2').dialed
-    assert_equal ['http://192.168.1.71:5985/wsman'], build(hyperv_host: '192.168.1.71').dialed
+    assert_equal ['http://NODE2:5985/wsman'], build(hyperv_host: 'NODE2').dialed
+    assert_equal ['http://192.0.2.71:5985/wsman'], build(hyperv_host: '192.0.2.71').dialed
   end
 
   def test_ordinary_endpoints_are_left_exactly_as_they_were_given
@@ -236,11 +236,10 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, '$(whoami)') }
   end
 
-  # --- the probe (B8): one pure function behind both validators, so PLG-22's
-  # runtime gate can trust the constants without a machine.
+  # --- the probe (B8): one pure function behind both validators, so # runtime gate can trust the constants without a machine.
 
   def test_the_probe_accepts_every_shape_a_real_host_has
-    %w[hyperv HV-NODE2 hyperv.lab.example 192.168.1.71 [fd00::1] a].each do |host|
+    %w[hyperv NODE2 hyperv.lab.example 192.0.2.71 [fd00::1] a].each do |host|
       assert Fog::Hyperv::Utils::HostInput.valid_host_input?(host), "#{host} is a host"
     end
   end
