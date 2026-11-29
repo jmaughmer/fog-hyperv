@@ -55,49 +55,4 @@ module Fog::Hyperv::Utils::Powershell
                 end
     commands
   end
-
-  # Convert Ruby data to PowerShell equivalents
-  # @param data [Object] the Ruby data to convert
-  # @param always [Boolean] should the data be included even if the equivalent would be a no-op
-  def self.shell_quote(data, always: false)
-    case data
-    when String
-      if !data.start_with?('$') && (data =~ /(^$)|\s/ || always)
-        data.gsub('`', '``')
-            .gsub(/\0/, '`0')
-            .gsub("\n", '`n')
-            .gsub("\r", '`r')
-            .inspect
-            .gsub('\"', '`"')
-            .gsub('\\\\', '\\')
-      else
-        data
-      end
-    when Hash
-      raise 'Hashes need to be run through build_optmap'
-    when Array
-      # The first of the two arms that never ran (round-24 F1): this called
-      # shell_quoted, a name this file has called ever since the utils
-      # rewrite (e6a1410) deleted the definition and left the calls behind,
-      # so every Array option died with NameError before a single argument
-      # shipped. The
-      # recursion both dead arms meant is shell_quote itself — the same
-      # owner the String, boolean and null arms already ride — so elements
-      # quote through the one method that owns quoting, and a Hash inside
-      # an Array meets this guard's own refusal instead of a NameError.
-      "@(#{data.map { |e| shell_quote(e, always: true) }.join(', ')})"
-    when FalseClass
-      '$false'
-    when TrueClass
-      '$true'
-    when nil
-      '$null'
-    else
-      # The second dead arm, repaired by the same one-word recursion. An
-      # Integer reaches the String arm as its own digits, which neither
-      # need quoting nor a space: the option receives a number, not a
-      # numeric string.
-      shell_quote data.to_s
-    end
-  end
 end

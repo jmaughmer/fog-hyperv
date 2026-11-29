@@ -253,13 +253,20 @@ class UnitWinrmExactHostTest < Minitest::Test
   # stays refused: the answer to "may I point your credentials at this host"
   # must still be a no for a stranger.
   class AdmissionClient < OfflineClient
-    attr_accessor :clustered, :cluster_nodes
+    attr_accessor :clustered, :cluster_nodes, :cluster_read_failures
 
     private
 
     def run_cmd(cmd, _skip_json: false, **opts)
       @cmd_calls << [cmd, opts]
       return super unless cmd.include?('Get-ClusterNode')
+
+      # A stand-in for a transient transport death: the next N reads raise,
+      # the reads after them answer normally.
+      if @cluster_read_failures.to_i.positive?
+        @cluster_read_failures -= 1
+        raise 'WSMAN: the cluster read timed out'
+      end
 
       raise 'WSMAN: the cluster read failed' if @cluster_nodes == :raise
 
@@ -346,16 +353,38 @@ class UnitWinrmExactHostTest < Minitest::Test
     assert_equal 0, cluster_reads(client)
   end
 
-  # A cluster read that fails answers no names and is not re-run per lookup:
-  # an endpoint that will not name its nodes is asked once for the life of
-  # the client, and the names it never named stay refused.
-  def test_a_failed_cluster_read_is_asked_once_and_refuses
+  # A cluster read that fails answers no names and IS re-asked by the next
+  # lookup: only a SUCCESSFUL read is memoized, so a persistent failure keeps
+  # the names refused while a transient one costs only this lookup.
+  def test_a_failed_cluster_read_is_not_memoized_and_refuses
     client = admission_client
     client.clustered = true
     client.cluster_nodes = :raise
 
     assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
     assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node3') }
-    assert_equal 1, cluster_reads(client)
+    assert_equal 2, cluster_reads(client)
+  end
+
+  # The transient-failure door: a read that dies once is retried by the next
+  # lookup, and once it succeeds its list is memoized — a later lookup spends
+  # no further read at all.
+  def test_a_transient_cluster_read_failure_recovers_on_the_next_lookup
+    client = admission_client
+    client.clustered = true
+    client.cluster_nodes = ['HV-NODE2']
+    client.cluster_read_failures = 1
+
+    # The first read dies: the node is refused for this lookup only.
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node2') }
+
+    # The next lookup re-asks, the read succeeds, and the node is admitted.
+    connect_to(client, 'hv-node2')
+    assert_includes client.dialed, 'http://hv-node2:5985/wsman'
+
+    # The successful list is memoized now: a later lookup rides it unread.
+    connect_to(client, 'hv-node2.lab.example')
+
+    assert_equal 2, cluster_reads(client)
   end
 end

@@ -73,6 +73,8 @@ module Fog::Hyperv
                 $fogResp = $null
                 $fogNet = $null
                 $fogFile = $null
+                $fogSeed = $null
+                $fogSha = $null
                 try {
                   $fogReq = [System.Net.HttpWebRequest]::Create('#{quoted_url}')
                   $fogReq.AllowAutoRedirect = $false
@@ -113,12 +115,18 @@ module Fog::Hyperv
                   # reads nothing.
                   $fogSha = [System.Security.Cryptography.SHA256]::Create()
                   $fogBuf = New-Object byte[] 131072
-                  if ($fogWritten -gt 0) {
-                    $fogSeed = [System.IO.File]::OpenRead($fogPart)
-                    while (($fogRead = $fogSeed.Read($fogBuf, 0, 131072)) -gt 0) {
-                      [void]$fogSha.TransformBlock($fogBuf, 0, $fogRead, $null, 0)
+                  # The seed handle belongs to this block: whatever the read
+                  # answers, the window back to the disk is paid here, so a
+                  # failing seed cannot leave the .part locked into the retry.
+                  try {
+                    if ($fogWritten -gt 0) {
+                      $fogSeed = [System.IO.File]::OpenRead($fogPart)
+                      while (($fogRead = $fogSeed.Read($fogBuf, 0, 131072)) -gt 0) {
+                        [void]$fogSha.TransformBlock($fogBuf, 0, $fogRead, $null, 0)
+                      }
                     }
-                    $fogSeed.Close()
+                  } finally {
+                    if ($fogSeed) { $fogSeed.Close(); $fogSeed = $null }
                   }
                   $fogNet = $fogResp.GetResponseStream()
                   $fogFile = [System.IO.File]::Open($fogPart, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write)
@@ -129,6 +137,13 @@ module Fog::Hyperv
                     $fogFile.Write($fogBuf, 0, $fogRead)
                     [void]$fogSha.TransformBlock($fogBuf, 0, $fogRead, $null, 0)
                     $fogWritten += $fogRead
+                    # The deadline is consulted per chunk, not only between
+                    # attempts: a server dripping 1 KB/s keeps every attempt
+                    # alive and would otherwise stream past its own deadline.
+                    if ((Get-Date) -gt $fogDeadline) {
+                      $fogFatal = $true
+                      throw 'fetch_url_to_path: transfer exceeded pull_timeout_seconds deadline'
+                    }
                     if ((Get-Date) - $fogBeat -gt [TimeSpan]::FromSeconds(30)) {
                       # The heartbeat this pull exists for: WS-Man Receive, and
                       # every NAT between, see traffic while the body crawls.
@@ -154,6 +169,8 @@ module Fog::Hyperv
                   if ($fogFile) { try { $fogFile.Close() } catch { } }
                   if ($fogNet) { try { $fogNet.Close() } catch { } }
                   if ($fogResp) { try { $fogResp.Close() } catch { } }
+                  if ($fogSeed) { try { $fogSeed.Close() } catch { } }
+                  if ($fogSha) { try { $fogSha.Dispose() } catch { } }
                   $fogAttempt++
                   if ($fogFatal -or $fogAttempt -ge 5 -or (Get-Date) -gt $fogDeadline) { throw }
                   $fogWait = [int][Math]::Min([Math]::Pow(2, $fogAttempt), 30)
@@ -173,6 +190,7 @@ module Fog::Hyperv
               $fogResp.Close()
               [void]$fogSha.TransformFinalBlock($fogBuf, 0, 0)
               $fogDigest = [System.BitConverter]::ToString($fogSha.Hash).Replace('-', '')
+              $fogSha.Dispose()
               if ($fogDigest -ne '#{sha256.upcase}') {
                 throw ('fetch_url_to_path refuses: the pull''s sha256 is ' + $fogDigest + ', expected #{sha256.upcase}')
               }

@@ -239,6 +239,62 @@ class UnitFetchUrlToPathTest < Minitest::Test
                     'the beat rides the transfer loop, not the wrap-up'
   end
 
+  # The seed handle and the hasher are handles on this attempt: a seed read
+  # that dies mid-file would otherwise keep the .part locked into the next
+  # attempt's own writes, and the hasher is disposable. The seed therefore
+  # closes in a finally, the catch closes it again in case the OpenRead
+  # itself died elsewhere, and the hasher is disposed once its digest is
+  # read and in the retry catch besides.
+  def test_the_seed_handle_closes_whatever_the_read_answers
+    # rubocop:disable Minitest/MultipleAssertions
+    call_fetch
+
+    seed_start = script.index('$fogSha = [System.Security.Cryptography.SHA256]::Create()')
+    seed_block = script[script.index('try {', seed_start)...script.index('$fogNet =', seed_start)]
+
+    assert_includes seed_block, '$fogSeed = [System.IO.File]::OpenRead($fogPart)'
+    assert_includes seed_block, 'finally'
+    assert_includes seed_block, '$fogSeed.Close()',
+                    'the seed handle returns the part whatever the seed read does'
+    # rubocop:enable Minitest/MultipleAssertions
+  end
+
+  def test_the_retry_catch_closes_the_seed_and_disposes_the_hasher
+    # rubocop:disable Minitest/MultipleAssertions
+    call_fetch
+
+    retry_catch = script[script.index('} catch {', script.index('$fogNet.Read'))...script.index('$fogAttempt++')]
+
+    assert_includes retry_catch, '$fogSeed.Close()'
+    assert_includes retry_catch, '$fogSha.Dispose()'
+    # rubocop:enable Minitest/MultipleAssertions
+  end
+
+  def test_the_hasher_is_disposed_once_its_digest_is_read
+    call_fetch
+
+    after_final_block = script[script.index('TransformFinalBlock')...script.index('-ne \'', script.index('TransformFinalBlock'))]
+
+    assert_includes after_final_block, '$fogSha.Dispose()',
+                    'the digest is read, the hasher handed back, then the checks run'
+  end
+
+  # A server dripping bytes at 1 KB/s keeps every Read happy, so no attempt
+  # ever fails and the between-attempts deadline check never runs: the
+  # transfer loop itself must consult the deadline or the pull streams past
+  # its own wall clock and outlives the very window sized from it.
+  def test_the_transfer_loop_consults_the_deadline_per_chunk
+    call_fetch
+
+    loop_body = script[script.index('$fogNet.Read($fogBuf')...script.index('if ($fogWritten -ne $fogSize)')]
+
+    assert_includes loop_body, '(Get-Date) -gt $fogDeadline',
+                    'the drip is bounded inside the loop, not only between attempts'
+    assert_includes loop_body, '$fogFatal = $true',
+                    'a passed deadline is fatal: no retry streams past it again'
+    assert_includes loop_body, 'transfer exceeded pull_timeout_seconds deadline'
+  end
+
   # --- the wall-clock deadline ----------------------------------------------------
 
   # The script carries its own overall deadline — a byte budget at a ~1 Mbps

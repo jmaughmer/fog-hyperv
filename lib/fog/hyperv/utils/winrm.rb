@@ -400,8 +400,12 @@ module Fog::Hyperv::Utils::Winrm
     return true if Array(@hyperv_allowed_hosts).any? { |host| host_matches?(wanted, host.to_s.strip.downcase) }
     return false unless supports_clusters?
 
-    @cluster_node_names ||= discover_cluster_node_names
-    @cluster_node_names.any? do |node|
+    # A nil answer (the read failed) is not memoized: @cluster_node_names
+    # only ever holds a SUCCESSFUL read, so a transient failure is retried
+    # by the next lookup instead of licensing refusals for the client's
+    # whole life. An empty successful list IS memoized and never re-asked.
+    names = @cluster_node_names ||= discover_cluster_node_names
+    Array(names).any? do |node|
       host_matches?(wanted, node) || (!endpoint_domain.nil? && host_matches?(wanted, "#{node}.#{endpoint_domain}"))
     end
   end
@@ -417,17 +421,18 @@ module Fog::Hyperv::Utils::Winrm
     nil
   end
 
-  # The cluster's node names, read from the endpoint once per client. The
-  # question rides the already-authorized endpoint unnamed (any node
-  # answers the same list), so admitting the PEERS does not widen the dial
-  # for the QUESTION. A failed read memoizes empty: asked once, not per
-  # lookup.
+  # The cluster's node names, read from the endpoint. The question rides the
+  # already-authorized endpoint unnamed (any node answers the same list), so
+  # admitting the PEERS does not widen the dial for the QUESTION. A failed
+  # read answers nil — the caller memoizes only a real answer, so a transient
+  # transport failure costs this lookup, not the client's whole life; the
+  # next lookup asks again.
   def discover_cluster_node_names
     nodes = run_cmd('Get-ClusterNode', _return_fields: %i[name])
     Array(nodes).map { |node| node[:name].to_s.strip.downcase }.reject(&:empty?)
   rescue StandardError => e
     Fog::Logger.debug "cluster node admission read failed: #{e.message}"
-    []
+    nil
   end
 
   # A name with a shell metacharacter in it is refused wherever it is read, even
@@ -689,9 +694,14 @@ module Fog::Hyperv::Utils::Winrm
       begin
         runs = 0
         shell = (@shells ||= {})[key] ||= open_reusable_shell(conn)
+        # runs counts COMPLETED statements: a run that raises on its very
+        # first call did not execute anything, so the replay stays licensed.
+        # Counting before the call made the guard dead — the lost-shell
+        # reopen never fired.
         run = lambda do |script|
+          result = shell.run(script)
           runs += 1
-          shell.run(script)
+          result
         end
         yield run
       rescue StandardError => e
