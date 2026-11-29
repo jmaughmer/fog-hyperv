@@ -350,6 +350,9 @@ class Fog::Hyperv::Compute
       requires :id
 
       service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
+      # The host stopped the machine, so the model says so: leaving :Running
+      # on the model made a following #destroy stop the machine a second time
+      # (its ready? check read the stale state, not the machine's).
       self.state = :Off
       true
     end
@@ -715,11 +718,6 @@ class Fog::Hyperv::Compute
       end
 
       quoted = Fog::Hyperv::Utils::PsQuote.quote(folder)
-      # The read is RECURSIVE, with paths relative to the folder. The
-      # measured modern Hyper-V default nests the config one level down —
-      # folder\Virtual Machines\<GUID>.vmcx beside a <GUID> data directory —
-      # and a top-level-only listing saw no config file of any machine, so
-      # the proof refused the folder its own rules were written to license.
       script = "$fogPath = #{quoted}; " \
                "if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' } " \
                "else { 'NAMES:' + ((Get-ChildItem -LiteralPath $fogPath -Force -Recurse | " \
@@ -739,13 +737,6 @@ class Fog::Hyperv::Compute
       names = answer.delete_prefix('NAMES:').to_s.split(';').map { |n| n.strip.downcase }.reject(&:empty?)
       configs = names.select { |n| n.end_with?('.vmcx', '.vmrs') }
       attributed = [attributes[:id].to_s.downcase, attributes[:name].to_s.downcase]
-      # Attribution reads the BASE name: the recursive listing hands back
-      # relative paths, and the measured nesting (Virtual Machines\<id>.vmcx)
-      # left every own config compared with its directory still on it —
-      # each machine's own file read as another machine's. The split names
-      # both separators by hand: this base runs on Linux, where a Windows
-      # backslash is ordinary text and File.basename would swallow the whole
-      # relative path as one name.
       config_base = lambda { |n| n.split(%r{[/\\]}).last.to_s.sub(/\.(?:vmcx|vmrs)\z/, '') }
       foreign = configs.reject { |n| attributed.include?(config_base.call(n)) }
       unless foreign.empty?
