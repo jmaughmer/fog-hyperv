@@ -203,13 +203,12 @@ class UnitServerDestroyTest < Minitest::Test
   # Nested is no hiding place: another machine's config one level down is
   # the same foreign file the top-level rule already refuses.
   def test_underlying_refuses_a_nested_foreign_config_file
+    server = build_server
     @service.contents_answer = 'NAMES:Virtual Machines;Virtual Machines\\other1.vmcx;' \
                               'Virtual Machines\\e8f37f42-1111-2222-3333-444455556666.vmcx'
 
-    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
-      build_server.destroy(underlying: true)
-    end
-    assert_empty @service.calls
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds, 'the failed proof read once and mutated nothing'
   end
 
   # The read recurses — the nesting is where the config lives — and hands
