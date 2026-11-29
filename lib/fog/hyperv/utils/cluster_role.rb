@@ -257,41 +257,46 @@ module Fog
             id_source = '$vmIdText = if ($group.VmID) { [string]$group.VmID } else { [string]$fogVmId[[string]$group.Name] }'
           end
 
+          # The body rides inside a script block (& { ... }) so the
+          # $WarningPreference it sets is scoped to the block and never leaks
+          # into the reused runspace's global scope; $ErrorActionPreference is
+          # owned by SHELL_SETTINGS and not restated here.
           <<~SCRIPT
-            $ErrorActionPreference = 'Stop'
-            $WarningPreference = 'SilentlyContinue'
-            #{preamble}
-            $cluster = Get-Cluster
-            $answer = [ordered]@{ clusterName = [string]$cluster.Name; miss = ''; roles = @() }
-            try {
-              $groups = #{filter}
-            } catch {
-              $answer['miss'] = $_.FullyQualifiedErrorId
-              $groups = @()
-            }
-            $groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })
-            $answer['roles'] = @(foreach ($group in $groups) {
-              #{id_source}
-              $preferredOwners = $null
+            & {
+              $WarningPreference = 'SilentlyContinue'
+              #{preamble}
+              $cluster = Get-Cluster
+              $answer = [ordered]@{ clusterName = [string]$cluster.Name; miss = ''; roles = @() }
               try {
-                $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
+                $groups = #{filter}
               } catch {
+                $answer['miss'] = $_.FullyQualifiedErrorId
+                $groups = @()
+              }
+              $groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })
+              $answer['roles'] = @(foreach ($group in $groups) {
+                #{id_source}
                 $preferredOwners = $null
-              }
-              [ordered]@{
-                name = [string]$group.Name
-                groupType = [string]$group.GroupType
-                virtualMachineId = $vmIdText
-                ownerNode = [string]$group.OwnerNode
-                state = $group.State
-                priority = $group.Priority
-                autoFailbackType = $group.AutoFailbackType
-                failbackWindowStart = $group.FailbackWindowStart
-                failbackWindowEnd = $group.FailbackWindowEnd
-                preferredNodeNames = $preferredOwners
-              }
-            })
-            ConvertTo-Json -Compress -Depth 4 -InputObject $answer
+                try {
+                  $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
+                } catch {
+                  $preferredOwners = $null
+                }
+                [ordered]@{
+                  name = [string]$group.Name
+                  groupType = [string]$group.GroupType
+                  virtualMachineId = $vmIdText
+                  ownerNode = [string]$group.OwnerNode
+                  state = $group.State
+                  priority = $group.Priority
+                  autoFailbackType = $group.AutoFailbackType
+                  failbackWindowStart = $group.FailbackWindowStart
+                  failbackWindowEnd = $group.FailbackWindowEnd
+                  preferredNodeNames = $preferredOwners
+                }
+              })
+              ConvertTo-Json -Compress -Depth 4 -InputObject $answer
+            }
           SCRIPT
         end
 
@@ -326,36 +331,40 @@ module Fog
         def build_removal_script(vm_id)
           vm_id = validate_role_identifier!(vm_id, __method__)
 
+          # The body rides inside a script block (& { ... }) so the
+          # $WarningPreference it sets never leaks into the reused runspace's
+          # global scope; $ErrorActionPreference is owned by SHELL_SETTINGS.
           <<~SCRIPT
-            $WarningPreference = 'SilentlyContinue'
-            $ErrorActionPreference = 'Stop'
-            #{VM_ID_HELPER}
-            $vmid = '#{vm_id}'
-            $miss = ''
-            try {
-              $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
-            } catch {
-              $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-              if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
-            }
-            if ($miss -ne 'PSArgument') {
-              if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to remove a role') }
-              $group = $groups[0]
-              if ($group.GroupType -ne 'VirtualMachine') { throw ('the matched cluster group is not a virtual machine role; refusing to remove it') }
-              $resolvedId = Get-FogHypervGroupVmId $group
-              if ($resolvedId -eq '') { throw ('the matched cluster group carries no machine id at all; refusing to remove it') }
-              if ($resolvedId -ine $vmid) { throw ('the matched cluster group carries a different machine id than the one asked about; refusing to remove it') }
-              $null = Remove-ClusterGroup -Name $group.Name -Force -RemoveResources
+            & {
+              $WarningPreference = 'SilentlyContinue'
+              #{VM_ID_HELPER}
+              $vmid = '#{vm_id}'
+              $miss = ''
               try {
-                $left = @(Get-ClusterGroup -Name $group.Name)
+                $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
               } catch {
                 $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-                if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }
-                $left = $null
+                if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
               }
-              if ($null -ne $left) {
-                if ($left.Count -eq 0) { throw ('the role read-back answered no group without the measured miss error; the removal is not proven') }
-                throw ('the clustered role is still present after the removal was issued')
+              if ($miss -ne 'PSArgument') {
+                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to remove a role') }
+                $group = $groups[0]
+                if ($group.GroupType -ne 'VirtualMachine') { throw ('the matched cluster group is not a virtual machine role; refusing to remove it') }
+                $resolvedId = Get-FogHypervGroupVmId $group
+                if ($resolvedId -eq '') { throw ('the matched cluster group carries no machine id at all; refusing to remove it') }
+                if ($resolvedId -ine $vmid) { throw ('the matched cluster group carries a different machine id than the one asked about; refusing to remove it') }
+                $null = Remove-ClusterGroup -Name $group.Name -Force -RemoveResources
+                try {
+                  $left = @(Get-ClusterGroup -Name $group.Name)
+                } catch {
+                  $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
+                  if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }
+                  $left = $null
+                }
+                if ($null -ne $left) {
+                  if ($left.Count -eq 0) { throw ('the role read-back answered no group without the measured miss error; the removal is not proven') }
+                  throw ('the clustered role is still present after the removal was issued')
+                }
               }
             }
           SCRIPT
@@ -440,34 +449,38 @@ module Fog
           id = validate_role_identifier!(id, __method__)
           wanted = enabled ? 1 : 0
 
+          # The body rides inside a script block (& { ... }) so the
+          # $WarningPreference it sets never leaks into the reused runspace's
+          # global scope; $ErrorActionPreference is owned by SHELL_SETTINGS.
           <<~SCRIPT
-            $ErrorActionPreference = 'Stop'
-            $WarningPreference = 'SilentlyContinue'
-            #{VM_ID_HELPER}
-            $cluster = Get-Cluster
-            $answer = [ordered]@{ clusterName = [string]$cluster.Name; result = ''; error = ''; wanted = #{wanted}; actual = $null }
-            try {
-              $groups = @(Get-ClusterGroup -VMId ([guid]'#{id}'))
-              if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to set its failback') }
-              $group = $groups[0]
-              if ($group.GroupType -ne 'VirtualMachine') { throw 'the matched cluster group is not a virtual machine role; refusing to configure it' }
-              $resolvedId = Get-FogHypervGroupVmId $group
-              if ($resolvedId -eq '') { throw 'the matched cluster group carries no machine id at all; refusing to configure it' }
-              if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
+            & {
+              $WarningPreference = 'SilentlyContinue'
+              #{VM_ID_HELPER}
+              $cluster = Get-Cluster
+              $answer = [ordered]@{ clusterName = [string]$cluster.Name; result = ''; error = ''; wanted = #{wanted}; actual = $null }
               try {
-                $group.AutoFailbackType = #{wanted}
-                $recheck = @(Get-ClusterGroup -Name $group.Name) | Select-Object -First 1
-                $answer['actual'] = $recheck.AutoFailbackType
-                $answer['result'] = if ($null -ne $answer['actual'] -and $answer['actual'] -eq #{wanted}) { 'applied' } else { 'refused' }
+                $groups = @(Get-ClusterGroup -VMId ([guid]'#{id}'))
+                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to set its failback') }
+                $group = $groups[0]
+                if ($group.GroupType -ne 'VirtualMachine') { throw 'the matched cluster group is not a virtual machine role; refusing to configure it' }
+                $resolvedId = Get-FogHypervGroupVmId $group
+                if ($resolvedId -eq '') { throw 'the matched cluster group carries no machine id at all; refusing to configure it' }
+                if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
+                try {
+                  $group.AutoFailbackType = #{wanted}
+                  $recheck = @(Get-ClusterGroup -Name $group.Name) | Select-Object -First 1
+                  $answer['actual'] = $recheck.AutoFailbackType
+                  $answer['result'] = if ($null -ne $answer['actual'] -and $answer['actual'] -eq #{wanted}) { 'applied' } else { 'refused' }
+                } catch {
+                  $answer['result'] = 'refused'
+                  $answer['error'] = $_.Exception.Message
+                }
               } catch {
-                $answer['result'] = 'refused'
-                $answer['error'] = $_.Exception.Message
+                $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
+                if ($fullyQualifiedErrorId -like 'PSArgument*') { $answer['result'] = 'no-role' } else { throw }
               }
-            } catch {
-              $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-              if ($fullyQualifiedErrorId -like 'PSArgument*') { $answer['result'] = 'no-role' } else { throw }
+              ConvertTo-Json -Compress -Depth 4 -InputObject $answer
             }
-            ConvertTo-Json -Compress -Depth 4 -InputObject $answer
           SCRIPT
         end
 
@@ -565,38 +578,42 @@ module Fog
           owners_literal = names.empty? ? "''" : "@('#{names.join("','")}')"
           wanted_literal = names.map { |name| "'#{name}'" }.join(', ')
 
+          # The body rides inside a script block (& { ... }) so the
+          # $WarningPreference it sets never leaks into the reused runspace's
+          # global scope; $ErrorActionPreference is owned by SHELL_SETTINGS.
           <<~SCRIPT
-            $ErrorActionPreference = 'Stop'
-            $WarningPreference = 'SilentlyContinue'
-            #{VM_ID_HELPER}
-            $cluster = Get-Cluster
-            $wanted = @(#{wanted_literal})
-            $answer = [ordered]@{ clusterName = [string]$cluster.Name; result = ''; error = ''; wanted = $wanted; actual = $null }
-            try {
-              $groups = @(Get-ClusterGroup -VMId ([guid]'#{id}'))
-              if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to set its preferred owners') }
-              $group = $groups[0]
-              if ($group.GroupType -ne 'VirtualMachine') { throw 'the matched cluster group is not a virtual machine role; refusing to configure it' }
-              $resolvedId = Get-FogHypervGroupVmId $group
-              if ($resolvedId -eq '') { throw 'the matched cluster group carries no machine id at all; refusing to configure it' }
-              if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
+            & {
+              $WarningPreference = 'SilentlyContinue'
+              #{VM_ID_HELPER}
+              $cluster = Get-Cluster
+              $wanted = @(#{wanted_literal})
+              $answer = [ordered]@{ clusterName = [string]$cluster.Name; result = ''; error = ''; wanted = $wanted; actual = $null }
               try {
-                Set-ClusterOwnerNode -Group $group -Owners #{owners_literal}
-                $readback = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
-                $answer['actual'] = $readback
-                # 5.1 closes an if condition at the first unmatched ')': the
-                # comparison has to be inside the parentheses, or the block
-                # lands after a comparison and the script never parses.
-                $answer['result'] = if (((@($readback | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|') -eq ((@($wanted | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|')) { 'applied' } else { 'refused' }
+                $groups = @(Get-ClusterGroup -VMId ([guid]'#{id}'))
+                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to set its preferred owners') }
+                $group = $groups[0]
+                if ($group.GroupType -ne 'VirtualMachine') { throw 'the matched cluster group is not a virtual machine role; refusing to configure it' }
+                $resolvedId = Get-FogHypervGroupVmId $group
+                if ($resolvedId -eq '') { throw 'the matched cluster group carries no machine id at all; refusing to configure it' }
+                if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
+                try {
+                  Set-ClusterOwnerNode -Group $group -Owners #{owners_literal}
+                  $readback = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
+                  $answer['actual'] = $readback
+                  # 5.1 closes an if condition at the first unmatched ')': the
+                  # comparison has to be inside the parentheses, or the block
+                  # lands after a comparison and the script never parses.
+                  $answer['result'] = if (((@($readback | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|') -eq ((@($wanted | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|')) { 'applied' } else { 'refused' }
+                } catch {
+                  $answer['result'] = 'refused'
+                  $answer['error'] = $_.Exception.Message
+                }
               } catch {
-                $answer['result'] = 'refused'
-                $answer['error'] = $_.Exception.Message
+                $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
+                if ($fullyQualifiedErrorId -like 'PSArgument*') { $answer['result'] = 'no-role' } else { throw }
               }
-            } catch {
-              $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-              if ($fullyQualifiedErrorId -like 'PSArgument*') { $answer['result'] = 'no-role' } else { throw }
+              ConvertTo-Json -Compress -Depth 4 -InputObject $answer
             }
-            ConvertTo-Json -Compress -Depth 4 -InputObject $answer
           SCRIPT
         end
 

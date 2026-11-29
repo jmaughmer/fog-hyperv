@@ -146,6 +146,21 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     refute_includes script, '$group.AutoFailbackType = 1'
   end
 
+  # The transport settings the shell already applies (B5) are not restated
+  # here, and the one preference this write sets is scoped inside the
+  # script-block call so it never leaks into the reused runspace's global scope
+  # (N-F7).
+  def test_the_failback_script_silences_warnings_scoped_and_repeats_no_shell_settings
+    script = subject.build_failback_script(id: GUID, enabled: true)
+
+    refute_includes script, "$ErrorActionPreference = 'Stop'"
+    assert script.include?('& {'), 'the body rides inside a script-block call'
+    warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+    assert warning_line, 'the script must silence the CredSSP warning notice'
+    block = script[script.index('& {')..script.rindex('}').to_i]
+    assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
+  end
+
   # The write is proven by a fresh read, not by the object that was pushed:
   # a property set can answer success and not stick (the Priority refusal was
   # only loud because it threw; a silent no-stick must not read as applied).

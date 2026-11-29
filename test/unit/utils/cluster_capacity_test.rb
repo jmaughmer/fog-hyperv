@@ -116,11 +116,20 @@ class UnitClusterCapacityTest < Minitest::Test
     assert_empty fictions.select { |fiction| script.include?(fiction) }
   end
 
-  def test_the_script_keeps_transport_noise_off_and_the_envelope_deep
+  # The transport settings the shell already applies (B5) must not be repeated
+  # here, and the one preference this read does set is scoped inside the
+  # script-block call so it never leaks into the reused runspace's global scope
+  # (N-F7) — a leaked preference would change what a later request on the same
+  # runspace hears on its warning stream.
+  def test_the_script_keeps_transport_noise_off_scoped_and_the_envelope_deep
     script = subject.build_read_script
 
-    assert_includes script, "$WarningPreference = 'SilentlyContinue'"
-    assert_includes script, "$ErrorActionPreference = 'Stop'"
+    refute_includes script, "$ErrorActionPreference = 'Stop'"
+    assert script.include?('& {')
+    warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+    assert warning_line, 'the script must silence the CredSSP warning notice'
+    block = script[script.index('& {')..script.rindex('}').to_i]
+    assert_includes block, warning_line.strip
     assert_includes script, 'ConvertTo-Json -Compress -Depth 4'
   end
 

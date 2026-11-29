@@ -60,7 +60,6 @@ module Fog::Hyperv
           quoted_path = Fog::Hyperv::Utils::PsQuote.escape(path)
 
           <<~SCRIPT
-            $ProgressPreference = 'SilentlyContinue'
             $fogPart = '#{quoted_path}.part'
             $fogSize = #{size}
             $fogDeadline = (Get-Date).AddSeconds(#{deadline})

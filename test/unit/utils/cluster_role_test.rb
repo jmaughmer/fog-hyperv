@@ -113,9 +113,24 @@ class UnitClusterRoleTest < Minitest::Test
   def test_the_read_script_catches_the_role_legs_own_miss
     script = subject.build_read_script(vm_id: nil, name: nil)
 
-    assert_includes script, %($ErrorActionPreference = 'Stop')
     assert_includes script, "$answer['miss'] = $_.FullyQualifiedErrorId"
     assert_includes script, '@(Get-ClusterGroup)'
+  end
+
+  # The transport settings the shell already applies (B5) are not restated here,
+  # and the one preference the role read does set is scoped inside the
+  # script-block call (& { ... }) so it never leaks into the reused runspace's
+  # global scope (N-F7) — a leaked preference would change what a later request
+  # on the same runspace hears on its warning stream.
+  def test_the_read_script_silences_warnings_scoped_and_repeats_no_shell_settings
+    script = subject.build_read_script(vm_id: GUID)
+
+    refute_includes script, "$ErrorActionPreference = 'Stop'"
+    assert script.include?('& {'), 'the body rides inside a script-block call'
+    warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+    assert warning_line, 'the script must silence the CredSSP warning notice'
+    block = script[script.index('& {')..script.rindex('}').to_i]
+    assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
   end
 
   def test_the_read_script_asks_the_name_filter_when_no_guid_was_given

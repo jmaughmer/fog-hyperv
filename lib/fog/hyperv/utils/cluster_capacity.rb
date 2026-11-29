@@ -71,7 +71,7 @@ module Fog
         # transport noise, never an outcome.
         def build_read_script
           <<~SCRIPT
-            $ErrorActionPreference = 'Stop'
+            & {
             $WarningPreference = 'SilentlyContinue'
             $cluster = Get-Cluster
             $answer = [ordered]@{ clusterName = [string]$cluster.Name; clusterId = [string]$cluster.Id; volumes = @() }
@@ -97,6 +97,7 @@ module Fog
               }
             })
             ConvertTo-Json -Compress -Depth 4 -InputObject $answer
+            }
           SCRIPT
         end
 
