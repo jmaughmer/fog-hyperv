@@ -350,6 +350,7 @@ class Fog::Hyperv::Compute
       requires :id
 
       service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
+      self.state = :Off
       true
     end
 
