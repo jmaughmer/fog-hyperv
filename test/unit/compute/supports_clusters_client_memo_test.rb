@@ -133,14 +133,14 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
 
   # --- pins: behaviour that must not change (green on both trees) ------------------
 
-  # A transport failure is the LINK refusing, not the machine: remembering it
-  # would keep answering "no cluster" for the whole client session after a
-  # satellite drop that cleared seconds later. The next call re-asks, and an
-  # answer that then arrives is the remembered one.
-  def test_a_transport_failure_is_asked_again_instead_of_memoized
+  # A transport failure is the LINK refusing, not the machine: it answers nil
+  # (indeterminate) and earns no memo, so the next call re-asks rather than
+  # holding "no cluster" for the whole session after a drop that cleared
+  # seconds later. An answer that then arrives is the remembered one.
+  def test_a_transport_failure_answers_nil_and_is_asked_again_instead_of_memoized
     @client.wql_answer = :transient
 
-    assert_same false, @client.supports_clusters?, 'fail-closed while the link is down'
+    assert_nil @client.supports_clusters?, 'a flap is indeterminate, not a no'
 
     @client.wql_answer = :rows
 
@@ -149,13 +149,13 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
   end
 
   # An error that states neither the machine's standing answer (no namespace,
-  # no class) nor a transport failure re-asks too: only refusals the machine
-  # itself worded get remembered as that machine's answer.
-  def test_an_unrecognized_refusal_is_asked_again
+  # no class) nor a transport failure is indeterminate too: it answers nil and
+  # re-asks. Only refusals the machine itself worded are remembered.
+  def test_an_unrecognized_refusal_answers_nil_and_is_asked_again
     @client.wql_answer = :denied
 
-    assert_same false, @client.supports_clusters?
-    assert_same false, @client.supports_clusters?
+    assert_nil @client.supports_clusters?
+    assert_nil @client.supports_clusters?
     assert_equal 2, mscluster_probes, 'access denied says nothing about namespace membership'
   end
 

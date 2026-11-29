@@ -162,11 +162,10 @@ module Fog::Hyperv::Utils::Winrm
           out = run.call(script)
           Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
 
-          is_success = true
-          is_success = run.call('$?').stdout.strip.downcase == 'true' if out.stderr.include? 'FullyQualifiedErrorId'
+          is_success = out.exitcode.zero? &&
+                       (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
 
-          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{script}") if
-            out.exitcode != 0 || !is_success
+          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{script}") unless is_success
         end
       end
     end
@@ -379,7 +378,7 @@ module Fog::Hyperv::Utils::Winrm
       next if c_host.nil?
       return true if host_matches?(wanted, c_host.to_s.downcase)
 
-      pair_host = URI(c_connection.instance_variable_get(:@connection_opts)[:endpoint]).host.to_s.downcase
+      pair_host = URI(connection_endpoint(c_connection).to_s).host.to_s.downcase
       next if pair_host.empty?
       return true if host_matches?(wanted, pair_host)
     end
@@ -486,7 +485,7 @@ module Fog::Hyperv::Utils::Winrm
     # comparisons, so nothing routes through a looser second door.
     existing = @connections.find do |c_host, c_connection|
       host_matches?(host.downcase, c_host.to_s.downcase) ||
-        host_matches?(host.downcase, URI(c_connection.instance_variable_get(:@connection_opts)[:endpoint]).host.to_s.downcase)
+        host_matches?(host.downcase, URI(connection_endpoint(c_connection).to_s).host.to_s.downcase)
     end
 
     if existing
@@ -523,7 +522,7 @@ module Fog::Hyperv::Utils::Winrm
     end
 
     existing = @connections.find do |_, c_connection|
-      c_connection.instance_variable_get(:@connection_opts)[:endpoint] == endpoint
+      connection_endpoint(c_connection) == endpoint
     end
 
     if existing
@@ -644,6 +643,12 @@ module Fog::Hyperv::Utils::Winrm
     [nil, nil]
   end
 
+  # The endpoint a connection was created with, read from the internal map
+  # that connect() populates. Replaces instance_variable_get on the gem object.
+  def connection_endpoint(conn)
+    @connection_endpoints&.[](conn.object_id)
+  end
+
   def connect(endpoint = nil)
     endpoint ||= @hyperv_endpoint
     fqdn = URI.parse(endpoint).host
@@ -656,6 +661,7 @@ module Fog::Hyperv::Utils::Winrm
     connection = WinRM::Connection.new opts
     connection.logger.level = :error
     @connections[fqdn] = connection
+    (@connection_endpoints ||= {})[connection.object_id] = endpoint
 
     if endpoint == @hyperv_endpoint
       @connection = connection
@@ -699,8 +705,16 @@ module Fog::Hyperv::Utils::Winrm
         # first call did not execute anything, so the replay stays licensed.
         # Counting before the call made the guard dead — the lost-shell
         # reopen never fired.
+        #
+        # The settings ride the FIRST script rather than a call of their own:
+        # they are session state, so one prefixing is enough for the whole
+        # runspace, and a fresh runspace costs one round trip instead of two.
+        # The flag is set only after the run answered — a run that died left
+        # the settings unsaid, so the replayed script carries them again.
         run = lambda do |script|
-          result = shell.run(script)
+          payload = shell_settings_applied?(key) ? script : "#{SHELL_SETTINGS}\n#{script}"
+          result = shell.run(payload)
+          shell_registry_mutex.synchronize { (@shell_settings_applied ||= {})[key] = true }
           runs += 1
           result
         end
@@ -717,22 +731,17 @@ module Fog::Hyperv::Utils::Winrm
     end
   end
 
-  # A fresh runspace with its settings applied — the settings belong to the
-  # shell's opening, not to any caller's script. A shell whose settings run
-  # dies is closed before the error rides on: no half-alive runspace is cached.
+  # Whether this runspace already heard its settings. Read under the registry
+  # mutex; the only writer is the run lambda and the only deleter is the close.
+  def shell_settings_applied?(key)
+    shell_registry_mutex.synchronize { (@shell_settings_applied ||= {})[key] ? true : false }
+  end
+
+  # A fresh runspace: the settings ride the first script sent through it (see
+  # with_reusable_shell), so opening is one call and no half-alive runspace
+  # can be cached behind a settings round trip that itself died.
   def open_reusable_shell(conn)
-    shell = conn.shell(:powershell)
-    begin
-      shell.run(SHELL_SETTINGS)
-    rescue StandardError
-      begin
-        shell.close
-      rescue StandardError
-        nil
-      end
-      raise
-    end
-    shell
+    conn.shell(:powershell)
   end
 
   # Whether the machine said THIS shell is gone (or its link reset) rather
@@ -763,12 +772,17 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   # Release one connection's cached runspace without touching the key's mutex:
-  # for callers that already hold it (the reopen path). Best effort: a shell
-  # the service forgot answers its own close with an error, and there is
+  # for callers that already hold it (the reopen path). The settings flag goes
+  # with the runspace, so a reopened one prefixes them again. Best effort: a
+  # shell the service forgot answers its own close with an error, and there is
   # nothing left to clean either way. The delete is guarded; the network
   # close runs outside @shells_mutex.
   def close_cached_shell_unlocked(key)
-    shell = shell_registry_mutex.synchronize { (@shells ||= {}).delete(key) }
+    shell = shell_registry_mutex.synchronize do
+      s = (@shells ||= {}).delete(key)
+      (@shell_settings_applied ||= {}).delete(key)
+      s
+    end
     return unless shell
 
     shell.close
@@ -833,11 +847,11 @@ module Fog::Hyperv::Utils::Winrm
             "long_operation_connection takes a positive Integer window in seconds and got #{operation_timeout.inspect}"
     end
 
-    base_opts = base.instance_variable_get(:@connection_opts)
+    endpoint = connection_endpoint(base) || @hyperv_endpoint
     @long_operation_connections ||= {}
-    @long_operation_connections[[base_opts[:endpoint], operation_timeout]] ||= begin
+    @long_operation_connections[[endpoint, operation_timeout]] ||= begin
       require 'winrm'
-      opts = base_opts.merge(operation_timeout: operation_timeout)
+      opts = winrm_connection_opts(endpoint).merge(operation_timeout: operation_timeout)
       Fog::Logger.debug "Creating long-operation WinRM connection with #{opts.merge password: '<REDACTED>', key_pass: '<REDACTED>'}"
       connection = WinRM::Connection.new opts
       connection.logger.level = :error

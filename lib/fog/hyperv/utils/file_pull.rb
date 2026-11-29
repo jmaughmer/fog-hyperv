@@ -62,7 +62,7 @@ module Fog::Hyperv
           <<~SCRIPT
             $fogPart = '#{quoted_path}.part'
             $fogSize = #{size}
-            $fogDeadline = (Get-Date).AddSeconds(#{deadline})
+            $fogDeadline = [DateTime]::UtcNow.AddSeconds(#{deadline})
             try {
               $fogWritten = [long]0
               $fogAttempt = 0
@@ -129,7 +129,7 @@ module Fog::Hyperv
                   }
                   $fogNet = $fogResp.GetResponseStream()
                   $fogFile = [System.IO.File]::Open($fogPart, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write)
-                  $fogBeat = Get-Date
+                  $fogBeat = [DateTime]::UtcNow
                   while ($true) {
                     $fogRead = $fogNet.Read($fogBuf, 0, $fogBuf.Length)
                     if ($fogRead -le 0) { break }
@@ -139,15 +139,15 @@ module Fog::Hyperv
                     # The deadline is consulted per chunk, not only between
                     # attempts: a server dripping 1 KB/s keeps every attempt
                     # alive and would otherwise stream past its own deadline.
-                    if ((Get-Date) -gt $fogDeadline) {
+                    if ([DateTime]::UtcNow -gt $fogDeadline) {
                       $fogFatal = $true
                       throw 'fetch_url_to_path: transfer exceeded pull_timeout_seconds deadline'
                     }
-                    if ((Get-Date) - $fogBeat -gt [TimeSpan]::FromSeconds(30)) {
+                    if ([DateTime]::UtcNow - $fogBeat -gt [TimeSpan]::FromSeconds(30)) {
                       # The heartbeat this pull exists for: WS-Man Receive, and
                       # every NAT between, see traffic while the body crawls.
                       $Host.UI.WriteErrorLine('PROGRESS: ' + $fogWritten + '/' + $fogSize)
-                      $fogBeat = Get-Date
+                      $fogBeat = [DateTime]::UtcNow
                     }
                   }
                   if ($fogWritten -ne $fogSize) {
@@ -171,7 +171,7 @@ module Fog::Hyperv
                   if ($fogSeed) { try { $fogSeed.Close() } catch { } }
                   if ($fogSha) { try { $fogSha.Dispose() } catch { } }
                   $fogAttempt++
-                  if ($fogFatal -or $fogAttempt -ge 5 -or (Get-Date) -gt $fogDeadline) { throw }
+                  if ($fogFatal -or $fogAttempt -ge 5 -or [DateTime]::UtcNow -gt $fogDeadline) { throw }
                   $fogWait = [int][Math]::Min([Math]::Pow(2, $fogAttempt), 30)
                   $Host.UI.WriteErrorLine('RETRY ' + $fogAttempt + ': at ' + $fogWritten + '/' + $fogSize +
                                           ' bytes, waiting ' + $fogWait + 's: ' + $_.Exception.Message)

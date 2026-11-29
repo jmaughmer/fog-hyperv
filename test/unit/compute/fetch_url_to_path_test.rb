@@ -288,7 +288,7 @@ class UnitFetchUrlToPathTest < Minitest::Test
 
     loop_body = script[script.index('$fogNet.Read($fogBuf')...script.index('if ($fogWritten -ne $fogSize)')]
 
-    assert_includes loop_body, '(Get-Date) -gt $fogDeadline',
+    assert_includes loop_body, '[DateTime]::UtcNow -gt $fogDeadline',
                     'the drip is bounded inside the loop, not only between attempts'
     assert_includes loop_body, '$fogFatal = $true',
                     'a passed deadline is fatal: no retry streams past it again'
@@ -304,15 +304,24 @@ class UnitFetchUrlToPathTest < Minitest::Test
   def test_the_script_carries_its_own_wall_clock_deadline
     call_fetch(size: 245)
 
-    assert_includes script, '$fogDeadline = (Get-Date).AddSeconds(301)'
-    assert_includes script, '(Get-Date) -gt $fogDeadline',
+    assert_includes script, '$fogDeadline = [DateTime]::UtcNow.AddSeconds(301)'
+    assert_includes script, '[DateTime]::UtcNow -gt $fogDeadline',
                     'the retry loop consults the deadline before trying again'
+  end
+
+  def test_the_clock_is_utc_now_and_no_cmdlet_is_called_for_the_time
+    call_fetch
+
+    assert_includes script, '[DateTime]::UtcNow',
+                    'the deadline, the beat, and every check read the same static UTC clock'
+    refute_includes script, 'Get-Date',
+                    'the cmdlet costs a pipeline element per call inside the chunk loop'
   end
 
   def test_a_named_pull_timeout_rides_both_the_script_and_the_window
     call_fetch(size: 245, pull_timeout_seconds: 90)
 
-    assert_includes script, '$fogDeadline = (Get-Date).AddSeconds(90)'
+    assert_includes script, '$fogDeadline = [DateTime]::UtcNow.AddSeconds(90)'
     assert_equal 390, last_options[:operation_timeout],
                  'the window outlasts the script deadline by the margin: the script verdicts, ' \
                  'the host does not kill'

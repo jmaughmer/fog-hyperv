@@ -277,33 +277,25 @@ module Fog::Hyperv
       end
 
       # Does the Hyper-V install support clusters - i.e. is the machine joined
-      # to a failover cluster. Memoised on the client for the session's life
-      # (the answer true or false; a Name-less row, a shape this fork has
-      # never measured, rides the memo as the nil base returned): the probe
-      # is a live root/mscluster WQL round trip, a host's membership does not
-      # change underneath a live client session any more than the identity
-      # this client already trusts for the connection's whole lifetime (the
-      # host-name set connect derives is read once per connect and its
-      # readers never re-dial), and the consumers asking most are exactly the
-      # ones a wrong direction cannot rescue - the stand-alone destroy gate
-      # asks on every attempt, and a cold model's first classification used
-      # to pay the probe twice (the guard in Server#cluster_queriable? and
-      # the one in #cluster_role before the role read). What the memo means
-      # on purpose: a host that joins or leaves a cluster while this client
-      # lives keeps the answer it gave, and rebuilding the endpoint's client
-      # (the compute-resource reconnect that refreshes everything else about
-      # it) is the re-ask. An error is a remembered no, not a remembered
-      # question, and the rescue cannot tell the two shapes of error apart:
-      # the measured stand-alone refusal (no cluster namespace, an answer
-      # that can never change) and a transport flap on a joined host (where
-      # a later ask would likely learn differently, and where base re-asked
-      # on the next call) are both remembered no for this session -
-      # fail-closed until the same reconnect that refreshes everything else.
-      # Callers racing a cold client may each dial once; every later ask
-      # rides the memo. Mock does NOT memoise - its answer is a fixture read
-      # with no wire cost, and mock suites redefine this method to model gate
-      # flips.
-      # @return [Boolean] is the Hyper-V setup possible to cluster
+      # to a failover cluster. Tri-state, memoised on the client for the
+      # session's life: a confident true and a permanent refusal (the
+      # namespace or class is simply not there — an answer the machine itself
+      # stated) are both remembered; a transport failure or any unrecognized
+      # refusal is indeterminate and answers nil WITHOUT memoising, so the
+      # next call re-asks. The probe is a live root/mscluster WQL round trip,
+      # and a host's membership does not change underneath a live client
+      # session any more than the identity this client already trusts for the
+      # connection's whole lifetime. What the memo means on purpose: a host
+      # that joins or leaves a cluster while this client lives keeps the
+      # confident answer it gave, and rebuilding the endpoint's client is the
+      # re-ask. The nil is what keeps a transient flap off the memo — a
+      # remembered "no cluster" through a link drop that clears seconds later
+      # is the failure mode the re-ask exists to avoid. Callers racing a cold
+      # client may each dial once; every later confident ask rides the memo.
+      # Mock does NOT memoise — its answer is a fixture read with no wire
+      # cost, and mock suites redefine this method to model gate flips.
+      # @return [Boolean, nil] true/false is the host's confident answer; nil
+      #   is "could not tell, ask again".
       def supports_clusters?
         return @supports_clusters if instance_variable_defined?(:@supports_clusters)
 
@@ -313,14 +305,14 @@ module Fog::Hyperv
         rescue StandardError => e
           logger.debug "Cluster support checking failed with #{e.class}: #{e.message}"
           # A machine without the cluster namespace refuses the same way every
-          # time, and that answer belongs to the machine for the life of this
-          # client, so it is remembered — the standalone destroy gate stops
-          # paying a refused round trip on every attempt. A transport failure
-          # belongs to the LINK: remembering it would keep answering "no
-          # cluster" through a satellite drop that cleared a second later, so
-          # the next call re-asks. Anything unrecognized re-asks too — only a
-          # refusal the machine itself stated gets the memo.
-          return false unless cluster_refusal_permanent?(e)
+          # time, so that no is remembered — the stand-alone destroy gate
+          # stops paying a refused round trip on every attempt. A transport
+          # failure belongs to the LINK and answers nil: nothing is memoised,
+          # so the next call re-asks rather than answering "no cluster"
+          # through a drop that clears a second later. Anything unrecognized
+          # is indeterminate too — only a refusal the machine itself stated
+          # earns a memo.
+          return nil unless cluster_refusal_permanent?(e)
 
           @supports_clusters = false
         end
