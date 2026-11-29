@@ -95,11 +95,16 @@ class UnitServerDestroyTest < Minitest::Test
     assert options[:_skip_json]
   end
 
+  # The node rides the call's routing meta-argument. As a loose cmdlet
+  # argument the name binds to nothing on a raw script, and the measured
+  # node answered that read with an empty stdout — the proof refusing its
+  # own destroy.
   def test_the_proof_rides_the_machines_own_computer
     build_server.destroy(underlying: true)
     _kind, _script, options = @service.calls.first
 
-    assert_equal 'HV-NODE1', options[:computer_name]
+    assert_equal 'HV-NODE1', options[:_target_computer]
+    assert_nil options[:computer_name]
   end
 
   # The folder delete that follows is the recursive one destroy opted into,

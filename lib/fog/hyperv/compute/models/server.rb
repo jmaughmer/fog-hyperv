@@ -717,7 +717,11 @@ class Fog::Hyperv::Compute
       script = "$fogPath = #{quoted}; " \
                "if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' } " \
                "else { 'NAMES:' + ((Get-ChildItem -LiteralPath $fogPath -Force | ForEach-Object { $_.Name }) -join ';') }"
-      answer = service.run_cmd(script, computer_name: computer_name, _skip_json: true).stdout.to_s.strip
+      # The node is named through the CALL's routing meta-argument, never as
+      # a cmdlet argument: a raw script rendered with a loose ComputerName
+      # binds that name to nothing and the measured node answers the proof
+      # read with an empty stdout — no answer, which this rule refuses on.
+      answer = service.run_cmd(script, _target_computer: computer_name, _skip_json: true).stdout.to_s.strip
       return false if answer == 'ABSENT'
       unless answer.start_with?('NAMES:')
         raise Fog::Hyperv::Errors::UnsafeDeletion,
