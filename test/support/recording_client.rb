@@ -27,11 +27,15 @@ module TestSupport
     end
 
     def run_cmd(cmd, **options)
+      assert_no_loose_cmdlet_args!(cmd, options)
       @recorded_shells << [:run_cmd, cmd, options]
       @answer
     end
 
     def run_cmdlist(commands, **options)
+      commands.each do |cmd, cmd_opts|
+        assert_no_loose_cmdlet_args!(cmd, cmd_opts) if cmd_opts.is_a?(Hash)
+      end
       @recorded_shells << [:run_cmdlist, commands, options]
       options[:skip_json] ? @exec_answer : @answer
     end
@@ -42,6 +46,17 @@ module TestSupport
     end
 
     private
+
+    # The real transport only ever accepts underscore-namespaced
+    # options on a raw script; a loose key (e.g. computer_name:) on a
+    # non-cmdlet source means a script was handed cmdlet arguments and would
+    # silently vanish against the real seam. Nodes ride _target_computer:.
+    def assert_no_loose_cmdlet_args!(cmd, options)
+      loose = options.keys.reject { |k| k.to_s.start_with?('_') }
+      if loose.any? && !cmd.to_s.match?(Fog::Hyperv::Utils::Winrm::CMDLET_SOURCE)
+        raise ArgumentError, "a raw script was given cmdlet arguments #{loose.inspect}; route nodes with _target_computer:"
+      end
+    end
 
     # The offline seam every per-file double used: no WinRM connection is
     # ever opened against recorded.invalid.
