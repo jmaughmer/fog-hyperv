@@ -70,6 +70,7 @@ module Fog::Hyperv
     request :get_vm_bios
     request :get_vm_boot_order
     request :get_vm_com_port
+    request :get_vm_display_summary
     request :get_vm_dvd_drive
     request :get_vm_firmware
     request :get_vm_floppy_disk_drive

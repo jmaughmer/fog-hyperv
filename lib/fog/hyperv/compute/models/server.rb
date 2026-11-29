@@ -281,6 +281,61 @@ class Fog::Hyperv::Compute
       enabled # rubocop:disable Lint/Void -- Needs to shadow the result of security.save
     end
 
+    # Load the batched display read into the associations the VM show page
+    # renders: the firmware of the machine's generation, its network adapters,
+    # its hard drives, and the VHD behind every drive path — one shell in
+    # place of one shell per section plus one per disk. It fails open: a read
+    # that did not answer, or did not answer one section, leaves exactly that
+    # section's lazy per-attribute read live, so the page degrades to what it
+    # was before the batch existed rather than to a hole. The answers ride the
+    # model's own association writers, so every later reader finds loaded
+    # collections and dials nothing behind them.
+    # @return [Boolean] whether the batch answered and was loaded
+    def load_display_summary!
+      return false unless persisted?
+
+      reply = begin
+        service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
+      rescue StandardError
+        nil
+      end
+      return false if reply.nil?
+
+      load_display_firmware(reply[:firmware])
+      self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
+      self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
+      load_display_vhds(reply[:vhds])
+      true
+    end
+
+    # The first firmware row of the machine's own generation, hydrated through
+    # the same construction the lazy #bios read uses. A section that answered
+    # nil — or nothing — is left for the lazy read to answer.
+    def load_display_firmware(rows)
+      rows = [rows].flatten.compact
+      return if rows.empty? || associations[:bios]
+
+      klass = generation == :BIOS ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware
+      associations[:bios] = klass.new(**rows.first, vm: self, service: service, computer: @computer, cluster: @cluster)
+    end
+
+    # Each VHD row is pinned to the drive whose path the host opened it as
+    # (the case-insensitive containment Hyper-V itself applies); drives with
+    # no row — physical drives, or a VHD the batch could not open — keep the
+    # lazy #vhd read, which is the same answer Get-VHD would have given.
+    def load_display_vhds(rows)
+      by_path = {}
+      Array(rows).each { |row| by_path[row[:path].to_s.downcase] = row if row[:path] }
+      return if by_path.empty?
+
+      hard_drives.each do |hdd|
+        row = by_path[hdd.path.to_s.downcase]
+        next unless row
+
+        hdd.vhd = Fog::Hyperv::Compute::Vhd.new(**row, service: service, computer_name: computer_name)
+      end
+    end
+
     # Start the VM
     def start
       requires :id
