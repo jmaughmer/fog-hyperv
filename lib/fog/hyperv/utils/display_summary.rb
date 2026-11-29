@@ -6,18 +6,8 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # One PowerShell script that answers everything the VM display page reads:
-      # the firmware branch for the machine's generation, its network adapters,
-      # its hard drives, and Get-VHD for every drive path the drive leg named —
-      # in a single shell instead of one shell per section and one per disk.
-      #
-      # The per-section field projections are passed in (the request owns them,
-      # derived from the model classes) so each leg answers field-for-field what
-      # the lazy per-attribute request answers for that section. A section whose
-      # read failed rides as nil and the lazy path stays untouched for it: the
-      # batch is an optimization, and a page that degrades section by section
-      # tells the truth while a page from a failed batch that trusted partial
-      # rows would not.
+      # One script answering the display page's firmware, adapters, drives and Get-VHD legs in
+      # a single shell; a failed section rides as nil so the lazy per-attribute path serves it.
       module DisplaySummary
         def self.build_script(vm_id:, firmware_command:, firmware_fields:, adapter_fields:,
                               drive_fields:, vhd_fields:)
@@ -41,10 +31,7 @@ module Fog
           SCRIPT
         end
 
-        # Decode the batch's own JSON the way the transport decodes what it
-        # parses: uncamelized, symbol-keyed. A missing machine, a failed core
-        # read, and an unreadable shape all raise; the empty per-section arrays
-        # are answers and pass through.
+        # Decodes the batch JSON (uncamelized, symbol-keyed); raises on failure or unreadable shape.
         def self.decode(out)
           body = out.stdout.to_s.strip
           raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered nothing' if body.empty?
@@ -60,8 +47,7 @@ module Fog
           reply
         end
 
-        # The projections ride single-quoted literals exactly as build_pscall
-        # renders them — same quoting, same comma-joined argument mode.
+        # Field projections ride single-quoted literals, comma-joined.
         def self.fields(list)
           Fog::Hyperv.camelize([list].flatten)
                   .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }

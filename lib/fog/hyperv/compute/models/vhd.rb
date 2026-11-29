@@ -169,18 +169,11 @@ class Fog::Hyperv::Compute
     def destroy
       requires :path
 
-      # Refused before any traffic: a path this side cannot name exactly is a
-      # scope this side cannot bound, and the old render widened it — the
-      # "#{path}.*" sibling glob reached Remove-Item -Path as a wildcard, so a
-      # name like web[12].vhdx swept up web1.vhdx and web2.vhdx beside it. One
-      # literal file goes now, or nothing does.
+      # Refused before any traffic: a path this side cannot name exactly is a scope
+      # this side cannot bound, so one literal file goes now — or nothing does.
       exact = Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, __method__)
 
-      # The scan, the delete and the empty-folder cleanup ride ONE script in
-      # ONE shell (they used to cost two shells and their full round trips).
-      # The script answers one verdict word and this method only decides on
-      # it; anything the shell answers that is not a verdict is an error,
-      # never a guess.
+      # One shell: the script answers one verdict word and only a known verdict decides.
       components = exact.split('\\')
       vmpath = components[0..-2].join '\\'
       answer = service.run_cmdlist(
@@ -198,8 +191,7 @@ class Fog::Hyperv::Compute
               'its parent — deleting it would orphan the checkpoint chain above it. Remove or merge ' \
               'the checkpoints (or the child disks) first'
       when 'ABSENT'
-        # The old Remove-Item answered a missing file as a Stop error; a
-        # caller who asked to delete what is not there has a right to know.
+        # A caller who asked to delete what is not there has a right to know.
         raise Fog::Hyperv::Errors::PSError.new(
           Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', "Remove-Item cannot find #{exact.inspect}", 1),
           'When deleting a disk that was already gone'
@@ -213,23 +205,8 @@ class Fog::Hyperv::Compute
       end
     end
 
-    # One script, verdict-word protocol:
-    #
-    #   CHAIN   — a child disk in this folder names the file as its parent
-    #             (the checkpoint .avhdx -> parent .vhdx shape). Deleting the
-    #             parent under them orphans every child, so nothing is
-    #             removed and the caller is told; deciding the chain (merge
-    #             the checkpoints, walk it) is the caller's domain — fog only
-    #             refuses the silent orphan. The ParentPath comparison rides
-    #             PowerShell's case-insensitive -eq, right for NTFS paths,
-    #             and an uncertain hit answers CHAIN: refuse, never delete.
-    #   ABSENT  — the file was already gone.
-    #   DELETED — the file is gone; when the folder is this machine's own
-    #             (named after it) it goes too, but only on the strength of
-    #             an enumeration that RAN and found nothing — the old
-    #             Test-Path root\* guard answered $false for an unreadable
-    #             folder exactly as for an empty one and failed open into a
-    #             recursive delete.
+    # Verdict words: CHAIN (a child disk names this file as its parent — refuse),
+    # ABSENT (already gone), DELETED (gone; the VM's own folder goes only if empty).
     def build_removal_script(exact, vmpath, clean_folder:)
       kill = Fog::Hyperv::Utils::PsQuote.quote(exact)
       folder = Fog::Hyperv::Utils::PsQuote.quote(vmpath)

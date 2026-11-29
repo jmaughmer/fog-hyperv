@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # A cluster known to Hyper-V
-  #
-  # This model is read-only and strictly informative
+  # A cluster known to Hyper-V. Read-only and strictly informative.
   class Cluster < Fog::Hyperv::Model
     # @!attribute [r] id
     #   @return [String] the GUID of the cluster
@@ -19,37 +17,22 @@ class Fog::Hyperv::Compute
     #   @return [String] the name of the cluster
     attribute :name, type: :string
 
-    # @!attribute [r] hosts
-    #   @return [Array<Host>] the cluster's nodes as Hyper-V describes them — paths,
-    #     memory, switches, machines. Heavier than #nodes: this opens a WinRM shell on
-    #     every node, and a node that answers Get-ClusterNode but not WinRM takes the
-    #     whole listing down with it, which a caller that wants to report a down node
-    #     should go through #nodes for instead.
+    # @return [Array<Host>] the nodes as Hyper-V describes them, via one WinRM shell
+    #   per node; fails on a node that is down. Use #nodes for those.
     def hosts
       return [] unless persisted?
 
       cluster_nodes.map { |n| service.hosts.get(n[:name]) }
     end
 
-    # @!attribute [r] roles
-    #   @return [Array<ClusterVirtualMachineRole>] the virtual machines this cluster
-    #     runs as clustered roles, each with the node that owns it. A machine on a
-    #     clustered host that is not in this list runs on one node and nothing more:
-    #     it is manageable, it is just not highly available.
+    # @return [Array<ClusterVirtualMachineRole>] the VMs this cluster runs as roles.
     def roles
       return [] unless persisted?
 
-      # No filter is passed: the cmdlet has no cluster-id filter to apply, and the
-      # endpoint answers for the cluster it belongs to — which the read names in
-      # its answer rather than taking it on trust here. Passing this model's id as
-      # a filter would claim a filter that does not exist.
       service.cluster_virtual_machine_roles.all
     end
 
-    # @!attribute [r] nodes
-    #   @return [Array<ClusterNode>] the cluster's nodes as the cluster sees them,
-    #     which includes the ones that are down and so answer nothing to Get-VMHost.
-    #     Cheap next to #hosts, which opens a WinRM shell per node.
+    # @return [Array<ClusterNode>] the cluster's view of its nodes, down ones included.
     def nodes
       return [] unless persisted?
 
@@ -57,10 +40,7 @@ class Fog::Hyperv::Compute
       service.cluster_nodes.all(id: id)
     end
 
-    # @!attribute [r] shared_volumes
-    #   @return [Array<ClusterSharedVolume>] the Cluster Shared Volumes of this
-    #     cluster, which is where the disks of its virtual machines have to live.
-    #     Nothing to ask here on a stand-alone host: no cluster, no CSVs.
+    # @return [Array<ClusterSharedVolume>] this cluster's CSVs, where VM disks must live.
     def shared_volumes
       return [] unless persisted?
 
@@ -72,11 +52,6 @@ class Fog::Hyperv::Compute
     def reload
       requires :id
 
-      # Get-Cluster answers with a single object when one cluster matches and an
-      # array when more than one does, and the mock fixture is an array either way,
-      # so all three shapes have to be accepted. The entries are plain Hashes:
-      # unlike some other requests there is no model behind this one to ask for
-      # attributes off, which is what reading data.attributes used to do.
       data = [service.get_cluster(id: id, _return_fields: self.class.attributes)].flatten.compact
       data = data.find { |cluster| cluster[:id] == id } || data.first
       return unless data

@@ -6,25 +6,10 @@ class Fog::Hyperv::Compute
 
     GUID_SHAPE = /\A\h{8}(?:-\h{4}){3}-\h{12}\z/
 
-    # Read everything the VM display page shows in one shell: the firmware
-    # branch for the machine's generation, its network adapters, its hard
-    # drives, and the VHD behind every drive path. One shell replaces one
-    # shell per section plus one per disk, which on a WAN link was the
-    # difference between a page and a page load you watched happen.
-    #
-    #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'hv-node2')
-    #   # => { firmware: [{ secure_boot: 'On', ... }],
-    #          network_adapters: [{ name: ..., mac_address: ... }, ...],
-    #          hard_drives: [{ id: ..., path: ... }, ...],
-    #          vhds: [{ path: ..., size: ... }, ...] }
-    #
-    # A section that failed its read rides as nil — the caller's lazy reads
-    # stay live for exactly that section, including a drive path the host
-    # would not open as a VHD. A machine that is not there, a drive leg that
-    # failed, and an unreadable answer all raise.
-    #
-    # No Mock of its own, like the boot-order reads: the display page falls
-    # back to the lazy path on a fog that has no batch answer.
+    #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'node2')
+    # Reads firmware, network adapters, hard drives and their VHDs in one shell; a
+    # failed section rides as nil, a missing machine raises. No Mock: the display page
+    # falls back to the lazy reads.
     def get_vm_display_summary(vm_id:, bios: false, computer_name: nil)
       vm_id = vm_id.to_s
       raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(GUID_SHAPE)
@@ -43,10 +28,8 @@ class Fog::Hyperv::Compute
 
     private
 
-    # The same field lists the lazy per-attribute reads project, so the batch
-    # answers each section field-for-field as the individual request does:
-    # the collections drop the non-wire knobs and the adapter's nested VLAN
-    # setting, the firmware reads take the model's attributes whole.
+    # Field lists matching the lazy per-attribute reads, minus non-wire knobs and
+    # the adapter's nested VLAN setting.
     def projection_fields(klass, minus: [])
       klass.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES - minus
     end

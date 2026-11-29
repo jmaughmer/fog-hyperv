@@ -7,30 +7,15 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # The proof a recursing folder delete must obtain before it is allowed
-      # to recurse: the folder is this machine's own home, on this node, in
-      # one read taken before anything mutates.
-      #
-      # Attribution rule: the folder belongs to this machine only if it holds
-      # a .vmcx of THIS machine's name or GUID and no config file (.vmcx or
-      # .vmrs) of any other machine. The read answers child NAMES only, never
-      # full paths — a parent junction's whole target would otherwise ride in
-      # every child's reported path and confuse the exact base-name
-      # attribution below.
-      #
-      # Reparse and hidden locations are KEEP verdicts rather than deletes:
-      # a junction's or symlink's target holds the bytes, and PS 5.1
-      # Remove-Item -Recurse deletes THROUGH a child junction into its
-      # target — so a reparse anywhere inside (the folder itself or a nested
-      # entry) voids the recursive delete. A hidden folder is a default or
-      # system location, not a machine's placed home.
+      # The proof a recursing folder delete must obtain before it may recurse: in
+      # one read taken before anything mutates, the folder is this machine's own
+      # home — it holds a .vmcx of this machine's name or GUID and no config file
+      # of any other machine — and is neither reparse point nor hidden location.
       module FolderProof
         module_function
 
-        # Exists and contents in one script; %<path>s takes the folder as a
-        # single-quoted literal. Names arrive '|'-joined because ';' is a
-        # legal NTFS filename character — a ';'-split would slice one foreign
-        # config into two harmless fragments.
+        # Existence and contents in one read; %<path>s is a single-quoted literal
+        # and names arrive '|'-joined because ';' is a legal NTFS filename.
         FOLDER_PROOF_SCRIPT = <<~'PS'.freeze
           $fogPath = %<path>s
           if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' }
@@ -46,7 +31,9 @@ module Fog
           }
         PS
 
-        # Why each KEEP verdict voids the recursive delete.
+        DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
+        CSV_FOLDER = %r{\A[A-Za-z]:[\\/]+ClusterStorage(?:[\\/]+[^\\/]+)?[\\/]*\z}i
+
         KEEP_REASONS = {
           'REPARSE' => 'the folder itself is a junction or symlink — its target holds the bytes',
           'HIDDEN' => 'the folder is hidden, a default or system location rather than a placed machine home',
@@ -54,16 +41,7 @@ module Fog
                              'deletes through a child junction into its target'
         }.freeze
 
-        DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
-        # Bare ClusterStorage, a volume folder, with or without trailing
-        # separators: every shape holds more machines than the one being
-        # destroyed.
-        CSV_FOLDER = %r{\A[A-Za-z]:[\\/]+ClusterStorage(?:[\\/]+[^\\/]+)?[\\/]*\z}i
-
-        # The checks a recursing delete must pass, and the one read they
-        # need. Anything the read cannot answer (an error, a shape this rule
-        # does not know) refuses: the caller licensed the delete, and no
-        # answer licenses it.
+        # Anything the read cannot answer refuses: the caller licensed the delete.
         # @return [Boolean] false only when the folder is already absent
         def verify_deletable!(service:, folder:, name:, id:, computer_name:)
           refuse_segment!(folder, name)
@@ -92,8 +70,6 @@ module Fog
           true
         end
 
-        # The last path segment must BE the machine name — a suffix match let
-        # C:\VMs\my-other-vm delete as "vm".
         def refuse_segment!(folder, name)
           segment = folder.to_s.split(%r{[/\\]+}).last.to_s
           return unless segment.empty? || !segment.casecmp(name.to_s).zero?
@@ -103,8 +79,6 @@ module Fog
                 'its last path segment is not the machine name'
         end
 
-        # A drive or cluster-shared-volume root — trailing separators
-        # included — recursively holds every machine on the volume.
         def refuse_root!(folder)
           value = folder.to_s
           return unless value.match?(DRIVE_ROOT) || value.match?(Fog::Hyperv::Utils::DestructivePath::CSV_ROOT) ||
@@ -115,11 +89,7 @@ module Fog
                 'holds more machines than the one being destroyed'
         end
 
-        # The read answered this machine's names, '|'-joined. Attribution is
-        # exact on the base name: the folder must hold no config file of any
-        # other machine, and must positively hold a .vmcx of this machine
-        # (a folder of nobody's files, or only .vmrs runtime files, is not
-        # proven to be the machine's home).
+        # No config of any other machine, and a positive .vmcx of this one.
         def refute_foreign_configs!(folder, answer, name, id)
           names = answer.delete_prefix('NAMES:').to_s.split('|').map { |n| n.strip.downcase }.reject(&:empty?)
           configs = names.select { |n| n.end_with?('.vmcx', '.vmrs') }

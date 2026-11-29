@@ -49,12 +49,6 @@ module Fog
           super(@message)
         end
 
-        # def to_s
-        #   ret = [super]
-        #   ret << info unless info.nil? || info.empty?
-        #   ret.join "\n"
-        # end
-
         private
 
         # rubocop:disable Naming/MemoizedInstanceVariableName -- Extracting message, not reading it
@@ -65,11 +59,8 @@ module Fog
           @message = stderr.find { |line| line =~ /\(0x[0-9a-f]+\)\.?$/ }
           # Find the last line that isn't include error class information
           @message ||= stderr.take_while { |line| !line.start_with? '+' }.last
-          # A cmdlet that finds nothing to act on sets $? to false and exits with
-          # 1 without writing anything to the error stream, and that exit code is
-          # what gets the call raised here, so this is reached often. A message of
-          # nil reads as a broken exception wherever it is reported and hides the
-          # one thing the call did report, so say what is known instead.
+          # A cmdlet finding nothing exits 1 with empty stderr, so fall back to
+          # the exit code plus any stdout rather than a nil message.
           stdout = @stdout.to_s.lines.map(&:strip).reject(&:empty?).first(3)
           @message ||= [
             "PowerShell exited with code #{@exitcode} without an error message",
@@ -79,112 +70,43 @@ module Fog
         # rubocop:enable Naming/MemoizedInstanceVariableName
       end
 
-      # An identifier was handed to a clustered-role lookup that cannot identify a
-      # role and would change what the remote cmdlet filters on: nil, empty, or the
-      # all-zeros GUID, which PowerShell binds as "no filter" rather than "no match"
-      # and would return every role on the cluster. Raised client-side, before any
-      # wire traffic.
+      # Raised when a clustered-role lookup is handed an identifier that cannot name one role (nil, empty, or the all-zeros GUID).
       class InvalidRoleIdentifier < ServiceError; end
 
-      # A clustered-role read came back shaped in a way the code will not guess
-      # about: a successful call with no output, or an error whose
-      # FullyQualifiedErrorId carries a prefix that has not been measured against
-      # a known cluster state. Both are refused rather than read as "no role",
-      # because for the callers of this read "no role" licenses destroying disks.
+      # Raised when a clustered-role read comes back in a shape this code refuses to interpret as "no role".
       class RoleReadUninterpretable < ServiceError; end
 
-      # A cluster shared volume read came back in a shape this code refuses to
-      # guess about: a successful call with no output, an answer that cannot be
-      # attributed to a cluster (no witness name or id, or a different cluster than
-      # the one asked for), or a row whose state, name, SharedVolumeInfo count, or
-      # online-without-mount-path combination contradicts what the cmdlet is
-      # measured to be able to answer. All of these are refused rather than
-      # returned, because the answer being avoided is a placement decision onto
-      # storage that is not there — the disk create would fail late, on the
-      # storage layer, after the VM and its role already exist. A witnessed cluster
-      # answering no volumes at all is NOT one of them: zero CSVs is a valid
-      # configuration, and that empty list is an answer callers refuse themselves
-      # (review F9).
+      # Raised when a cluster shared volume read comes back in a shape this code refuses to guess about.
       class ClusterCapacityUninterpretable < ServiceError; end
 
-      # A path was handed to a destructive request (Remove-Item, or the folder
-      # cleanup behind it) that cannot name one exact location: blank, a list of
-      # paths, a non-string, or a name carrying * ? [ ] — characters -LiteralPath
-      # binds as no file at all while the old -Path render expanded them into a
-      # set. Raised client-side, before any wire traffic, because the remote
-      # cmdlet cannot be the guard: a -Path render has already widened the scope
-      # by the time it runs.
+      # Raised when a path handed to a destructive request cannot name one exact location, client-side before any wire traffic.
       class InvalidDestructivePath < ServiceError; end
 
-      # The same request answered with a body its own script cannot produce: the
-      # contained file removal prints REMOVED=true or REMOVED=false and nothing
-      # else, so any other stdout — empty, an extra object, advisory text that
-      # reached the success stream — leaves "did this delete anything" unknown,
-      # and a caller that cleaned up on the strength of it might delete again, or
-      # not delete at all, on a guess.
+      # Raised when the contained file removal prints a verdict its own script cannot produce.
       class RemovalVerdictUninterpretable < ServiceError; end
 
-      # fetch_url_to_path's script ends by printing PULLED=<bytes> and nothing
-      # else, so any other stdout — empty, a stray object, an error that printed
-      # instead of throwing — leaves "how many verified bytes landed" unknown,
-      # and a caller that staged the file on the strength of it would mount a
-      # pull this request cannot describe.
+      # Raised when fetch_url_to_path prints a byte-count verdict its own script cannot produce.
       class PullVerdictUninterpretable < ServiceError; end
 
-      # A host-shaped input — the host option that composes an endpoint, the
-      # endpoint URL itself, or a name about to be composed into an endpoint —
-      # carried something outside the host shape: a shell metacharacter, a
-      # space, a scheme no WinRM listener answers on, a name no certificate or
-      # Kerberos principal could mean on TLS, or a length no DNS name reaches.
-      # Raised client-side, before any wire traffic, because this is the one
-      # door a name has to pass before it can name a machine anywhere.
+      # Raised when host-shaped input carried something outside the host shape, client-side before any wire traffic.
       class InvalidHostInput < ServiceError; end
 
-      # A recursive delete was refused before it reached the wire: the path
-      # was a root, was not the machine's own folder, or held files that
-      # belong to another machine. Nothing on the host changed.
+      # Raised when a recursive delete is refused before reaching the wire because the path is not safely this machine's own folder.
       class UnsafeDeletion < ServiceError; end
 
-      # A disk delete was refused because the file sits in a checkpoint
-      # (differencing) chain that still has child disks: deleting the parent
-      # under them would orphan every child. Nothing on the host changed.
+      # Raised when a disk delete would orphan child disks in a checkpoint (differencing) chain.
       class CheckpointChainRefused < ServiceError; end
 
-      # The underlying file behind a virtual hard drive was asked to be deleted
-      # while its shared-disk state was not exactly proven absent.
-      # SupportPersistentReservations reads true on a disk several machines
-      # share — deleting the file destroys a disk another running machine is
-      # reading — and reads nil when the drive was never read through the
-      # property. Both answers are refused; only exactly false licenses the
-      # delete, and the refusal precedes every mutation of the drive itself.
+      # Raised when a virtual hard drive's underlying file is deleted while its shared-disk state is not proven absent.
       class SharedDiskDeleteRefused < ServiceError; end
 
-      # A disk or configuration path was about to be built — for the machine's
-      # folder, the host's disk root, or the machine name under it — from parts
-      # that cannot compose an absolute location: a placement folder given as
-      # relative, a host that answers no disk or configuration root at all, or
-      # a machine whose hosting computer cannot be resolved to ask. Raised
-      # client-side, before any wire traffic, because the measured outcome of
-      # the old join was worse than silence: the relative "name\file.vhdx" it
-      # returned was resolved by the remote shell against its own working
-      # directory (C:\), landing the disk wherever the session happened to
-      # start rather than where the machine lives — and on a cluster, a disk
-      # off the placed volume is a disk the cluster cannot follow.
+      # Raised when disk or configuration path parts cannot compose an absolute location, client-side before any wire traffic.
       class InvalidPlacementPath < ServiceError; end
 
-      # A clustered-role write asked about a machine the cluster positively
-      # answered is not clustered: the measured PSArgument miss from
-      # Get-ClusterGroup -VMId, the same answer the role read turns into
-      # nil/NotFound. A read may answer "no role"; a write has nothing left to
-      # act on, and this says so instead of applying the setting to a guess.
+      # Raised when a clustered-role write is asked about a machine the cluster answered is not clustered.
       class ClusterRoleNotFound < ServiceError; end
 
-      # The cluster refused a role property write, or took the assignment and
-      # the proof read-back said otherwise. Measured on HV-CL01 (evidence
-      # section 60): group property writes on VM-role groups answer "Unable to
-      # save property changes" when refused — that text rides into this error —
-      # and a silent no-stick is refused on the read-back disagreement rather
-      # than reported as applied.
+      # Raised when the cluster refuses a role property write, or the proof read-back disagrees with it.
       class RolePropertyWriteRefused < ServiceError; end
     end
 

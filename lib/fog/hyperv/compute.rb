@@ -134,11 +134,7 @@ module Fog::Hyperv
         missing = args - opts.keys
         return if missing.none?
 
-        # base_label, not the caller string: Ruby 3.4 quotes frames as
-        # 'Class#method' where the old backtick regex parsed nil, so a missing
-        # option died on nil[1..-2] instead of naming the option (same class
-        # as the handle_mock_response fix below — every site naming a method
-        # from its frame reads the label now).
+        # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
         method = caller_locations(1, 1).first.base_label
         raise(ArgumentError, "#{missing.first} is required for #{method}") if missing.length == 1
         raise(ArgumentError, "#{missing[0...-1].join(', ')}, and #{missing[-1]} are required for #{method}") if missing.any?
@@ -153,9 +149,7 @@ module Fog::Hyperv
       end
 
       def requires_version(required_version)
-        # Every call computed the name from the frame, so on 3.4 the old parse
-        # did not just spoil the error message — it raised NoMethodError on
-        # nil for callers that passed the version check too.
+        # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
         method = caller_locations(1, 1).first.base_label.split('_')
         method = "#{method[0].capitalize}-#{Fog::Hyperv.camelize(method[1..].join('_'))}"
 
@@ -174,32 +168,16 @@ module Fog::Hyperv
         require 'logging'
 
         @connections = {}
-        # FOG-27: the endpoint's self-reported names, kept from connect
-        # (see local_host_names). Empty until the endpoint connection
-        # stands — or forever, for a host that answers nothing — so the
-        # reader is always a list a caller can match against.
+        # The endpoint's self-reported names, kept from connect (see local_host_names); always a matchable list.
         @local_host_names = [].freeze
-        # Verifying the peer's certificate on an https endpoint is the default: the
-        # blanket no_ssl_peer_verification this used to hardcode was set when the
-        # alternative failed every self-signed listener outright, and over a routed
-        # path an unverified listener is only as trustworthy as the nearest router.
-        # hyperv_ssl_verify: false is the deliberate opt-out, and an unquoted 0
-        # read out of YAML is the Integer, which Ruby counts as truthy — the
-        # number has to be matched as itself and not only as its string. It is
-        # settled BEFORE the endpoint check below because the opt-out changes the
-        # answer: an unqualified name on https is otherwise refused for what its
-        # certificate would claim, and verification off means nothing is asked
-        # of the certificate.
+        # Peer certificate verification on https is the default; hyperv_ssl_verify: false (or a YAML 0) is the deliberate opt-out.
+        # It is settled before the endpoint check below because the opt-out changes what that check demands of the certificate.
         @hyperv_ssl_verify = case options.fetch(:hyperv_ssl_verify) { true }
                              when false, 0, /\A(false|f|no|0)\z/i then false
                              else true
                              end
 
-        # FOG-9: a host-shaped option is checked before it composes or carries
-        # an endpoint, by the same rule the connection path uses later. A value
-        # that survives to this point can name no shell metacharacter, no
-        # space, and no scheme surprise, and an unqualified name never reaches
-        # a TLS endpoint at all.
+        # A host-shaped option is validated before it composes or carries an endpoint, by the same rule the connection path uses later.
         @hyperv_endpoint = options[:hyperv_endpoint]
         if @hyperv_endpoint
           Fog::Hyperv::Utils::HostInput.validate_endpoint!(
@@ -219,12 +197,7 @@ module Fog::Hyperv
         @hyperv_client_key = options[:hyperv_client_key]
         @hyperv_key_pass = options[:hyperv_key_pass]
 
-        # What :negotiate actually speaks is NTLM — ruby-winrm wraps NTLM tokens in
-        # the Negotiate scheme and never attempts a Kerberos leg — and NTLM is
-        # deprecated by its vendor, with disabling it by default the stated end
-        # state. A realm answers the same need over Kerberos, and a client
-        # certificate over the transport that authenticates by certificate; both
-        # become the default transport when named and nothing else is.
+        # :negotiate speaks NTLM (deprecated by its vendor); a realm or client certificate becomes the default transport when named and nothing else is.
         transport = options[:hyperv_transport]
         if transport.is_a?(String)
           transport = transport.strip.downcase.to_sym
@@ -232,15 +205,7 @@ module Fog::Hyperv
         end
         @hyperv_transport = transport || (@hyperv_realm ? :kerberos : (@hyperv_client_cert ? :ssl : :negotiate))
 
-        # Everything past authentication is a conversation on the wire: opening a
-        # shell waits on a reply, a running command is collected in long-poll
-        # receives, and a shell that fails to open is tried again on a schedule.
-        # The winrm gem answers for a local network with those waits — 60 seconds
-        # to an operation, 70 to a receive, three retries ten seconds apart — and
-        # a path with hundreds of milliseconds of latency and real loss in it has
-        # no way to say so short of patching the gem. Unset leaves the gem's own
-        # answer; the gem also enforces that a receive outlives its operation and
-        # raises rather than silently cutting commands short.
+        # Wire-conversation tuning (shell-open wait, receive wait, retry schedule); unset leaves the winrm gem's own defaults.
         @hyperv_operation_timeout = integer_option(options, :hyperv_operation_timeout)
         @hyperv_receive_timeout = integer_option(options, :hyperv_receive_timeout)
         @hyperv_retry_limit = integer_option(options, :hyperv_retry_limit)
@@ -277,26 +242,11 @@ module Fog::Hyperv
         false
       end
 
-      # Does the Hyper-V install support clusters - i.e. is the machine joined
-      # to a failover cluster. Tri-state, memoised on the client for the
-      # session's life: a confident true and a permanent refusal (the
-      # namespace or class is simply not there — an answer the machine itself
-      # stated) are both remembered; a transport failure or any unrecognized
-      # refusal is indeterminate and answers nil WITHOUT memoising, so the
-      # next call re-asks. The probe is a live root/mscluster WQL round trip,
-      # and a host's membership does not change underneath a live client
-      # session any more than the identity this client already trusts for the
-      # connection's whole lifetime. What the memo means on purpose: a host
-      # that joins or leaves a cluster while this client lives keeps the
-      # confident answer it gave, and rebuilding the endpoint's client is the
-      # re-ask. The nil is what keeps a transient flap off the memo — a
-      # remembered "no cluster" through a link drop that clears seconds later
-      # is the failure mode the re-ask exists to avoid. Callers racing a cold
-      # client may each dial once; every later confident ask rides the memo.
-      # Mock does NOT memoise — its answer is a fixture read with no wire
-      # cost, and mock suites redefine this method to model gate flips.
-      # @return [Boolean, nil] true/false is the host's confident answer; nil
-      #   is "could not tell, ask again".
+      # Is the machine joined to a failover cluster? Tri-state and memoised on the client:
+      # a confident true, and a permanent refusal the machine itself stated (missing
+      # namespace/class), are remembered; a transport failure or unrecognized refusal
+      # answers nil WITHOUT memoising, so the next call re-asks.
+      # @return [Boolean, nil] true/false is the host's confident answer; nil is "could not tell, ask again".
       def supports_clusters?
         return @supports_clusters if instance_variable_defined?(:@supports_clusters)
 
@@ -305,14 +255,7 @@ module Fog::Hyperv
           @supports_clusters = run_wql('SELECT Name FROM MSCluster_ResourceGroup', _namespace: 'root/mscluster')[:name] && true
         rescue StandardError => e
           logger.debug "Cluster support checking failed with #{e.class}: #{e.message}"
-          # A machine without the cluster namespace refuses the same way every
-          # time, so that no is remembered — the stand-alone destroy gate
-          # stops paying a refused round trip on every attempt. A transport
-          # failure belongs to the LINK and answers nil: nothing is memoised,
-          # so the next call re-asks rather than answering "no cluster"
-          # through a drop that clears a second later. Anything unrecognized
-          # is indeterminate too — only a refusal the machine itself stated
-          # earns a memo.
+          # Only a refusal the machine itself stated earns a memo; a transport failure re-asks.
           return nil unless cluster_refusal_permanent?(e)
 
           @supports_clusters = false
@@ -321,19 +264,12 @@ module Fog::Hyperv
 
       private
 
-      # Whether a failed mscluster probe is the machine's own standing answer:
-      # the namespace or the class it was asked for is not there. The host
-      # states that in the shell's stderr, so it reads from the error message.
-      # Transport failures (winrm/http/errno classes, socket and timeout
-      # errors) match nothing here and so re-ask, as do anything unrecognized:
-      # only a refusal the machine itself stated earns the memo.
+      # Whether a failed mscluster probe is the machine's standing answer (namespace/class not there); anything else re-asks.
       def cluster_refusal_permanent?(error)
         error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010/i)
       end
 
-      # A form or a configuration file hands numbers over as strings, and the
-      # gem wants Integers and raises on anything else, so the answer says which
-      # option was wrong rather than quoting Ruby at the caller.
+      # Coerce an option to an Integer, naming the bad option rather than quoting Ruby at the caller.
       def integer_option(options, key)
         value = options[key]
         return if value.nil? || (value.respond_to?(:empty?) && value.empty?)
@@ -350,15 +286,7 @@ module Fog::Hyperv
         require 'fog/json'
       end
 
-      # The two capability questions live on Real because they ask a machine: #valid?
-      # reads Msvm_ComputerSystem over WMI and #supports_clusters? asks
-      # root/mscluster. A mocked client has no machine to ask, so it answered neither —
-      # not false, but no method at all — and a consumer that gates on
-      # respond_to?(:supports_clusters?) sent every mocked cluster down its
-      # stand-alone path. The cluster models were then testable while the code that
-      # decides whether to use them was not. Under a mock the honest equivalent of a
-      # probe is the fixture the request would have been served from, so that is what
-      # these read.
+      # Mock capability probes: with no machine to ask, these read the fixture the request would have been served from.
       #
       # @return [Boolean] would this host answer a management call
       def valid?
@@ -367,9 +295,7 @@ module Fog::Hyperv
         false
       end
 
-      # True for every mocked client, because the mock dataset describes a clustered
-      # host. A consumer that needs the stand-alone answer can not get it from these
-      # fixtures; it has to say so itself.
+      # True for every mocked client, because the mock dataset describes a clustered host.
       #
       # @return [Boolean] is this host joined to a failover cluster
       def supports_clusters?
@@ -380,11 +306,7 @@ module Fog::Hyperv
 
       def method_missing(method, *args)
         if requests.find { |_, k| k == method }
-          # handle_mock_response takes keyword arguments, and a request's arguments
-          # arrive here as a positional Hash, so they have to be splatted: passed
-          # through as-is, every request that has no Mock of its own raised
-          # "wrong number of arguments (given 1, expected 0)" instead of answering
-          # from its mock file.
+          # Request arguments arrive as a positional Hash and must be splatted into handle_mock_response's keywords.
           handle_mock_response(**(args.first || {}), _method: method)
         else
           super
@@ -402,9 +324,7 @@ module Fog::Hyperv
       private
 
       def handle_mock_response(_method: nil, **args)
-        # base_label is the bare method name on every supported Ruby — parsing the
-        # caller string broke on 3.4, which switched to 'Class#method' quoting
-        # while the old branch only changed format at 4.0.
+        # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
         _method ||= caller_locations(1, 1).first.base_label
 
         path = File.join File.dirname(__FILE__), 'compute', 'requests', 'mock_files', "#{_method}.json"

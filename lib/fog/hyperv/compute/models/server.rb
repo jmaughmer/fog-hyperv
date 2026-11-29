@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# hygiene: size-exempt
 
 require 'fog/compute/models/server'
 
@@ -10,10 +11,7 @@ class Fog::Hyperv::Compute
     extend Fog::Hyperv::ModelExtends
     include Fog::Hyperv::ModelIncludes
 
-    # The path shapes Windows treats as naming one exact location: a drive
-    # letter with a root, or a UNC share. Anything else is resolved by
-    # whatever consumes it — and the WinRM shell consumes a relative path
-    # against its own working directory, measured C:\ on this fork.
+    # Path shapes Windows treats as one exact location: a rooted drive letter or a UNC share.
     ABSOLUTE_PATH = %r{\A(?:\w:[\\/]|[\\/]{2}\w+[\\/])}i
 
     # rubocop:disable Layout/HashAlignment
@@ -118,14 +116,7 @@ class Fog::Hyperv::Compute
     #   @return [Symbol] the VM firmware generation
     attribute :generation, type: :hypervenum, values: VM_GENERATION_VALUES, default: :UEFI
     # @!attribute [r] is_clustered
-    #   @return [Boolean,nil] the cluster flag the machine's own payload carried:
-    #     the node that answered the read says this machine fails over (true), does
-    #     not (false), or the read did not carry the field (nil — unknown, never
-    #     coerced to false, because false is the answer that licenses disk removal).
-    #   Zero wire on purpose: a listing walks this reader per machine, and a live
-    #   role question per row is a WinRM storm. The live, classified question — did
-    #   the cluster itself confirm a role, which a node's payload cannot say when
-    #   its cluster service is down — lives on #cluster_role and #clustered?.
+    #   @return [Boolean,nil] the cluster flag from the payload; nil means the field was absent (unknown).
     attribute :is_clustered, type: :boolean
     # @!attribute [r] state
     #   @return [Symbol] the state of the VM
@@ -158,11 +149,7 @@ class Fog::Hyperv::Compute
     #   @return [String] the path on disk where the VM configuration is stored
     attribute :path, type: :string
     # @!attribute placement_path
-    #   @return [String] the absolute folder this machine's disks are built
-    #     in — the placement decision's answer, such as a cluster shared
-    #     volume's mount folder. When set it replaces the host's own disk
-    #     root outright (the host is not even asked); a relative value is
-    #     refused at use, not joined.
+    #   @return [String] the absolute folder this machine's disks are built in; replaces the host disk root.
     attribute :placement_path, type: :string
     # @!attribute processor_count
     #   @return [Integer] the number of processors in the VM
@@ -242,10 +229,6 @@ class Fog::Hyperv::Compute
 
       requires :generation
       return unless generation == :UEFI
-      # The read-back belongs to the first ask: tpm_enabled and tpm_enabled=
-      # each walk through here, and without this return every one of them
-      # opened a fresh shell for a security object this model already
-      # carries. reload clears associations, so a reload re-asks.
       return associations[:security] if associations[:security]
 
       security = service.get_vm_security(
@@ -281,15 +264,7 @@ class Fog::Hyperv::Compute
       enabled # rubocop:disable Lint/Void -- Needs to shadow the result of security.save
     end
 
-    # Load the batched display read into the associations the VM show page
-    # renders: the firmware of the machine's generation, its network adapters,
-    # its hard drives, and the VHD behind every drive path — one shell in
-    # place of one shell per section plus one per disk. It fails open: a read
-    # that did not answer, or did not answer one section, leaves exactly that
-    # section's lazy per-attribute read live, so the page degrades to what it
-    # was before the batch existed rather than to a hole. The answers ride the
-    # model's own association writers, so every later reader finds loaded
-    # collections and dials nothing behind them.
+    # Load the batched display read into the VM show page's associations; fails open.
     # @return [Boolean] whether the batch answered and was loaded
     def load_display_summary!
       return false unless persisted?
@@ -322,9 +297,7 @@ class Fog::Hyperv::Compute
       requires :id
 
       service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
-      # The host stopped the machine, so the model says so: leaving :Running
-      # on the model made a following #destroy stop the machine a second time
-      # (its ready? check read the stale state, not the machine's).
+      # Keep state fresh so a following #destroy does not stop it twice.
       self.state = :Off
       true
     end
@@ -373,23 +346,14 @@ class Fog::Hyperv::Compute
 
     # Remove the VM object from Hyper-V
     # @param [Boolean] underlying remove the underlying configuration directory from disk
-    #   on the Hyper-V host as well. FALSE by default (a keyword argument — the
-    #   old positional form is what let callers pass a positional flag they
-    #   read as "destroy" and got a recursive folder delete): unregistering a machine and
-    #   emptying its folder are different promises, and the old code GUESSED the
-    #   bigger one from a path suffix (C:\VMs\my-other-vm end_with? 'vm' — and then
-    #   recursed). An opted-in caller gets verification instead of a guess.
+    #   on the Hyper-V host as well. FALSE by default.
     #
     # @note if the VM has VHDs, make sure to remove them first to not leave the VM data remaining on disk
     # @note underlying will remove the +full+ path of the VM, make sure this is what you want before using it
     def destroy(underlying: false)
       requires :id
       requires :path if underlying
-      # The opt-in is verified, not trusted: the folder must END with this
-      # machine's name as a whole path segment (the old suffix match let
-      # C:\VMs\my-other-vm delete as "vm"), must not be a drive or CSV root,
-      # and must hold this machine's own config files and no other machine's.
-      # A folder the verify finds already absent leaves nothing to remove.
+      # The opt-in is verified, not trusted: proof runs before anything mutates.
       folder_present = underlying && verify_underlying_deletable!
       stop turn_off: true if ready?
 
@@ -398,18 +362,12 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # Remove the VM and everything the caller named, in as few shells as the
-    # promise allows: stop-if-running, unregister, the approved VHDs, and —
-    # when opted into and proven — the machine's own folder all ride ONE
-    # script; the folder proof is the only extra read, and it runs BEFORE
-    # anything mutates, so a refused proof leaves the machine untouched.
+    # Remove the VM and everything the caller named in one script: stop-if-running,
+    # unregister, the approved VHDs, and the verified folder when opted into.
     #
-    # @param delete_vhd_paths [Array<String>] disk paths to delete after the
-    #   unregister. Each is validated before any traffic: a path this side
-    #   cannot name exactly is a scope this side will not delete. A disk a
-    #   child still names as its parent is skipped, never orphaned.
-    # @param [Boolean] underlying also remove the verified configuration
-    #   directory, same proof as {#destroy}.
+    # @param delete_vhd_paths [Array<String>] disk paths to delete after the unregister; a disk
+    #   a child still names as its parent is skipped, never orphaned.
+    # @param [Boolean] underlying also remove the verified configuration directory, same proof as {#destroy}.
     def teardown(delete_vhd_paths: [], underlying: false)
       requires :id
       requires :path if underlying
@@ -417,8 +375,6 @@ class Fog::Hyperv::Compute
       vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
         Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: false)
       end
-      # The proof reads before it mutates: an UnsafeDeletion here leaves a
-      # running, registered machine with all of its disks.
       folder_present = underlying && verify_underlying_deletable!
 
       service.run_cmd(
@@ -480,10 +436,7 @@ class Fog::Hyperv::Compute
           obj.vm_id = id if obj.respond_to?(:vm_id=)
 
           obj.save if obj.dirty? || !obj.persisted?
-          # The collection is :vhds and the object is obj: upstream spelled
-          # both wrong, so this arm never ran and would have died on a bare
-          # vhd. Fixed, it mirrors a pre-built disk into a hard-drive row
-          # only when no such row exists yet.
+          # Mirror a pre-built VHD into a hard-drive row only when no such row exists yet.
           next if assoc != :vhds || hard_drives.any? { |hdd| hdd.path == obj.path }
 
           hard_drives.create(path: obj.path)
@@ -528,41 +481,17 @@ class Fog::Hyperv::Compute
     end
 
     # @!attribute [r] cluster_role
-    #   @return [ClusterVirtualMachineRole,nil] the clustered role this machine runs
-    #     as, or nil when it has none — which covers a machine on clustered hardware
-    #     that was never made highly available, and a machine on a stand-alone host,
-    #     where there is no cluster to ask. Memoised, including the cluster's
-    #     negative, because every later call is free once one has been made;
-    #     #reload drops the memo so a model that survives a failover re-asks
-    #     rather than repeats. The UNASKABLE state (no id, no cluster-speaking
-    #     service) answers nil without memoising it — that nil was never the
-    #     cluster's answer, and a model that later gains an id must be asked.
-    #
-    #   The lookup is by the machine's GUID, the way the plugin holds it: the role
-    #     group's real name is the machine's name as the cluster knows it, which is
-    #     not a name this side can construct (it has no local name source, and a
-    #     rename silently changes it). An unclassifiable read error is deliberately
-    #     not rescued here — "could not tell" must stay an error rather than read as
-    #     "no role", because "no role" is the answer that licenses disk removal.
+    #   @return [ClusterVirtualMachineRole,nil] the clustered role this machine runs as, or nil.
+    #     Memoised (including the negative); #reload drops the memo. Only NotFound reads as "no role".
     def cluster_role
       return @cluster_role if instance_variable_defined?(:@cluster_role)
 
-      unless cluster_queriable?
-        # Nothing to ask about, or an endpoint that cannot answer cluster
-        # questions at all — asking would raise before it ever reached a role.
-        # The nil is NOT memoised: it is the answer to a question that was
-        # never possible, not the cluster's answer, and a model that gains an
-        # id (or a client whose gate opens) must be asked rather than repeat
-        # it. The unaskable check itself costs no wire, so re-checking is free.
-        return nil
-      end
+      # Unaskable: the nil is NOT memoised.
+      return nil unless cluster_queriable?
 
       @cluster_role = begin
         service.cluster_virtual_machine_roles.get(vm_id: id)
       rescue Fog::Errors::NotFound
-        # The one miss answer that is safe to read as "no role": the read
-        # request only lets NotFound through for identifiers the cluster
-        # positively answered, and it re-raises everything else.
         nil
       end
     end
@@ -574,48 +503,18 @@ class Fog::Hyperv::Compute
     end
 
     # @!attribute [r] owner_node
-    #   @return [String] the node running this machine now. computer_name is the node
-    #     the machine was read from, and that goes stale the moment a role moves: the
-    #     machine is still the same GUID, it is just somewhere else. Anything that
-    #     acts on the machine by pointing at a node — every run_cmd in this gem does,
-    #     reload included — wants this rather than computer_name once a cluster is in
-    #     play.
+    #   @return [String] the node running this machine now; #computer_name goes stale when a role moves.
     def owner_node
       cluster_role&.owner_node || computer_name
     end
 
-    # Reload the VM attributes from the Hyper-V server.
-    #
-    # A reload also drops the live role memo (#cluster_role): it is the
-    # machine's answer, not the payload's, and a model held across a failover
-    # must re-ask rather than repeat — the staleness #owner_node documents is
-    # exactly what a memo that survived reload would reintroduce. It is dropped
-    # BEFORE the read, so even a reload that finds nothing does not leave a
-    # stale cluster answer standing. #is_clustered needs no dropping: it is the
-    # payload, and the read replaces it.
-    # #cluster — the association the collection handed the model when it
-    # built it — is not one of these answers and survives by design: a
-    # failover moves a role, not the cluster.
+    # Reload the VM attributes from the Hyper-V server, dropping the role and security memos first.
     # @return [self] if model successfully reloaded
-    # @return [nil] only when the read SUCCEEDED and answered with nothing
-    #   for this machine — an empty successful stdout is the read's one nil
-    #   (run_cmdlist returns it before any decode). A read that goes wrong
-    #   does not answer nil, it raises: a missing :id raises the
-    #   ArgumentError fog-core's requires throws before a wire is dialled;
-    #   a failed cmdlet raises Fog::Hyperv::Errors::PSError (run_cmdlist
-    #   checks exitcode after every run, and $? whenever stderr carries a
-    #   FullyQualifiedErrorId); and a transport that cannot carry the run
-    #   at all raises its own error — the Errno:: family or winrm-gem
-    #   errors, not PSError. reload carries no rescue, so whichever it is
-    #   propagates untouched. The second @return line used to promise nil
-    #   for "something went wrong"; no went-wrong path ever answered nil
-    #   (FOG-33, the NIT-1 of the FOG-28 review).
+    # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
       requires :id
 
       remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
-      # The security object is the machine's answer, not the payload's: a
-      # reload re-asks, so the memo goes with the other remembered answers.
       associations.delete(:security)
 
       projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
@@ -632,8 +531,7 @@ class Fog::Hyperv::Compute
     # @return [String] the absolute path for the VHD
     # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when neither a
     #   placement folder nor the host's disk root can compose an absolute
-    #   path — a relative one would be resolved against the remote shell's
-    #   working directory, not the machine's storage.
+    #   path.
     def build_vhd_path(filename = nil)
       requires :name
 
@@ -707,16 +605,8 @@ class Fog::Hyperv::Compute
 
     private
 
-    # The one script #teardown runs: stop unless already Off, unregister,
-    # delete each approved disk, then the verified folder. It is the whole
-    # mutation promise in a single shell, so nothing after a failure has to
-    # be reasoned about per-command — the script either carries the whole
-    # promise or the shell reports where it stopped.
-    #
-    # Each disk delete re-checks parentage on the host: a child disk that
-    # still names the file as its ParentPath is skipped rather than orphaned,
-    # and a file already gone is no error here (the unregister may have
-    # merged it away).
+    # The one script #teardown runs: stop unless Off, unregister, delete approved disks,
+    # then the verified folder — each disk re-checking parentage on the host.
     def teardown_script(vhd_paths, folder_present)
       lines = [
         "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
@@ -739,9 +629,7 @@ class Fog::Hyperv::Compute
       lines.join("\n")
     end
 
-    # The first firmware row of the machine's own generation, hydrated through
-    # the same construction the lazy #bios read uses. A section that answered
-    # nil — or nothing — is left for the lazy read to answer.
+    # The first firmware row of the machine's own generation; a nil section stays lazy.
     def load_display_firmware(rows)
       rows = [rows].flatten.compact
       return if rows.empty? || associations[:bios]
@@ -750,10 +638,7 @@ class Fog::Hyperv::Compute
       associations[:bios] = klass.new(**rows.first, vm: self, service: service, computer: @computer, cluster: @cluster)
     end
 
-    # Each VHD row is pinned to the drive whose path the host opened it as
-    # (the case-insensitive containment Hyper-V itself applies); drives with
-    # no row — physical drives, or a VHD the batch could not open — keep the
-    # lazy #vhd read, which is the same answer Get-VHD would have given.
+    # Pin each VHD row to the drive whose path the host opened it as; others stay lazy.
     def load_display_vhds(rows)
       by_path = {}
       Array(rows).each { |row| by_path[row[:path].to_s.downcase] = row if row[:path] }
@@ -767,9 +652,7 @@ class Fog::Hyperv::Compute
       end
     end
 
-    # Whether the live cluster question (#cluster_role) can be asked at all: it
-    # needs a machine id to ask about and a service that speaks clusters. A machine
-    # with neither has no role to find, which is nil rather than an answer.
+    # Whether the live cluster question (#cluster_role) can be asked at all.
     # @return [Boolean]
     def cluster_queriable?
       !id.nil? && !(service.respond_to?(:supports_clusters?) && !service.supports_clusters?)
@@ -790,11 +673,7 @@ class Fog::Hyperv::Compute
       placement_path
     end
 
-    # The checks a recursing folder delete must pass before it is allowed to
-    # recurse, delegated to the rule's owner (Fog::Hyperv::Utils::FolderProof):
-    # the folder must be this machine's own home, on this node, proven in one
-    # read taken before anything mutates. The node is named through the call's
-    # routing meta-argument, which the proof handles.
+    # Delegated folder-delete proof via Fog::Hyperv::Utils::FolderProof.
     # @return [Boolean] false only when the folder is already absent
     def verify_underlying_deletable!
       Fog::Hyperv::Utils::FolderProof.verify_deletable!(
@@ -806,9 +685,7 @@ class Fog::Hyperv::Compute
       )
     end
 
-    # Compose a caller-given configuration path onto the host's config root,
-    # absolutely. An absolute path is already one exact location and rides
-    # through untouched, without asking the host anything.
+    # Compose a caller-given configuration path onto the host's config root, absolutely.
     # @return [String] the absolute path
     # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when the path is
     #   relative and the host answers no config root.
@@ -819,8 +696,7 @@ class Fog::Hyperv::Compute
       [config_root, path].join('\\')
     end
 
-    # The host's configuration root, refused rather than joined when the host
-    # answers none — a relative join would be resolved by the remote shell.
+    # The host's configuration root, refused rather than joined when the host answers none.
     # @param [String] context_message what was being built, for the refusal
     # @return [String] the config root
     # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when there is no root

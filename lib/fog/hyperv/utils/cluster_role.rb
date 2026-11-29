@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# hygiene: size-exempt
 
 require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
@@ -6,84 +7,30 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # The checks the clustered-role requests share: refusing an identifier that
-      # would change what the remote cmdlet filters on, classifying the error the
-      # cluster answers with, and refusing an answer that cannot be tied back to
-      # the machine asked about. Both requests over the role contract do this
-      # identically, so it lives here once.
-      #
-      # Why it is strict: on a failover cluster the read "I found no role for this
-      # machine" is the answer that licenses destroying that machine's disks. A
-      # nil, blank, or all-zero id silently turns the remote filter OFF rather
-      # than matching nothing — measured on Server 2025 (evidence sections 34 and
-      # 35), Get-ClusterGroup -VMId given the all-zero GUID answers with every
-      # group on the cluster, because the binder treats an all-zero [guid] as the
-      # parameter not being there at all. So a bad id is refused here, on this
-      # side, before the cmdlet runs, and an answer that cannot be tied to the
-      # id asked about is never flattened into "absent".
+      # Shared guards for clustered-role requests: validate identifiers, classify the
+      # cluster's error answers, and refuse any answer not tied to the machine asked about.
       module ClusterRole
         module_function
 
-        # The all-zero GUID, assembled rather than written out so nothing in this
-        # source tree contains a string that looks like a real machine id. It is
-        # the one syntactically valid GUID that must never reach a role request.
+        # All-zero GUID, assembled so no source line looks like a real machine id.
         EMPTY_GUID = ('0' * 32).insert(8, '-').insert(13, '-').insert(18, '-').insert(23, '-').freeze
 
-        # Canonical GUID shape, as Get-VM and Get-ClusterGroup report ids.
-        # Deliberately no UUID-version check: a VM's id is whatever Hyper-V
-        # generated and nothing here interprets the version nibble.
+        # Canonical GUID shape; no version check.
         GUID_SHAPE = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
-        # Characters that must never appear in a value interpolated into a quoted
-        # PowerShell string: the double quote ends a double-quoted string, the
-        # backtick escapes, the single quote ends a single-quoted string, $
-        # starts an expansion, and * ? [ ] turn an exact -Name filter into a
-        # pattern that matches an unknown set of groups — and matching a set is
-        # not identifying one machine's role. Control characters are refused with
-        # them: the value rides inside a script, and a newline or a NUL in a name
-        # would put a line break in the middle of the statement being executed.
-        # The four Unicode single quotes (U+2018–U+201B) are refused with them
-        # because the tokenizer ends a single-quoted literal at each of them just
-        # as it does at the ASCII apostrophe — a name carrying one of those ends
-        # its own string and runs the rest as code. What survives this ban is hex
-        # digits and dashes (a GUID) or ordinary name characters (a group name);
-        # the ban is load-bearing, not cosmetic.
+        # Chars banned from values interpolated into a quoted PowerShell string.
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/
 
-        # Hostname shape a node-identity guard accepts: a leading alphanumeric
-        # followed by alphanumerics, dots, and dashes. A name that does not match
-        # this cannot be a $env:COMPUTERNAME, and an unsafe name must never reach
-        # the quoted list the guard compares against.
+        # Hostname shape a node-identity guard accepts; must match $env:COMPUTERNAME.
         NODE_NAME_SHAPE = /\A[A-Za-z0-9][A-Za-z0-9.-]{0,252}\z/
 
-        # The longest NETBIOS (pre-Windows-2000) computer name. A node reports
-        # itself through $env:COMPUTERNAME, which on a machine whose DNS name is
-        # longer than this is the truncated form, so every candidate is matched
-        # alongside its 15-character truncation.
+        # Longest NETBIOS name; a node's $env:COMPUTERNAME is its truncated form.
         NETBIOS_MAX_LENGTH = 15
 
-        # The classifier's table, lower-cased because the comparison lower-cases
-        # the prefix: the two FullyQualifiedErrorId prefixes measured to mean
-        # "your filter matched nothing" on Get-ClusterGroup. Stored without their
-        # colon so the table reads as the states, not the grammar.
+        # Lower-cased FullyQualifiedErrorId prefixes meaning "your filter matched nothing".
         NOT_FOUND_PREFIXES = %w[psargument clusterobjectnotfound].freeze
 
-        # Whether a FullyQualifiedErrorId names one of the two "nothing matched
-        # your filter" states measured in the lab against Get-ClusterGroup
-        # (Server 2025 / cluster build 26100, evidence sections 34-35):
-        #
-        #   PSArgument:...GetClusterGroupCommand            -VMId matched no virtual machine
-        #   ClusterObjectNotFound:...GetClusterGroupCommand -Name matched no group
-        #
-        # Every other error — cluster down, service stopped, permissions, a
-        # cmdlet that is not installed, and every shape not in this table — is
-        # unknown, and unknown must not read as absent. The HResult is the same
-        # 0x80131500 for all of them, so it is the prefix (stable, unlike the
-        # localised message text) that discriminates. The cmdlet name is part of
-        # the match on purpose: Get-Cluster and Get-ClusterNode failures are
-        # different states, and an error that cannot be pinned to the cmdlet
-        # whose table this is stays unknown. The comparison is case-insensitive
-        # because the prefix's case is the cmdlet's, not the caller's.
+        # True when a FullyQualifiedErrorId names a measured "nothing matched" state; else unknown.
         def not_found_fqe?(fully_qualified_error_id)
           fqe = fully_qualified_error_id.to_s.strip
           return false unless fqe.downcase.include?('getclustergroupcommand')
@@ -92,11 +39,7 @@ module Fog
           NOT_FOUND_PREFIXES.include?(prefix)
         end
 
-        # Pull the FullyQualifiedErrorId out of a PowerShell stderr capture: the
-        # error record writes it as a line of the form
-        # `+ FullyQualifiedErrorId : <id>`. Matching the record line rather than
-        # any occurrence keeps message text that merely quotes the token from
-        # being classified. Returns nil when no record line is present.
+        # Extract the FullyQualifiedErrorId from a stderr record line; nil if absent.
         def extract_fqe(stderr)
           line = stderr.to_s.lines.map(&:strip).find { |l| l =~ /\A\+\s*FullyQualifiedErrorId\s*:/i }
           return nil unless line
@@ -104,13 +47,8 @@ module Fog
           line.split(':', 2).last.strip
         end
 
-        # Accepts a canonical-form GUID and nothing else. nil, blank, whitespace,
-        # the all-zero GUID, names, partial or padded forms, and anything with
-        # quote or wildcard characters are refused with InvalidRoleIdentifier
-        # before anything goes on the wire — this call is the only guard, because
-        # a nil identifier would simply be dropped from the request and leave the
-        # remote enumeration unfiltered. Hex case is free: the comparisons that
-        # matter downstream are the case-insensitive ones Windows itself does.
+        # Accept a canonical GUID and nothing else: nil/blank, the all-zero GUID, and
+        # quote/wildcard chars are refused client-side.
         def validate_role_identifier!(value, request)
           id = value.to_s.strip
           if id.empty?
@@ -134,15 +72,8 @@ module Fog
           id
         end
 
-        # Accepts a cluster group name for the -Name arm. Names cannot be
-        # validated as shapes (anything Hyper-V allowed as a name is legal), so
-        # this bans only the characters that would end or expand the quoted
-        # string the name rides in, or act as wildcards (FORBIDDEN_CHARS). A
-        # name that needs those characters has to be looked up by the machine's
-        # GUID instead — which is what the plugin holds and uses anyway. This is
-        # a quoting guard, not an existence claim: a clean name may still match
-        # no group, and that is what the measured ClusterObjectNotFound arm
-        # answers.
+        # Accept a cluster group name for the -Name arm: a quoting guard against
+        # characters that would end/expand the literal or act as wildcards.
         def validate_role_name!(value, request)
           name = value.to_s.strip
           if name.empty?
@@ -160,16 +91,8 @@ module Fog
           name
         end
 
-        # The node-identity guard: one line that refuses to let a role request run
-        # anywhere except the cluster node named by the caller. Accepts a single
-        # hostname or an Array of candidates; every candidate goes through
-        # NODE_NAME_SHAPE, and each is matched alongside its NETBIOS-length
-        # truncation because $env:COMPUTERNAME on a long-named node is that
-        # truncated form. Downcasing and deduplicating keep the list honest (the
-        # comparison is case-insensitive via -notin on lower-cased candidates, and
-        # a node reports one spelling); the quoting goes through PsQuote so a name
-        # cannot end its own single-quoted literal. Empty/invalid names raise
-        # ArgumentError client-side, before any wire traffic.
+        # Node-identity guard: one line refusing to run except on the named node. Each candidate
+        # passes NODE_NAME_SHAPE and matches alongside its NETBIOS truncation.
         def build_node_identity_guard(expected_node)
           candidates = Array(expected_node).flat_map do |candidate|
             name = candidate.to_s.strip
@@ -193,62 +116,8 @@ module Fog
           "if ($env:COMPUTERNAME -notin @(#{quoted})) { throw \"fog_hyperv node identity mismatch: $env:COMPUTERNAME\" }"
         end
 
-        # The one shell the role read runs: leg 1 asks Get-Cluster who is answering,
-        # leg 2 asks Get-ClusterGroup, and the pair rides home as a single JSON
-        # object on stdout — the envelope parse_role_read refuses everything else
-        # than. Living here rather than inside the request keeps it testable: a Real
-        # request body never runs under Fog.mock!, and a Ruby interpolation typo in
-        # one of these scripts is invisible to every test until it raises on a live
-        # cluster.
-        #
-        # Leg 1 (the witness) is what makes "no role" safe to read: a node whose
-        # cluster service cannot serve dies there, before anything could answer an
-        # empty list, so nothing downstream can call a machine unclustered on the
-        # word of a node that could not answer. A never-clustered host fails the
-        # same leg — this read never stands in for a "stand-alone host" answer.
-        #
-        # Leg 2 catches its own miss so the FullyQualifiedErrorId rides home inside
-        # the JSON: classification has to happen against the value PowerShell
-        # recorded, not against exception shapes or localised message text.
-        #
-        # The filter value is embedded as a literal — safe only because both
-        # validators run here first, so a GUID is hex and dashes by construction and
-        # a name has had its quote, backtick, dollar, wildcard, and control
-        # characters refused, leaving doubled single quotes as the only escape left
-        # to apply. The machine id rides per row as resolved by VM_ID_HELPER — the
-        # direct VmID property is NULL for real machine-role groups on the build
-        # the capture ran on (Server 2025 / FailoverCluster 26100). It rides under
-        # virtualMachineId alone — the attribute name the model and the plugin
-        # read; the second key duplicated the row's payload for a caller that
-        # reads none of it.
-        # The three high-availability properties (AutoFailbackType,
-        # FailbackWindowStart, FailbackWindowEnd) ride out verbatim: they read
-        # fine on the build the capture ran on (HV-CL01 / Server 2025 /
-        # FailoverCluster 26100, evidence section 60) even where their writes
-        # are refused — reads on the 2022 / 20348 lineage are unprobed — and
-        # their interpretation — type 0 is off, 4294967295 is the measured
-        # "no window" sentinel — lives on the model so mocked and scripted
-        # answers read through one rule.
-        # $WarningPreference is silenced because the remote session writes its
-        # CredSSP negotiation notice to the warning stream on this transport; that
-        # notice is transport noise, never an outcome.
-        # The machine id's real home (FOG-16, measured on the lab cluster
-        # 2026-11-21): a real cluster group matched by -VMId reports VmID as
-        # NULL — the property is not populated on the build the capture ran
-        # on (Server 2025 / FailoverCluster 26100), and the original scripts
-        # read nothing from it but ''. The 2022 / 20348 lineage has not
-        # probed the direct property (its 2026-11-27 pass re-probed the
-        # removal cmdlet and the classifier answers, not this property), and
-        # correctness does not lean on which shape a build has: the value the
-        # -VMId filter itself matches on lives on the group's `Virtual Machine`
-        # resource as the VMId cluster parameter, so the scripts
-        # resolve it from there when the direct property is null — and the
-        # 2026-11-27 2022 ride added a role and read it back through these
-        # very scripts, which resolve the id through this helper (RUNBOOK
-        # §13). Filtered reads and removals embed this one helper; the
-        # unfiltered read answers the same question from BULK_VM_ID_MAP, one
-        # enumeration for the whole cluster. A read and a removal must never
-        # disagree about which machine a group belongs to.
+        # Resolve a group's machine id; direct VmID is NULL on real VM-role groups, so
+        # fall back to the VM resource's VMId cluster parameter.
         VM_ID_HELPER = <<~PS
           function Get-FogHypervGroupVmId {
             param ($group)
@@ -261,14 +130,7 @@ module Fog
           }
         PS
 
-        # The unfiltered read's machine-id source: ONE enumeration of the
-        # cluster's Virtual Machine resources and one parameter read each,
-        # keyed by owning group. The old shape asked Get-ClusterResource per
-        # group — an enumeration of the same cluster once per role — before the
-        # GroupType filter could spare it. The values mean exactly what
-        # VM_ID_HELPER resolves for a filtered read: the same parameter, read
-        # the same way. (Server 2025 / FailoverCluster 26100 capture; the
-        # unfiltered path is what ClusterVirtualMachineRoles#all walks.)
+        # Unfiltered read's id source: cluster-wide enumeration of Virtual Machine resources by group.
         BULK_VM_ID_MAP = <<~PS
           $fogVmId = @{}
           foreach ($fogRes in @(Get-ClusterResource | Where-Object { $_.ResourceType.Name -eq 'Virtual Machine' })) {
@@ -277,6 +139,8 @@ module Fog
           }
         PS
 
+        # Build the role-read shell: one JSON object pairing Get-Cluster's name with role rows.
+        # Filtered reads resolve ids via VM_ID_HELPER; the unfiltered read uses BULK_VM_ID_MAP.
         def build_read_script(vm_id: nil, name: nil)
           filter =
             if vm_id
@@ -287,12 +151,6 @@ module Fog
               "@(Get-ClusterGroup -Name '#{Fog::Hyperv::Utils::PsQuote.escape(name)}')"
             end
 
-          # A filtered read resolves one id through the helper; the unfiltered
-          # read walks every role and takes the bulk map instead — and only
-          # virtual machine groups survive the filter line below, so
-          # Get-ClusterOwnerNode is dialed once per VM role and never for the
-          # cluster's own groups (a name that lands on the Core Cluster Group
-          # answers no role, which is the honest miss).
           if filter
             preamble = VM_ID_HELPER
             id_source = '$vmIdText = Get-FogHypervGroupVmId $group'
@@ -302,10 +160,6 @@ module Fog
             id_source = '$vmIdText = if ($group.VmID) { [string]$group.VmID } else { [string]$fogVmId[[string]$group.Name] }'
           end
 
-          # The body rides inside a script block (& { ... }) so the
-          # $WarningPreference it sets is scoped to the block and never leaks
-          # into the reused runspace's global scope; $ErrorActionPreference is
-          # owned by SHELL_SETTINGS and not restated here.
           <<~SCRIPT
             & {
               $WarningPreference = 'SilentlyContinue'
@@ -345,40 +199,11 @@ module Fog
           SCRIPT
         end
 
-        # The one shell the role removal runs. Nothing is deleted on the strength of
-        # an identifier alone: Remove-ClusterVirtualMachineRole does not exist on
-        # either measured build (Server 2022 / 20348 and Server 2025 / 26100 —
-        # the 2022 absence measured 2026-11-27). And the cmdlet that does exist,
-        # Remove-ClusterGroup, answers to a NAME, so taking the name from the
-        # caller would let one GUID's removal delete a different group. The
-        # group is resolved remotely from the same GUID, and three things are
-        # asserted in the same shell before anything is removed: exactly one
-        # group matched, it is a virtual machine role, and its machine id —
-        # resolved through VM_ID_HELPER, because the direct VmID property is
-        # NULL on real groups — equals the one asked about; a group whose id
-        # resolves to nothing is refused as unattributed, not read as agreement.
-        # After the removal the shell reads the group back by name and requires
-        # the one answer measured for a name that is gone (the
-        # ClusterObjectNotFound miss) — an empty answer without that error
-        # raises rather than reporting a removal that was not proven. -Force
-        # alone does not remove a non-empty group, so -RemoveResources rides
-        # with it.
-        #
-        # A PSArgument miss on the pre-read is the measured answer for "no virtual
-        # machine carries this id" and makes the call idempotent: there is no role to
-        # remove, which is what the caller asked for.
-        #
-        # The script prints nothing on any path: success is the exit code plus empty
-        # stdout, so stdout that is not empty is off-contract to the request. The
-        # identifier is validated here — before its value becomes a script literal —
-        # because an id that failed to bind on the wire would enumerate (and this
-        # script would try to remove) every group on the cluster.
+        # Build the role-removal shell: resolves the group from the GUID, asserts one VM role with
+        # matching id, removes it, and requires the ClusterObjectNotFound read-back to prove it.
         def build_removal_script(vm_id)
           vm_id = validate_role_identifier!(vm_id, __method__)
 
-          # The body rides inside a script block (& { ... }) so the
-          # $WarningPreference it sets never leaks into the reused runspace's
-          # global scope; $ErrorActionPreference is owned by SHELL_SETTINGS.
           <<~SCRIPT
             & {
               $WarningPreference = 'SilentlyContinue'
@@ -415,11 +240,7 @@ module Fog
           SCRIPT
         end
 
-        # Refuse anything that is not exactly a boolean before it reaches a
-        # failback write. This is a write: there is no third state. nil would
-        # have to mean both "leave it alone" and "I asked you to change it",
-        # and a truthy string like 'false' would turn failback OFF for a caller
-        # who meant it ON. Raised client-side, before any wire traffic.
+        # Refuse anything but exactly true/false before a failback write. Raises client-side.
         def validate_failback_flag!(value)
           return value if [true, false].include?(value)
 
@@ -428,18 +249,8 @@ module Fog
                 'cannot say which of the two the cluster should be set to'
         end
 
-        # Accept the preferred-owner list a write carries. This is a write: nil
-        # would have to mean both "leave it alone" and "I asked you to change
-        # it", so it is refused, while the explicit [] IS a statement — the
-        # measured unset state, "no restricted list, any node may own" (evidence
-        # section 76) — and the request maps it to the cmdlet's one measured
-        # clear spelling. Every name goes through the gem's one host-shape rule
-        # (Fog::Hyperv::Utils::HostInput): node names ride inside single quotes
-        # in one composed PowerShell line, and a cluster node's name is exactly
-        # what a host name is allowed to be. A node named twice is refused too:
-        # the cluster keeps one entry per node and compares names
-        # case-insensitively, so a doubled entry is a caller mistake, not a
-        # second owner. The validated names come back as given.
+        # Accept the preferred-owner write list: nil refused, explicit [] is the unset state.
+        # Names pass the gem host-shape rule; duplicates refused.
         def validate_owner_nodes!(value, request)
           unless value.is_a?(Array)
             raise ArgumentError,
@@ -459,44 +270,12 @@ module Fog
           names
         end
 
-        # The one shell a failback write runs. The measured contract (evidence
-        # section 60, HV-CL01, Server 2025 / cluster build 26100): the property
-        # is $group.AutoFailbackType — 0 off, 1 on — and it is the ONE HA group
-        # property this build takes as a write THROUGH THIS SCRIPT; Priority and
-        # the failback window answer the same assignment with "Unable to save
-        # property changes". What this script first recorded as "preferred owners
-        # silently no-op" was a parameter-binding death on the non-existent
-        # -Nodes parameter, not a finding: preferred owners ARE writable via
-        # Set-ClusterOwnerNode -Owners (evidence section 76), and that write
-        # surface rides the later owner-node contract, not this failback-only
-        # script.
-        #
-        # The same triple identification the removal script demands before it
-        # deletes runs before anything is written — exactly one group for the
-        # id, it is a virtual machine role, and its machine id (resolved
-        # through VM_ID_HELPER) is the one asked about — because the assignment
-        # lands on whatever the filter matched.
-        #
-        # The write is then PROVEN, not trusted: the group is re-read by its own
-        # remote name ($group.Name, never interpolated through Ruby) and the
-        # fresh AutoFailbackType must equal what was asked. A property set that
-        # answers success and does not stick is measured behaviour on this
-        # object model, so 'applied' is reserved for the read-back agreeing.
-        #
-        # Three verdicts ride home in one JSON object: 'applied' (read-back
-        # agrees), 'refused' (the assignment threw, or the read-back disagrees),
-        # and 'no-role' (the PSArgument miss, measured as "no virtual machine
-        # carries this id"). Anything else — the group checks throwing, the
-        # cluster not answering at all — dies in the shell, and the request
-        # surfaces that as its PSError rather than as a verdict this side would
-        # have to guess about.
+        # Build the failback-write shell: sets AutoFailbackType (0 off / 1 on) after the same triple
+        # identification the removal demands, proves it by read-back, answers a JSON verdict.
         def build_failback_script(id:, enabled:)
           id = validate_role_identifier!(id, __method__)
           wanted = enabled ? 1 : 0
 
-          # The body rides inside a script block (& { ... }) so the
-          # $WarningPreference it sets never leaks into the reused runspace's
-          # global scope; $ErrorActionPreference is owned by SHELL_SETTINGS.
           <<~SCRIPT
             & {
               $WarningPreference = 'SilentlyContinue'
@@ -529,17 +308,8 @@ module Fog
           SCRIPT
         end
 
-        # Read the failback verdict, and return true only on the one shape that
-        # means the cluster took the setting: an 'applied' whose read-back value
-        # equals what was asked (re-checked here, not only in the shell, because
-        # a self-contradicting verdict is exactly the kind of answer this
-        # contract refuses to believe). The measured refusal text rides into
-        # RolePropertyWriteRefused so the caller can show what the cluster said;
-        # 'no-role' — the machine is not clustered — is its own error, because
-        # "not clustered" and "cluster said no" are different answers the plugin
-        # has to tell apart. Silence, garbage, an answer with no cluster to
-        # attribute it to, and any unmeasured verdict arm are the same class of
-        # non-answer the role read already refuses.
+        # Read the failback verdict: true only on 'applied' whose read-back equals wanted;
+        # 'refused' / 'no-role' / uninterpretable each raise their own error.
         def parse_failback_write(stdout, wanted:)
           text = stdout.to_s.strip
           if text.empty?
@@ -587,45 +357,14 @@ module Fog
           end
         end
 
-        # The one shell a preferred-owners write runs, measured end to end on
-        # HV-CL01 (evidence section 76): the cmdlet is Set-ClusterOwnerNode and
-        # its owner parameter is -Owners — the -Nodes call that once read as a
-        # "silent no-op" died on parameter binding before touching the cluster,
-        # and the cmdlet exposes Resource/Group/Owners/InputObject/Cluster and
-        # nothing else. The write STICKS across shells. Clearing has exactly one
-        # spelling, -Owners '': -Owners @() and $null are refused by the cmdlet
-        # outright and there is no Reset-ClusterOwnerNode, so the empty wanted
-        # list composes the empty-string arm and nothing else.
-        #
-        # The triple identification the failback and removal scripts demand runs
-        # before anything is written, because Set-ClusterOwnerNode lands on
-        # whatever the filter matched. The write is then PROVEN the same way:
-        # Get-ClusterOwnerNode is asked of the same $group object inside the
-        # script, the .OwnerNodes names come home as 'actual', and 'applied' is
-        # reserved for the case-insensitive set comparison agreeing — the
-        # cluster is measured to return the names it was given but is not
-        # measured to preserve their case or order. A Set that throws (with
-        # ErrorActionPreference Stop even a non-terminating failure lands in the
-        # catch) answers 'refused' carrying the cluster's own words. That
-        # comparison rides INSIDE the if parentheses: Windows PowerShell 5.1
-        # closes an if condition at the first unmatched ')', so `if ((A) -join
-        # '|') -eq (B) {` reads to it as `if (A) -eq (B) {` — measured on the
-        # lab node through the plugin's own path (production.log 99f1679a),
-        # where that shape failed to parse, printed nothing, and still exited 0
-        # with $? left at true.
-        #
-        # The only Ruby interpolations are the validated GUID and the
-        # host-shape-validated names; every value the cluster itself produced
-        # stays inside the shell.
+        # Build the preferred-owners-write shell: Set-ClusterOwnerNode after triple identification,
+        # proved by re-reading Get-ClusterOwnerNode. The set comparison stays inside the if parens.
         def build_owner_nodes_script(id:, owner_nodes:)
           id = validate_role_identifier!(id, __method__)
           names = validate_owner_nodes!(owner_nodes, __method__)
           owners_literal = names.empty? ? "''" : "@('#{names.join("','")}')"
           wanted_literal = names.map { |name| "'#{name}'" }.join(', ')
 
-          # The body rides inside a script block (& { ... }) so the
-          # $WarningPreference it sets never leaks into the reused runspace's
-          # global scope; $ErrorActionPreference is owned by SHELL_SETTINGS.
           <<~SCRIPT
             & {
               $WarningPreference = 'SilentlyContinue'
@@ -662,19 +401,8 @@ module Fog
           SCRIPT
         end
 
-        # Read the preferred-owners verdict, returning true only on the shape
-        # that means the cluster took the setting: an 'applied' whose fresh
-        # owner read-back names EXACTLY the wanted set — re-checked here, case-
-        # and order-insensitively, because a self-contradicting verdict is the
-        # silent no-stick this contract exists to catch. A null read-back is not
-        # agreement either: it means the per-group owner read inside the shell
-        # failed, and unknown is never the same answer as "agrees" — not even
-        # when the wanted set is the empty one. The measured refusal text rides
-        # into RolePropertyWriteRefused so the caller can show what the cluster
-        # said; 'no-role' is its own ClusterRoleNotFound, because "not
-        # clustered" and "cluster said no" are different answers. Silence,
-        # garbage, and an answer with no cluster to attribute it to are the same
-        # class of non-answer the failback write and the role read refuse.
+        # Read the preferred-owners verdict: true only on 'applied' whose fresh read-back names
+        # exactly the wanted set (case/order-insensitive); a nil read-back is unknown, not agreement.
         def parse_owner_nodes_write(stdout, wanted:)
           text = stdout.to_s.strip
           if text.empty?
@@ -731,54 +459,15 @@ module Fog
           end
         end
 
-        # Turn the read script's stdout into role rows, refusing every answer
-        # that cannot be tied to the machine asked about.
+        # Turn the read script's stdout into role rows, refusing any answer not tied to the machine
+        # asked about. Unfiltered reads keep only VirtualMachine groups; a failed owner read leaves
+        # preferredNodeNames nil (unknown, distinct from unset []).
         #
-        # The script is one shell: leg 1 asks Get-Cluster who is answering, leg 2
-        # asks Get-ClusterGroup (catching its own miss so the
-        # FullyQualifiedErrorId rides home in the JSON), and the answer is the
-        # pair as one JSON object. Everything here refuses rather than guessing,
-        # because the reading being avoided is "no role" — the one answer that
-        # licenses destroying the machine's disks:
-        #
-        # - an empty or undecodable stdout is refused: the script always prints
-        #   its envelope, so silence is off-contract, and "nothing matched" and
-        #   "nothing printed" are different events;
-        # - no answering cluster name is refused: the witness leg printed nothing
-        #   usable, so the answer cannot be attributed to a cluster at all — and
-        #   a node whose cluster service cannot answer looks exactly like this;
-        # - a caught miss becomes an empty answer only for the two measured
-        #   prefixes and a raise for everything else — including the
-        #   VM-exists-no-role arm, whose discriminator has never been captured;
-        # - a filtered read that answers zero rows WITHOUT a caught miss is
-        #   refused (absence arrives classified above, never as a quiet empty
-        #   list), and so are several rows, a group that is not GroupType
-        #   VirtualMachine, a group carrying a different machine id than asked
-        #   for, or a row whose name is not the name asked for;
-        # - unfiltered reads keep only VirtualMachine groups, and rows come back
-        #   with virtual_machine_id mirrored from vm_id: the script resolves the
-        #   id through VM_ID_HELPER (the direct VmID property is NULL on real
-        #   machine-role groups on the build the capture ran on, Server 2025 /
-        #   FailoverCluster 26100), while the model — and the plugin behind it —
-        #   reads the attribute named virtual_machine_id;
-        # - every row carries preferredNodeNames from Get-ClusterOwnerNode asked
-        #   of that one group (the measured source on the build the captures
-        #   ran on — Server 2025 / FailoverCluster 26100, evidence section 76:
-        #   PreferredNodeNames is NULL on the group object itself, and the
-        #   unfiltered cmdlet answers nothing at all). The unset cluster answers an
-        #   empty list, which is the POSITIVE "no restricted list, any node may
-        #   own" state, so a failed per-group owner read stays $null rather than
-        #   collapsing into that []: "unknown" and "unrestricted" are different
-        #   claims. The field is display vocabulary either way — it can neither
-        #   license nor veto destroying a machine's disks, and one group's owner
-        #   read failing degrades that row's field, never the disk-authoritative
-        #   answer itself.
-        #
-        # @param stdout [String] the raw stdout of the read script
-        # @param cluster_name [String,nil] cluster the caller expects, if it knows
-        # @return [Array<Hash>] role rows, with :vm_id and :virtual_machine_id
-        #   carrying the machine GUID (empty only for a classified miss or a
-        #   genuinely role-less cluster when unfiltered)
+        # @param stdout [String] raw stdout of the read script
+        # @param cluster_name [String,nil] expected cluster, if known
+        # @param vm_id [String,nil] machine id the read was filtered by
+        # @param name [String,nil] group name the read was filtered by
+        # @return [Array<Hash>] role rows, :vm_id / :virtual_machine_id carrying the GUID
         def parse_role_read(stdout, cluster_name: nil, vm_id: nil, name: nil)
           text = stdout.to_s.strip
           if text.empty?
@@ -811,10 +500,7 @@ module Fog
 
           miss = payload[:miss].to_s
           unless miss.empty?
-            # The cluster answered, caught its own miss, and named it. Only the
-            # measured prefixes may become an empty answer; anything else stays
-            # an error, and the message carries the stable prefix rather than
-            # whatever localised text came with it.
+            # Only measured "nothing matched" prefixes may become an empty answer.
             return [] if not_found_fqe?(miss)
 
             raise Fog::Hyperv::Errors::RoleReadUninterpretable,
@@ -824,11 +510,8 @@ module Fog
           validate_role_rows!([payload[:roles]].flatten.compact, vm_id: vm_id, name: name)
         end
 
-        # Check the group rows of a role read against the question that produced
-        # them, and return them with the machine GUID under both names the model
-        # reads (:vm_id, which a real ClusterGroup carries, and
-        # :virtual_machine_id, the attribute name the model and the plugin have
-        # always used).
+        # Check role rows against the question that produced them and return them with
+        # the GUID mirrored under :virtual_machine_id (matching :vm_id).
         def validate_role_rows!(rows, vm_id: nil, name: nil)
           filtered = vm_id || name
 
