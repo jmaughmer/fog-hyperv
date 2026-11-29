@@ -65,6 +65,10 @@ class UnitPowershellAstTest < Minitest::Test
                   )
     assert_parses 'ClusterCapacity.build_read_script',
                   Fog::Hyperv::Utils::ClusterCapacity.build_read_script
+    # The folder-proof read behind destroy(underlying:): the path rides as a
+    # single-quoted literal, exactly as the proof renders it.
+    assert_parses 'FolderProof::FOLDER_PROOF_SCRIPT',
+                  format(Fog::Hyperv::Utils::FolderProof::FOLDER_PROOF_SCRIPT, path: "'C:\\VMs\\web1'")
     assert_parses 'ClusterRole.build_read_script',
                   Fog::Hyperv::Utils::ClusterRole.build_read_script(
                     # vm_id passes validate_role_identifier! — a canonical GUID,

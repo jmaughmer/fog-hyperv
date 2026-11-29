@@ -695,59 +695,20 @@ class Fog::Hyperv::Compute
       placement_path
     end
 
-    # The checks a recursing folder delete must pass before it is allowed
-    # to recurse, and the one read they need: exists and contents in a
-    # single script. Attribution is the plugin rule moved home — the folder
-    # belongs to this machine only if it holds a .vmcx of THIS machine's
-    # name or GUID and no config file of any other machine. Anything the
-    # read cannot answer (error, shape fog does not know) refuses: the
-    # caller licensed the delete, and no answer licenses it.
+    # The checks a recursing folder delete must pass before it is allowed to
+    # recurse, delegated to the rule's owner (Fog::Hyperv::Utils::FolderProof):
+    # the folder must be this machine's own home, on this node, proven in one
+    # read taken before anything mutates. The node is named through the call's
+    # routing meta-argument, which the proof handles.
     # @return [Boolean] false only when the folder is already absent
     def verify_underlying_deletable!
-      folder = path.to_s
-      segment = folder.split(%r{[/\\]+}).last.to_s
-      if segment.empty? || !segment.casecmp(attributes[:name].to_s).zero?
-        raise Fog::Hyperv::Errors::UnsafeDeletion,
-              "refusing to delete #{folder.inspect} as the config folder of #{attributes[:name].inspect}: " \
-              'its last path segment is not the machine name'
-      end
-      if folder.match?(%r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}) || folder.match?(%r{\A[A-Za-z]:[\\/]+ClusterStorage[\\/]+[^\\/]+\z}i)
-        raise Fog::Hyperv::Errors::UnsafeDeletion,
-              "refusing to recurse into #{folder.inspect}: a drive root or cluster-shared-volume root " \
-              'holds more machines than the one being destroyed'
-      end
-
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(folder)
-      script = "$fogPath = #{quoted}; " \
-               "if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' } " \
-               "else { 'NAMES:' + ((Get-ChildItem -LiteralPath $fogPath -Force -Recurse | " \
-               "ForEach-Object { $_.FullName.Substring($fogPath.Length + 1) }) -join ';') }"
-      # The node is named through the CALL's routing meta-argument, never as
-      # a cmdlet argument: a raw script rendered with a loose ComputerName
-      # binds that name to nothing and the measured node answers the proof
-      # read with an empty stdout — no answer, which this rule refuses on.
-      answer = service.run_cmd(script, _target_computer: computer_name, _skip_json: true).stdout.to_s.strip
-      return false if answer == 'ABSENT'
-      unless answer.start_with?('NAMES:')
-        raise Fog::Hyperv::Errors::UnsafeDeletion,
-              "refusing to delete #{folder.inspect}: the contents read answered #{answer[0, 60].inspect}, " \
-              'not the shape this rule understands'
-      end
-
-      names = answer.delete_prefix('NAMES:').to_s.split(';').map { |n| n.strip.downcase }.reject(&:empty?)
-      configs = names.select { |n| n.end_with?('.vmcx', '.vmrs') }
-      attributed = [attributes[:id].to_s.downcase, attributes[:name].to_s.downcase]
-      config_base = lambda { |n| n.split(%r{[/\\]}).last.to_s.sub(/\.(?:vmcx|vmrs)\z/, '') }
-      foreign = configs.reject { |n| attributed.include?(config_base.call(n)) }
-      unless foreign.empty?
-        raise Fog::Hyperv::Errors::UnsafeDeletion,
-              "refusing to delete #{folder.inspect}: another machine's config file lives in it (#{foreign.first})"
-      end
-      unless configs.any? { |n| n.end_with?('.vmcx') && attributed.include?(config_base.call(n)) }
-        raise Fog::Hyperv::Errors::UnsafeDeletion,
-              "refusing to delete #{folder.inspect}: the folder holds no config file of this machine"
-      end
-      true
+      Fog::Hyperv::Utils::FolderProof.verify_deletable!(
+        service: service,
+        folder: path.to_s,
+        name: attributes[:name],
+        id: attributes[:id],
+        computer_name: computer_name
+      )
     end
 
     # Compose a caller-given configuration path onto the host's config root,

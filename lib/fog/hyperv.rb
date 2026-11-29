@@ -199,6 +199,7 @@ module Fog
       autoload :ContainedPath, File.expand_path('hyperv/utils/contained_path', __dir__)
       autoload :DestructivePath, File.expand_path('hyperv/utils/destructive_path', __dir__)
       autoload :FilePull, File.expand_path('hyperv/utils/file_pull', __dir__)
+      autoload :FolderProof, File.expand_path('hyperv/utils/folder_proof', __dir__)
       autoload :HostInput, File.expand_path('hyperv/utils/host_input', __dir__)
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
       autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)

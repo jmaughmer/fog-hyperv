@@ -9,9 +9,9 @@ require 'fog/hyperv/compute/models/server'
 # suffix: a VM named vm stored under C:\VMs\my-other-vm matched end_with? and
 # had the WRONG folder deleted, recursively. The default is now the smaller
 # promise, and the opt-in is verified rather than trusted: the folder must end
-# with the machine's name as a whole segment, must not be a root, and must
-# hold this machine's own config files and no other machine's — read in one
-# script before anything mutates.
+# with the machine's name as a whole segment, must not be a root, must not be a
+# junction/symlink or hidden location, and must hold this machine's own config
+# files and no other machine's — read in one script before anything mutates.
 class UnitServerDestroyTest < Minitest::Test
   class FakeCompute
     attr_reader :calls
@@ -19,7 +19,7 @@ class UnitServerDestroyTest < Minitest::Test
 
     def initialize
       @calls = []
-      @contents_answer = 'NAMES:web1.vmcx;web1.vmrs'
+      @contents_answer = 'NAMES:web1.vmcx|web1.vmrs'
     end
 
     def run_cmd(script, **options)
@@ -130,14 +130,51 @@ class UnitServerDestroyTest < Minitest::Test
     assert_empty @service.calls
   end
 
+  # A trailing separator on a CSV volume folder is the same volume: the root
+  # rule matches with the separators included, and it refuses before any
+  # read is even dialled.
+  def test_underlying_refuses_a_cluster_shared_volume_root_with_a_trailing_separator
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
+      build_server(name: 'Volume1', path: 'C:\ClusterStorage\Volume1\').destroy(underlying: true)
+    end
+
+    assert_empty @service.calls, 'the root refusal precedes even the proof read'
+  end
+
   # Another machine's config file in the folder means the folder holds more
   # than the machine being destroyed — no read answer licenses that delete.
   def test_underlying_refuses_a_folder_holding_another_machines_config
     server = build_server
-    @service.contents_answer = 'NAMES:web1.vmcx;other1.vmcx'
+    @service.contents_answer = 'NAMES:web1.vmcx|other1.vmcx'
 
     assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
     assert_equal [:read], call_kinds, 'the failed proof read once and mutated nothing'
+  end
+
+  # Attribution is exact on the base name: Xweb1 is not web1 with a
+  # separator-tolerant match, and a trailing separator on the folder must not
+  # turn the check into a prefix or suffix one.
+  def test_underlying_refuses_a_config_name_that_merely_ends_with_the_machine_name
+    server = build_server(path: 'C:\VMs\web1\\')
+    @service.contents_answer = 'NAMES:web1.vmcx|Xweb1.vmcx'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds
+  end
+
+  # A trailing separator names the same folder, and doubled separators inside
+  # the path name it too: the segment check reads segments, not characters, so
+  # neither shape refuses and neither one is mistaken for a root.
+  def test_underlying_accepts_the_same_folder_written_with_extra_separators
+    server = build_server(path: 'C:\VMs\web1\\')
+
+    assert server.destroy(underlying: true)
+    assert_equal %i[read remove_vm remove_item], call_kinds
+
+    server = build_server(path: 'C:\VMs\\\\web1')
+
+    assert server.destroy(underlying: true)
+    assert_equal %i[read remove_vm remove_item], call_kinds
   end
 
   # The folder must positively hold THIS machine's config: a folder of nobody's
@@ -156,6 +193,54 @@ class UnitServerDestroyTest < Minitest::Test
   def test_underlying_refuses_when_the_read_answers_garbage
     server = build_server
     @service.contents_answer = 'Cannot find path because it does not exist'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds
+  end
+
+  # A folder that IS a junction or symlink holds no bytes of its own — its
+  # target does — so the recursive delete is voided before it starts.
+  def test_underlying_refuses_a_folder_that_is_a_reparse_point
+    server = build_server
+    @service.contents_answer = 'KEEP:REPARSE'
+
+    error = assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+
+    assert_match(/junction or symlink/, error.message)
+    assert_equal [:read], call_kinds, 'nothing was unregistered and nothing was deleted'
+  end
+
+  # A hidden folder is a default or system location, not a machine's placed
+  # home, so its recursive delete is voided too.
+  def test_underlying_refuses_a_hidden_folder
+    server = build_server
+    @service.contents_answer = 'KEEP:HIDDEN'
+
+    error = assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+
+    assert_match(/hidden/, error.message)
+    assert_equal [:read], call_kinds
+  end
+
+  # PS 5.1 Remove-Item -Recurse deletes THROUGH a child junction into its
+  # target, so a reparse on any nested entry voids the recursion even when the
+  # folder itself is a plain folder.
+  def test_underlying_refuses_a_folder_holding_a_nested_reparse_point
+    server = build_server
+    @service.contents_answer = 'KEEP:NESTED-REPARSE'
+
+    error = assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+
+    assert_match(/nested entry/, error.message)
+    assert_equal [:read], call_kinds
+  end
+
+  # A KEEP verdict this rule has no reason recorded for is still a KEEP: an
+  # unknown reason refuses exactly like a known one rather than defaulting to
+  # a delete.
+  def test_underlying_refuses_an_unknown_keep_verdict
+    server = build_server
+    @service.contents_answer = 'KEEP:SOMETHING-NEW'
 
     assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
     assert_equal [:read], call_kinds
@@ -183,42 +268,48 @@ class UnitServerDestroyTest < Minitest::Test
     assert_equal %i[read remove_vm remove_item], call_kinds
   end
 
-  # The measured shape of a modern Hyper-V config folder: the .vmcx is not
-  # in the folder itself but one level down under Virtual Machines\, beside
-  # a GUID-named data directory. Attribution reads through the nesting —
-  # relative paths, basename still the machine's — and the recursion is what
-  # makes this answerable at all.
+  # The measured shape of a modern Hyper-V config folder: the .vmcx is not in
+  # the folder itself but one level down under Virtual Machines\, beside a
+  # GUID-named data directory. The read recurses and answers names only, and
+  # attribution matches on the base name of every name it found.
   def test_underlying_attributes_the_nested_config_folder_the_measured_host_writes
     server = build_server
-    @service.contents_answer = 'NAMES:Virtual Machines;Virtual Machines\E8F37F42-1111-2222-3333-444455556666;' \
-                              'Virtual Machines\e8f37f42-1111-2222-3333-444455556666.vmcx;' \
-                              'Virtual Machines\e8f37f42-1111-2222-3333-444455556666.vmgs;' \
-                              'Virtual Machines\e8f37f42-1111-2222-3333-444455556666.VMRS'
+    @service.contents_answer = 'NAMES:Virtual Machines|E8F37F42-1111-2222-3333-444455556666|' \
+                              'e8f37f42-1111-2222-3333-444455556666.vmcx|' \
+                              'e8f37f42-1111-2222-3333-444455556666.vmgs|' \
+                              'e8f37f42-1111-2222-3333-444455556666.VMRS'
 
     assert server.destroy(underlying: true)
 
     assert_equal %i[read remove_vm remove_item], call_kinds
   end
 
-  # Nested is no hiding place: another machine's config one level down is
-  # the same foreign file the top-level rule already refuses.
+  # Nested is no hiding place: another machine's config one level down is the
+  # same foreign file the top-level rule already refuses.
   def test_underlying_refuses_a_nested_foreign_config_file
     server = build_server
-    @service.contents_answer = 'NAMES:Virtual Machines;Virtual Machines\\other1.vmcx;' \
-                              'Virtual Machines\\e8f37f42-1111-2222-3333-444455556666.vmcx'
+    @service.contents_answer = 'NAMES:Virtual Machines|other1.vmcx|' \
+                              'e8f37f42-1111-2222-3333-444455556666.vmcx'
 
     assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
     assert_equal [:read], call_kinds, 'the failed proof read once and mutated nothing'
   end
 
-  # The read recurses — the nesting is where the config lives — and hands
-  # back paths relative to the proven folder.
-  def test_the_proof_recurses_and_returns_relative_paths
-    build_server.destroy(underlying: true)
-    _kind, script, = @service.calls.first
+  # Names are joined on '|' because ';' is a legal NTFS filename character: a
+  # ';'-joined transport would slice one name into two harmless fragments and
+  # a config named a;b.vmcx of a foreign machine would read as nobody's.
+  def test_the_read_delimits_names_on_a_pipe_because_a_semicolon_is_a_legal_filename_character
+    server = build_server
+    @service.contents_answer = 'NAMES:web1.vmcx|a;b.txt'
 
-    assert_includes script, '-Recurse'
-    assert_includes script, 'Substring($fogPath.Length + 1)'
+    assert server.destroy(underlying: true)
+    assert_equal %i[read remove_vm remove_item], call_kinds
+
+    server = build_server
+    @service.contents_answer = 'NAMES:web1.vmcx|other1;2.vmcx'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
+    assert_equal [:read], call_kinds
   end
 
   # The quote in the path must not close its own literal — one apostrophe in
