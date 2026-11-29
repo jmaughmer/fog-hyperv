@@ -31,7 +31,7 @@ class UnitWinrmSetupTest < Minitest::Test
       @shell = shell
     end
 
-    # W1: the connection hands out ONE shell object and the client keeps it
+    # The connection hands out ONE shell object and the client keeps it
     # open between calls; the block-less shape is the real ruby-winrm API.
     def shell(_session)
       @shell
@@ -205,5 +205,109 @@ class UnitWinrmSetupTest < Minitest::Test
     end
 
     assert_equal 1, conn.handed_out.size, 'a statement that already ran is never replayed'
+  end
+
+  # ------------------------------------------------------------------ the locks
+  #
+  # The registry of open runspace objects is shared state, so two guards exist:
+  # one per connection, serializing the calls that ride that runspace, and one
+  # over the registries themselves that is NEVER held across a network call.
+  # A close that wanted both the registry and the key's mutex used to take the
+  # key's mutex while still holding the registry, and the reopen path called a
+  # locking close from inside the very mutex it was already holding — Ruby
+  # mutexes are not reentrant, so either shape hangs the client forever rather
+  # than raising.
+
+  # The reopen path runs inside the connection's mutex. The close it owes the
+  # dead runspace goes through the unlocked variant: had it taken the same
+  # mutex again, this call would never return, so a timeout is the failure
+  # signal here, not an assertion about the outcome.
+  def test_the_reopen_path_does_not_deadlock_on_the_mutex_it_already_holds
+    conn = QueueConnection.new([ScriptedShell.new([:settings, Errno::ECONNRESET]), ScriptedShell.new])
+
+    out = within(5) { @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') } }
+
+    assert_equal '{}', out.stdout, 'the replay answered instead of hanging'
+    assert_equal 2, conn.handed_out.size, 'the dead runspace was replaced once'
+  end
+
+  # A close waits for the calls riding that runspace: the worker below holds
+  # the connection's mutex for the whole of its block, so the closer may only
+  # hand the runspace back after that block ends. The handshake is two Queues,
+  # so the interleaving is forced rather than hoped for.
+  def test_close_waits_for_a_call_that_is_still_running
+    # rubocop:disable Minitest/MultipleAssertions
+    live = ScriptedShell.new
+    conn = QueueConnection.new([live])
+    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+
+    inside_block = Queue.new
+    block_may_exit = Queue.new
+
+    worker = Thread.new do
+      @client.send(:with_reusable_shell, conn) do
+        inside_block << true
+        block_may_exit.pop
+      end
+    end
+
+    inside_block.pop # from here the worker holds the connection's mutex
+    closer = Thread.new { @client.close }
+
+    assert_nil closer.join(0.25), 'close waits for the call riding the runspace'
+    refute_predicate live, :closed?, 'and has not released the runspace yet'
+
+    block_may_exit << true
+    worker.join(5)
+    refute_nil closer.join(5), 'close finishes once the call returns'
+    refute_predicate closer, :alive?
+    assert_predicate live, :closed?, 'and then hands the runspace back'
+    # rubocop:enable Minitest/MultipleAssertions
+  end
+
+  # What close is for: the WinRM service caps the shells one user may hold, so
+  # a released runspace must be followed by a fresh one on the next call, not
+  # by a reference to a shell the service already forgot.
+  def test_a_command_after_close_opens_a_fresh_shell
+    # rubocop:disable Minitest/MultipleAssertions
+    first = ScriptedShell.new
+    second = ScriptedShell.new
+    conn = QueueConnection.new([first, second])
+
+    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    assert_equal 1, conn.handed_out.size
+
+    @client.close
+    assert_predicate first, :closed?, 'close hands the runspace back to the service'
+
+    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+
+    assert_equal 2, conn.handed_out.size, 'the next call opens a new runspace'
+    assert_same second, conn.handed_out.last
+    refute_predicate second, :closed?, 'and keeps it open'
+    assert_equal 2, second.calls.size, 'a fresh runspace gets its settings again'
+    # rubocop:enable Minitest/MultipleAssertions
+  end
+
+  private
+
+  # Runs the block on a worker thread and fails when it has not answered in
+  # time: the shape of a mutex taken twice by one thread is a hang, and a hang
+  # cannot be observed from inside the thread that hangs.
+  def within(seconds)
+    error = result = nil
+    thread = Thread.new do
+      begin
+        result = yield
+      rescue StandardError => e
+        error = e
+      end
+    end
+    thread.join(seconds)
+    thread.kill if thread.alive?
+    refute_predicate thread, :alive?, "timed out after #{seconds}s — the same signature as a mutex held twice"
+    raise error if error
+
+    result
   end
 end

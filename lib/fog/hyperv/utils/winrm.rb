@@ -237,9 +237,19 @@ module Fog::Hyperv::Utils::Winrm
   # Release every runspace this client opened: the WinRM service caps the
   # shells one user may hold, so a process building clients in a loop (a
   # Foreman worker reloading compute resources) must hand them back.
-  # Connections stay; a later call opens a fresh runspace.
+  # Each release waits for the calls riding that runspace to finish; the
+  # registry keys are snapshotted under @shells_mutex only, never held
+  # across a close. Connections stay; a later call opens a fresh runspace.
   def close
-    (@shells ||= {}).each_key { |key| close_cached_shell(key) }
+    keys = shell_registry_mutex.synchronize { (@shells ||= {}).keys }
+    keys.each do |key|
+      mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] }
+      if mutex
+        mutex.synchronize { close_cached_shell_unlocked(key) }
+      else
+        close_cached_shell_unlocked(key)
+      end
+    end
     nil
   end
 
@@ -688,12 +698,19 @@ module Fog::Hyperv::Utils::Winrm
   # twice. A shell that dies a second time is the machine's answer.
   def with_reusable_shell(conn)
     key = conn.object_id
-    mutex = (@shell_mutexes ||= {})[key] ||= Mutex.new
+    mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] ||= Mutex.new }
     mutex.synchronize do
       reopened = false
       begin
         runs = 0
-        shell = (@shells ||= {})[key] ||= open_reusable_shell(conn)
+        # The registry read is guarded; the open itself (a network call) runs
+        # outside @shells_mutex, still under this key's mutex, so only one
+        # caller ever opens a shell for a connection.
+        shell = shell_registry_mutex.synchronize { (@shells ||= {})[key] }
+        unless shell
+          shell = open_reusable_shell(conn)
+          shell_registry_mutex.synchronize { (@shells ||= {})[key] = shell }
+        end
         # runs counts COMPLETED statements: a run that raises on its very
         # first call did not execute anything, so the replay stays licensed.
         # Counting before the call made the guard dead — the lost-shell
@@ -708,7 +725,9 @@ module Fog::Hyperv::Utils::Winrm
         raise unless runs.zero? && !reopened && shell_lost?(e)
 
         reopened = true
-        close_cached_shell(key)
+        # The unlocked variant: this block already holds the key's mutex, and
+        # the locking wrapper would deadlock against it.
+        close_cached_shell_unlocked(key)
         retry
       end
     end
@@ -748,16 +767,35 @@ module Fog::Hyperv::Utils::Winrm
     code == '2150858843' || error.message.to_s.include?('2150858843')
   end
 
-  # Release one connection's cached runspace, best effort: a shell the
-  # service forgot answers its own close with an error, and there is nothing
-  # left to clean either way.
+  # Release one connection's cached runspace, serialized against any call
+  # riding that runspace through the key's mutex.
   def close_cached_shell(key)
-    shell = (@shells ||= {}).delete(key)
+    mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] }
+    if mutex
+      mutex.synchronize { close_cached_shell_unlocked(key) }
+    else
+      close_cached_shell_unlocked(key)
+    end
+  end
+
+  # Release one connection's cached runspace without touching the key's mutex:
+  # for callers that already hold it (the reopen path). Best effort: a shell
+  # the service forgot answers its own close with an error, and there is
+  # nothing left to clean either way. The delete is guarded; the network
+  # close runs outside @shells_mutex.
+  def close_cached_shell_unlocked(key)
+    shell = shell_registry_mutex.synchronize { (@shells ||= {}).delete(key) }
     return unless shell
 
     shell.close
   rescue StandardError => e
     Fog::Logger.debug "closing a cached PowerShell shell failed: #{e.message}"
+  end
+
+  # Guards the @shells and @shell_mutexes registries only — never held
+  # across a network shell.run or shell.close.
+  def shell_registry_mutex
+    @shells_mutex ||= Mutex.new
   end
 
   # Ask the endpoint once, lazily, for the names it answers to and its
