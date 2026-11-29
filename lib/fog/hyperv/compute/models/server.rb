@@ -738,12 +738,20 @@ class Fog::Hyperv::Compute
       names = answer.delete_prefix('NAMES:').to_s.split(';').map { |n| n.strip.downcase }.reject(&:empty?)
       configs = names.select { |n| n.end_with?('.vmcx', '.vmrs') }
       attributed = [attributes[:id].to_s.downcase, attributes[:name].to_s.downcase]
-      foreign = configs.reject { |n| attributed.include?(n.sub(/\.(?:vmcx|vmrs)\z/, '')) }
+      # Attribution reads the BASE name: the recursive listing hands back
+      # relative paths, and the measured nesting (Virtual Machines\<id>.vmcx)
+      # left every own config compared with its directory still on it —
+      # each machine's own file read as another machine's. The split names
+      # both separators by hand: this base runs on Linux, where a Windows
+      # backslash is ordinary text and File.basename would swallow the whole
+      # relative path as one name.
+      config_base = lambda { |n| n.split(%r{[/\\]}).last.to_s.sub(/\.(?:vmcx|vmrs)\z/, '') }
+      foreign = configs.reject { |n| attributed.include?(config_base.call(n)) }
       unless foreign.empty?
         raise Fog::Hyperv::Errors::UnsafeDeletion,
               "refusing to delete #{folder.inspect}: another machine's config file lives in it (#{foreign.first})"
       end
-      unless configs.any? { |n| n.end_with?('.vmcx') && attributed.include?(n.delete_suffix('.vmcx')) }
+      unless configs.any? { |n| n.end_with?('.vmcx') && attributed.include?(config_base.call(n)) }
         raise Fog::Hyperv::Errors::UnsafeDeletion,
               "refusing to delete #{folder.inspect}: the folder holds no config file of this machine"
       end
