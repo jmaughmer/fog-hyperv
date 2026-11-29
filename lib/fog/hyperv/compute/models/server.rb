@@ -714,9 +714,15 @@ class Fog::Hyperv::Compute
       end
 
       quoted = Fog::Hyperv::Utils::PsQuote.quote(folder)
+      # The read is RECURSIVE, with paths relative to the folder. The
+      # measured modern Hyper-V default nests the config one level down —
+      # folder\Virtual Machines\<GUID>.vmcx beside a <GUID> data directory —
+      # and a top-level-only listing saw no config file of any machine, so
+      # the proof refused the folder its own rules were written to license.
       script = "$fogPath = #{quoted}; " \
                "if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' } " \
-               "else { 'NAMES:' + ((Get-ChildItem -LiteralPath $fogPath -Force | ForEach-Object { $_.Name }) -join ';') }"
+               "else { 'NAMES:' + ((Get-ChildItem -LiteralPath $fogPath -Force -Recurse | " \
+               "ForEach-Object { $_.FullName.Substring($fogPath.Length + 1) }) -join ';') }"
       # The node is named through the CALL's routing meta-argument, never as
       # a cmdlet argument: a raw script rendered with a loose ComputerName
       # binds that name to nothing and the measured node answers the proof

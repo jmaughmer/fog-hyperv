@@ -183,6 +183,45 @@ class UnitServerDestroyTest < Minitest::Test
     assert_equal %i[read remove_vm remove_item], call_kinds
   end
 
+  # The measured shape of a modern Hyper-V config folder: the .vmcx is not
+  # in the folder itself but one level down under Virtual Machines\, beside
+  # a GUID-named data directory. Attribution reads through the nesting —
+  # relative paths, basename still the machine's — and the recursion is what
+  # makes this answerable at all.
+  def test_underlying_attributes_the_nested_config_folder_the_measured_host_writes
+    server = build_server
+    @service.contents_answer = 'NAMES:Virtual Machines;Virtual Machines\E8F37F42-1111-2222-3333-444455556666;' \
+                              'Virtual Machines\e8f37f42-1111-2222-3333-444455556666.vmcx;' \
+                              'Virtual Machines\e8f37f42-1111-2222-3333-444455556666.vmgs;' \
+                              'Virtual Machines\e8f37f42-1111-2222-3333-444455556666.VMRS'
+
+    assert server.destroy(underlying: true)
+
+    assert_equal %i[read remove_vm remove_item], call_kinds
+  end
+
+  # Nested is no hiding place: another machine's config one level down is
+  # the same foreign file the top-level rule already refuses.
+  def test_underlying_refuses_a_nested_foreign_config_file
+    @service.contents_answer = 'NAMES:Virtual Machines;Virtual Machines\\other1.vmcx;' \
+                              'Virtual Machines\\e8f37f42-1111-2222-3333-444455556666.vmcx'
+
+    assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
+      build_server.destroy(underlying: true)
+    end
+    assert_empty @service.calls
+  end
+
+  # The read recurses — the nesting is where the config lives — and hands
+  # back paths relative to the proven folder.
+  def test_the_proof_recurses_and_returns_relative_paths
+    build_server.destroy(underlying: true)
+    _kind, script, = @service.calls.first
+
+    assert_includes script, '-Recurse'
+    assert_includes script, 'Substring($fogPath.Length + 1)'
+  end
+
   # The quote in the path must not close its own literal — one apostrophe in
   # a machine name is legal and the read is still a script string.
   def test_the_read_escapes_the_path_it_carries
