@@ -23,6 +23,11 @@ class UnitServerDestroyTest < Minitest::Test
     end
 
     def run_cmd(script, **options)
+      loose = options.keys.reject { |k| k.to_s.start_with?('_') }
+      if loose.any? && !script.to_s.match?(Fog::Hyperv::Utils::Winrm::CMDLET_SOURCE)
+        raise ArgumentError, "a raw script was given cmdlet arguments #{loose.inspect}; route nodes with _target_computer:"
+      end
+
       @calls << [:read, script, options]
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(contents_answer, '', 0)
     end
