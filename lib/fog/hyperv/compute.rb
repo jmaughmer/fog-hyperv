@@ -69,7 +69,6 @@ module Fog::Hyperv
     request :get_vhd
     request :get_vm
     request :get_vm_bios
-    request :get_vm_boot_order
     request :get_vm_com_port
     request :get_vm_display_summary
     request :get_vm_dvd_drive
@@ -109,7 +108,6 @@ module Fog::Hyperv
     request :set_cluster_virtual_machine_role_owner_nodes
     request :set_vm
     request :set_vm_bios
-    request :set_vm_boot_order
     request :set_vm_com_port
     request :set_vm_dvd_drive
     request :set_vm_firmware
@@ -210,17 +208,6 @@ module Fog::Hyperv
           Fog::Hyperv::Utils::HostInput.validate_host_input!(options[:hyperv_host], 'hyperv_host')
           @hyperv_endpoint = "http://#{options[:hyperv_host]}:5985/wsman"
         end
-        # The names a peer of this deployment answers WinRM on, beyond the
-        # endpoint and the cluster's own member list: an operator who points
-        # one client at a known set of machines says so here, and only names
-        # on this list (or the cluster's list) may a command target at all.
-        # Checked by the same host rule as the endpoint — a list entry
-        # carrying a metacharacter is a mistake, not a second grammar.
-        @hyperv_allowed_hosts = Array(options[:hyperv_allowed_hosts]).map(&:to_s)
-        @hyperv_allowed_hosts.each do |host|
-          Fog::Hyperv::Utils::HostInput.validate_host_input!(host, 'hyperv_allowed_hosts')
-        end
-        @hyperv_allowed_hosts.freeze
 
         @hyperv_username = options[:hyperv_username]
         @hyperv_password = options[:hyperv_password]

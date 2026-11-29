@@ -6,8 +6,8 @@ class Fog::Hyperv::Compute
 
     # Mount an ISO as the machine's boot DVD in ONE shell: find (or add) the
     # DVD drive, set its media, optionally switch the UEFI Secure Boot
-    # template, and put the drive first in the boot order under
-    # set_vm_boot_order's capture/write-once/read-back/restore contract. The
+    # template, and put the drive first in the boot order under the
+    # capture/write-once/read-back/restore contract BootOrder renders. The
     # bootdisk seam used to ride five requests for this; every split between
     # them was a window where a dropped socket left a mounted ISO whose order
     # never moved, or the reverse. The generation branch and the promoted
@@ -18,7 +18,8 @@ class Fog::Hyperv::Compute
     # it is the side that knows whether the machine reports Secure Boot), and
     # a template on a generation 1 VM is refused inside the script BEFORE the
     # media write, so a refused attach has changed nothing. Answers the new
-    # order in get_vm_boot_order's row shape.
+    # order as BootOrder's position/boot_type/device_text/device_id/
+    # firmware_path rows.
     def attach_vm_boot_dvd(vm_id:, path:, secure_boot_template: nil, computer_name: nil)
       raise ArgumentError, 'path must be a non-empty String' if path.nil? || path.to_s.strip.empty?
 
@@ -36,6 +37,6 @@ class Fog::Hyperv::Compute
     end
   end
 
-  # No Mock, like set_vm_boot_order: the compound's contract lives in one
-  # rendered script whose branches cannot be answered honestly by a fixture.
+  # No Mock: the compound's contract lives in one rendered script whose
+  # branches cannot be answered honestly by a fixture.
 end

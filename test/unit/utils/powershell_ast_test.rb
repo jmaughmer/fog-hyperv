@@ -52,8 +52,6 @@ class UnitPowershellAstTest < Minitest::Test
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
 
-    assert_parses 'BootOrder.build_read_script',
-                  Fog::Hyperv::Utils::BootOrder.build_read_script
     assert_parses 'BootOrder.build_attach_script',
                   Fog::Hyperv::Utils::BootOrder.build_attach_script(
                     path: 'C:\\ClusterStorage\\Volume1\\boot-disks\\host.example.com.iso',

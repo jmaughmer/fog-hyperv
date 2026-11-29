@@ -24,11 +24,17 @@ class Fog::Hyperv::Compute
     # cluster — an id that fails to bind is not a request that matches nothing, it
     # is a request that matches everything. Nothing about this call is allowed to
     # depend on an identifier having bound.
-    def remove_cluster_virtual_machine_role(id:, computer_name: nil, **_options)
+    def remove_cluster_virtual_machine_role(id:, computer_name: nil, expected_node: nil, **_options)
       vm_id = Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
       script = Fog::Hyperv::Utils::ClusterRole.build_removal_script(vm_id)
 
-      out = run_cmd(script, _skip_json: true, _target_computer: computer_name)
+      out =
+        if expected_node.nil? || expected_node.to_s.strip.empty? || (expected_node.is_a?(Array) && expected_node.empty?)
+          run_cmd(script, _skip_json: true, _target_computer: computer_name)
+        else
+          guard = Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard(expected_node)
+          run_cmdlist([[guard, {}], [script, {}]], skip_json: true, target_computer: computer_name)
+        end
       # The script prints nothing on any path: success is the exit code plus an
       # empty stdout, and stdout that is not empty is an answer this contract does
       # not describe. The remote session's CredSSP notice is silenced at the
@@ -51,8 +57,11 @@ class Fog::Hyperv::Compute
     # real failure mode (an unfiltered enumeration) is the dangerous one and tests
     # have to be able to see it refused. The target node is accepted and ignored —
     # there is no cluster to aim a fixture at.
-    def remove_cluster_virtual_machine_role(id:, **_options)
+    def remove_cluster_virtual_machine_role(id:, expected_node: nil, **_options)
       Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
+      unless expected_node.nil? || expected_node.to_s.strip.empty? || (expected_node.is_a?(Array) && expected_node.empty?)
+        Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard(expected_node)
+      end
       true
     end
   end

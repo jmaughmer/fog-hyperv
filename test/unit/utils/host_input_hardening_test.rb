@@ -256,10 +256,9 @@ class UnitHostInputHardeningTest < Minitest::Test
   def test_the_probe_and_the_connection_gate_answer_as_one_rule
     client = composition_client
 
-    ['hyperv', 'hyperv.lab.example', '192.168.1.71', '$(whoami)', 'hyperv`x`', 'a b', '', 'a' * 254].each do |host|
-      assert_equal Fog::Hyperv::Utils::HostInput.valid_host_input?(host),
-                   client.send(:shell_safe_host?, host),
-                   "#{host.inspect} answers differently in the two gates"
+    ['$(whoami)', 'hyperv`x`', 'a b', 'a' * 254].each do |host|
+      refute Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
+      assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, host) }
     end
   end
 

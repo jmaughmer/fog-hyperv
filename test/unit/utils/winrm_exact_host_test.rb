@@ -246,12 +246,11 @@ class UnitWinrmExactHostTest < Minitest::Test
 
   # ------------------------------------------------------------------ admission
   #
-  # Two doors widen the set without opening it to the network at large: the
-  # operator's own :hyperv_allowed_hosts, and — for a client whose endpoint
-  # answers the mscluster probe — the cluster's own member list, read once
-  # from the endpoint that is already authorized. A name neither door claims
-  # stays refused: the answer to "may I point your credentials at this host"
-  # must still be a no for a stranger.
+  # One door widens the set without opening it to the network at large: for a
+  # client whose endpoint answers the mscluster probe, the cluster's own member
+  # list, read once from the endpoint that is already authorized. A name the
+  # door does not claim stays refused: the answer to "may I point your
+  # credentials at this host" must still be a no for a stranger.
   class AdmissionClient < OfflineClient
     attr_accessor :clustered, :cluster_nodes, :cluster_read_failures
 
@@ -287,29 +286,6 @@ class UnitWinrmExactHostTest < Minitest::Test
 
   def cluster_reads(client)
     client.cmd_calls.count { |cmd, _opts| cmd.include?('Get-ClusterNode') }
-  end
-
-  def test_an_allowed_host_connects_without_being_the_endpoint
-    client = admission_client(hyperv_allowed_hosts: ['hv-node2'])
-
-    connect_to(client, 'hv-node2')
-
-    assert_includes client.dialed, 'http://hv-node2:5985/wsman',
-                    'the operator-named peer composes on the endpoint\'s own scheme and port'
-  end
-
-  def test_a_name_on_neither_door_is_still_refused
-    client = admission_client(hyperv_allowed_hosts: ['hv-node2'])
-    client.clustered = false
-
-    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'hv-node3') }
-    assert_equal [FQDN_ENDPOINT], client.dialed
-  end
-
-  def test_an_allow_list_entry_carrying_payload_is_refused_at_build
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
-      admission_client(hyperv_allowed_hosts: ['node2;ipconfig'])
-    end
   end
 
   # The cluster door: the member list is the peer set a Cluster#hosts walk

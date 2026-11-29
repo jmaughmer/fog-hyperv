@@ -2,7 +2,6 @@
 
 require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
-require 'fog/hyperv/utils/wql_quote'
 
 # rubocop:disable Metrics/ModuleLength
 
@@ -180,27 +179,16 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   # Perform a WQL query against the Hyper-V system
-  # @param query [String] the query to perform
+  # @param query [String] a complete WQL query to perform
   # @param _namespace [String] the namespace to perform the call in
-  # @param where [Hash] the WHERE arguments to add to the query
+  # @param where [Hash] rejected: WHERE arguments are no longer supported
   # @return [Hash] the return hash from the WQL query
   def run_wql(query, _namespace: 'root/virtualization/v2', **where)
-    # Only nil means "not asked": FALSE is a filter — a caller that asks
-    # for the machines whose flag is off means exactly that, and dropping
-    # the false rendered the query one predicate wider than requested.
-    args = Fog::Hyperv.camelize(where).reject { |k, v| v.nil? || k.to_s.start_with?('_') }.map do |k, v|
-      # FOG-34: the value rides a WQL literal, which before this line it did
-      # not: String#inspect is Ruby's grammar, not this engine's — it
-      # rewrites control characters into \t text and #{ into \#{, both
-      # invalid escapes Microsoft WQL refuses at the provider, and it
-      # renders non-Strings unquoted ("WHERE Name = 2026-11-26 12:00:00
-      # +0000"). All of that is refused here instead, before the wire. The
-      # key is no guarantee either: **where binds Symbols, but a Symbol can
-      # carry any text (:"a OR 1=1"), so its shape is enforced, not trusted.
-      "#{Fog::Hyperv::Utils::WqlQuote.column(k)} = #{Fog::Hyperv::Utils::WqlQuote.literal(v)}"
-    end
-
-    query = "#{query}#{" WHERE #{args.join ' AND '}" unless args.none?}"
+    # The WHERE-builder is gone: its callers hand in a complete query already,
+    # and the one place a host string became remote WQL text (FOG-34) went with
+    # it. A caller that still passes WHERE arguments gets an error rather than
+    # silently-ignored filters.
+    raise ArgumentError, 'run_wql takes a complete query; WHERE arguments are not supported' if where.any?
 
     Fog::Logger.debug "WQL; in #{_namespace} >>> #{query}"
     data =
@@ -400,14 +388,13 @@ module Fog::Hyperv::Utils::Winrm
     false
   end
 
-  # Two doors widen the endpoint set without opening it to the network:
-  # the operator's :hyperv_allowed_hosts, and — for a client whose endpoint
-  # says it heads a failover cluster — the cluster's own member list, read
-  # once from the already-authorized endpoint. A name neither door claims
-  # stays refused: the set still answers SSRF with a no, and what the door
-  # admits is exactly the peer list a Cluster#hosts call walks anyway.
+  # The door that widens the endpoint set without opening it to the network:
+  # for a client whose endpoint says it heads a failover cluster, the cluster's
+  # own member list, read once from the already-authorized endpoint. A name the
+  # door does not claim stays refused: the set still answers SSRF with a no,
+  # and what the door admits is exactly the peer list a Cluster#hosts call
+  # walks anyway.
   def allowed_cluster_member?(wanted)
-    return true if Array(@hyperv_allowed_hosts).any? { |host| host_matches?(wanted, host.to_s.strip.downcase) }
     return false unless supports_clusters?
 
     # A nil answer (the read failed) is not memoized: @cluster_node_names
@@ -451,10 +438,6 @@ module Fog::Hyperv::Utils::Winrm
   # very one the builder validator uses for the options that compose an
   # endpoint — so no value is a legal host at one door and a payload at the
   # other, and a probe of HostInput.valid_host_input? is a probe of both.
-  def shell_safe_host?(host)
-    Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
-  end
-
   # The refusal for a name this instance may never speak to. The message quotes
   # only the asked-for name — never any text that came back from a machine, and
   # not the configured names either, which are this instance's own business.
@@ -493,7 +476,8 @@ module Fog::Hyperv::Utils::Winrm
       # A bare call is the documented "configured endpoint" call (a command
       # with no target computer); it carries no name to check.
       host = '.'
-    elsif !%w[. localhost].include?(host.to_s.strip) && (!shell_safe_host?(host) || !endpoint_in_endpoint_set?(host))
+    elsif !%w[. localhost].include?(host.to_s.strip) &&
+          (!Fog::Hyperv::Utils::HostInput.valid_host_input?(host) || !endpoint_in_endpoint_set?(host))
       refuse_unknown_host!(host)
     end
 

@@ -329,6 +329,7 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_a_tied_answer_is_returned_with_the_machine_id_under_both_names
+
     rows = subject.parse_role_read(envelope(rows: [row]), vm_id: GUID)
 
     assert_equal 1, rows.size
@@ -351,5 +352,42 @@ class UnitClusterRoleTest < Minitest::Test
     )
 
     assert_equal %w[role-vm other-vm], rows.map { |r| r[:name] }
+  end
+
+  # -- the node identity guard ------------------------------------------------
+
+  # A single hostname is matched alongside its NETBIOS truncation, because a node
+  # whose DNS name exceeds 15 chars reports the truncated form through
+  # $env:COMPUTERNAME.
+  def test_the_node_guard_accepts_a_single_name_with_its_netbios_truncation
+    guard = subject.build_node_identity_guard('HV-CL01')
+
+    assert_includes guard, "'hv-cl01'"
+    assert_includes guard, '$env:COMPUTERNAME -notin @('
+    assert_includes guard, 'fog_hyperv node identity mismatch'
+  end
+
+  # A name longer than the NETBIOS limit must contribute its 15-char prefix too.
+  def test_the_node_guard_expands_long_names_to_their_netbios_truncation
+    guard = subject.build_node_identity_guard('this-is-a-very-long-cluster-node-name')
+
+    assert_includes guard, "'this-is-a-very-'"
+    assert_includes guard, "'this-is-a-very-long-cluster-node-name'"
+  end
+
+  def test_the_node_guard_accepts_an_array_of_candidates_deduplicated
+    guard = subject.build_node_identity_guard(['HV-CL01', 'hv-cl02', 'hv-cl01'])
+
+    assert_includes guard, "'hv-cl01'"
+    assert_includes guard, "'hv-cl02'"
+    assert_equal 1, guard.scan("'hv-cl01'").size, 'a repeated candidate is listed once'
+  end
+
+  def test_the_node_guard_refuses_invalid_or_empty_names
+    ['bad;name', '', ' ', ['ok', 'bad name'], []].each do |bad|
+      assert_raises(ArgumentError, "expected #{bad.inspect} to be refused") do
+        subject.build_node_identity_guard(bad)
+      end
+    end
   end
 end

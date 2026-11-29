@@ -17,11 +17,11 @@ require 'open3'
 # the placeholder never runs here. The real mock answer path is the fork's own
 # Mock#method_missing -> handle_mock_response, which raises
 # Fog::Errors::MockNotImplemented 'No mocked data for .../mock_files/<name>.json'
-# for these five - none of them ships a mock file.)
+# for these requests - none of them ships a mock file.)
 #
 # Every request this repo added after upstream (eject_vm_dvd_drive,
-# fetch_url_to_path, get_vm_boot_order, set_vm_boot_order, remove_file) shipped
-# without its declaration, and NOTHING in this suite noticed: each request's own
+# fetch_url_to_path, remove_file) shipped without its declaration, and NOTHING
+# in this suite noticed: each request's own
 # test file does a direct `require 'fog/hyperv/compute/requests/<name>'` at the
 # top, which defines the methods in-process and masks the missing registration.
 # That masking is also why the probes below must not trust the IN-PROCESS class:
@@ -40,9 +40,7 @@ class UnitRequestRegistrationTest < Minitest::Test
     attach_vm_boot_dvd
     eject_vm_dvd_drive
     fetch_url_to_path
-    get_vm_boot_order
     remove_file
-    set_vm_boot_order
   ].freeze
 
   # Request files deliberately NOT declared. update_vm predates this fork
@@ -84,8 +82,8 @@ class UnitRequestRegistrationTest < Minitest::Test
   end
 
   def test_a_mock_built_client_answers_to_every_declared_request
-    # What this proves is DECLARATION, not a usable mock: four of these five
-    # files ship no Mock method and none ships a mock file, so a CALL answers
+    # What this proves is DECLARATION, not a usable mock: none of these files
+    # ships a Mock method or a mock file, so a CALL answers
     # Fog::Errors::MockNotImplemented from this fork's handle_mock_response
     # ('No mocked data for ...'), not from fog-core's placeholder branch - the
     # fork's Mock.self.method_defined? override keeps fog-core off that branch

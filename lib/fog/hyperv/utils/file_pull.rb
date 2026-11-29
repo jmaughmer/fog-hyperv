@@ -8,7 +8,7 @@ require 'fog/hyperv/utils/ps_quote'
 
 module Fog::Hyperv
   module Utils
-    # The pull script behind fetch_url_to_path (:file_pull).
+    # The pull script behind fetch_url_to_path.
     #
     # Spike 0.1 measured why the pull exists: base64-pushing the built ISO
     # through WinRM runs 0.54-0.75 MB/s (5.2-7.2 min per host, with a 16 MB

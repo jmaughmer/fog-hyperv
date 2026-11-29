@@ -204,7 +204,6 @@ module Fog
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
       autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)
-      autoload :WqlQuote, File.expand_path('hyperv/utils/wql_quote', __dir__)
     end
 
     autoload :Collection, File.expand_path('hyperv/collection', __dir__)
@@ -213,101 +212,6 @@ module Fog
     autoload :ModelIncludes, File.expand_path('hyperv/model', __dir__)
     autoload :VMCollection, File.expand_path('hyperv/collection', __dir__)
 
-    # Behaviour this fork provides that the published fog-hyperv gem does not, so a
-    # caller can ask for it before depending on it. `:tri_state_cluster` means
-    # Server#is_clustered answers true, false, or nil (nil when the host runs no
-    # cluster service at all) instead of collapsing "unknown" into false.
-    # `:exact_host_connection` means the connection cache refuses any host that is
-    # neither the configured endpoint nor a name registered for it (the aliases
-    # discovery returns), so a machine name carried by request data can never
-    # point the client — and its credentials — at a host nobody configured.
-    # `:literal_path_destructive` means a destructive path request binds
-    # -LiteralPath instead of -Path and refuses, before any wire traffic, a path
-    # that cannot name one exact location, so a machine name carrying wildcard
-    # characters can no longer expand into a deletion set that includes its
-    # siblings.
-    # `:stdout_json_hygiene` means every rendered cmdlet call routes its
-    # warning, verbose, debug and information records to the host's error
-    # channel instead of stdout, so a cmdlet that advises — the cluster
-    # cmdlets' remote-execution warning was measured landing before the payload
-    # — can no longer write itself into the stdout this gem parses as JSON: a
-    # successful call decodes instead of raising a DecodeError over a
-    # Warning: line.
-    # `:input_hardening` means host-shaped inputs answer to one host-shape
-    # allowlist before they can compose or carry an endpoint, fog no longer
-    # completes a caller-supplied name with a remote GetHostByName — the one
-    # place a host string became remote PowerShell text — an unqualified name
-    # is refused on a TLS endpoint instead of silently answered with a plain
-    # http one, and the rule is a pure function (Fog::Hyperv::Utils::HostInput)
-    # probeable without a machine, shared by the builder validator and the
-    # connection-path gate as one rule.
-    # `:cluster_capacity_projection` means the Cluster Shared Volume read is the
-    # measured-shape script read (Fog::Hyperv::Utils::ClusterCapacity): the
-    # answering cluster is witnessed before any volume list is trusted, volumes
-    # arrive flat with volume_path taken from SharedVolumeInfo.FriendlyVolumeName
-    # only when Test-Path passes on the dialled node, state as the measured
-    # integer enum (2 = Online, 3 = Offline), Partition capacity, and the health
-    # flags, and every answer that cannot be attributed to the asked-for cluster
-    # or that contradicts the measured cmdlet shapes raises
-    # ClusterCapacityUninterpretable instead of becoming a path-less online row
-    # or an unattributed list (a witnessed zero-volume cluster answers the empty
-    # list, and a measured Offline row legitimately has no path). Before this
-    # constant, the read reached callers with a nil path, size and free space for
-    # every volume on every cluster.
-    # `:cluster_role_failback` means the clustered-role contract carries the
-    # measured high-availability failback surface: the role read reports
-    # auto_failback_type and the failback window (with the model reading the
-    # measured 4294967295 sentinel as no window), and
-    # set_cluster_virtual_machine_role_auto_failback writes the one HA group
-    # property Server 2025 / FailoverCluster 26100 takes as a direct property
-    # write — automatic failback — through a script that identifies the group
-    # before touching it and proves the write by a fresh read-back, raising
-    # RolePropertyWriteRefused or ClusterRoleNotFound instead of reporting a
-    # setting the cluster never accepted.
-    # `:cluster_role_owner_nodes` means the clustered-role read carries the
-    # cluster's preferred owners per role: build_read_script asks
-    # Get-ClusterOwnerNode of every matched group (the measured source on
-    # Server 2025 / FailoverCluster 26100 — the group's own PreferredNodeNames
-    # property is NULL, evidence section 76) and
-    # the model answers preferred_node_names, where a list of names is a
-    # restricted preference, [] is the cluster's own "no restricted list — any
-    # node may own" answer, and nil means that group's owner read failed —
-    # unknown is not unrestricted.
-    # `:cluster_role_owner_nodes_write` means that owner list also has its
-    # measured WRITE surface exposed (evidence section 76: the cmdlet is
-    # Set-ClusterOwnerNode and its owner parameter is -Owners — the old
-    # "silently no-op" record was a -Nodes parameter-binding death; the write
-    # sticks; the clear is -Owners '' because -Owners @() and $null are refused
-    # and no Reset-ClusterOwnerNode exists): set_cluster_virtual_machine_role_-
-    # owner_nodes identifies the group by the machine GUID before touching it,
-    # maps the empty wanted list to that measured clear, and proves the write
-    # by a fresh Get-ClusterOwnerNode of the same group, raising
-    # RolePropertyWriteRefused or ClusterRoleNotFound instead of reporting a
-    # setting the cluster never accepted.
-    # `:contained_file_removal` means a file delete carried an explicit scope and
-    # answered whether there was anything to delete: remove_file takes the
-    # directory it may work inside as a required argument and refuses, before any
-    # wire traffic, every path that is not that directory or one literal location
-    # inside it — relative or drive-relative, wildcarded, mixed-separator, or
-    # outside its root (Fog::Hyperv::Utils::ContainedPath) — and it tests for the
-    # file and deletes it in the SAME script, so absence answers false instead of
-    # reaching the transport as a non-zero exit and raising PSError the way
-    # remove_item does on a repeated cleanup. A folder is refused, not deleted.
-    # Anything else the script could not have printed raises
-    # RemovalVerdictUninterpretable rather than being read as "nothing to do".
-    # `:file_pull` means the host can fetch a URL itself instead of receiving it
-    # through WinRM: fetch_url_to_path has the Hyper-V host pull an http(s) URL
-    # (spike 0.1: 148.9 MB/s against 0.54-0.75 MB/s for a base64 push) and puts
-    # the integrity checks the authenticated push got for free onto the anonymous
-    # GET, in a measured order — HTTP status 200 first (a 3xx under
-    # -MaximumRedirection 0 is not trusted to throw on its own), then the
-    # caller's byte count, then the caller's sha256 computed on the host, all
-    # while the file is still <path>.part, and only then Move-Item -Force onto
-    # the final name, so a truncated or redirected body never wears the name a
-    # later step will mount. The expectations travel over WinRM, never in the
-    # URL; a failed check removes the .part and rethrows; any stdout other than
-    # the script's final PULLED=<bytes> raises PullVerdictUninterpretable rather
-    # than being read as a successful pull.
     # Attributes a model carries for its own bookkeeping and no cmdlet
     # property names: they must never ride a Select projection, where every
     # name asks the host for a property it does not have.

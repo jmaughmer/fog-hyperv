@@ -133,33 +133,6 @@ class UnitPsQuoteSitesTest < Minitest::Test
     assert_includes script, "::Create('http://x/O''Brien.iso')"
   end
 
-  # --- the boot-order request JSON ------------------------------------------
-
-  def test_the_boot_order_json_escapes_quotes_in_device_names
-    requests = [
-      { 'Class' => 'DvdDrive', 'Id' => "IDE (0,0)#{CURLY}" },
-      { 'Class' => 'HardDiskDrive', 'Id' => "O'Brien" }
-    ]
-    script = Fog::Hyperv::Utils::BootOrder.build_set_script(requests)
-
-    json = Fog::JSON.encode(requests)
-
-    assert_includes script, "$fogReq = ConvertFrom-Json -InputObject '#{doubled(json)}'"
-  end
-
-  def test_the_boot_order_json_passes_backslashes_through_exactly_once
-    # The JSON encoder's own doubling for a literal backslash in a device
-    # path must survive as the encoder wrote it: single-quoted literals do not
-    # process backslashes, so a second doubling would corrupt what
-    # ConvertFrom-Json parses.
-    requests = [{ 'Class' => 'HardDiskDrive', 'Id' => 'SCSI (0,0)\Disk1' }]
-    script = Fog::Hyperv::Utils::BootOrder.build_set_script(requests)
-
-    json = Fog::JSON.encode(requests)
-
-    assert_includes script, "$fogReq = ConvertFrom-Json -InputObject '#{json}'"
-  end
-
   # --- the attach compound (path and template literals) ----------------------
 
   def test_the_attach_media_path_escapes_quotes

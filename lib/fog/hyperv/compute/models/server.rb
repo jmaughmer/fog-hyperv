@@ -671,12 +671,7 @@ class Fog::Hyperv::Compute
     def build_config_path(subdir = nil)
       requires :name
 
-      config_root = computer&.virtual_machine_path
-      if config_root.nil? || config_root.strip.empty?
-        raise Fog::Hyperv::Errors::InvalidPlacementPath,
-              "Refusing to build a config path for '#{name}': the hosting computer " \
-              "#{computer_name.inspect} answers no config root to build under."
-      end
+      config_root = config_root!("Refusing to build a config path for '#{name}'")
       [config_root, name, subdir].compact.join('\\')
     end
 
@@ -720,12 +715,7 @@ class Fog::Hyperv::Compute
     def join_config_root(path)
       return path if path =~ ABSOLUTE_PATH
 
-      config_root = computer&.virtual_machine_path
-      if config_root.nil? || config_root.strip.empty?
-        raise Fog::Hyperv::Errors::InvalidPlacementPath,
-              "Refusing to resolve the relative config path #{path.inspect}: the hosting computer " \
-              "#{computer_name.inspect} answers no config root to resolve it against."
-      end
+      config_root = config_root!("Refusing to resolve the relative config path #{path.inspect}")
       [config_root, path].join('\\')
     end
 
@@ -761,6 +751,22 @@ class Fog::Hyperv::Compute
     # @return [String,nil] the first public IP address of the VM - if any
     def public_ip_address
       public_ip_addresses.first
+    end
+
+    private
+
+    # The host's configuration root, refused rather than joined when the host
+    # answers none — a relative join would be resolved by the remote shell.
+    # @param [String] context_message what was being built, for the refusal
+    # @return [String] the config root
+    # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when there is no root
+    def config_root!(context_message)
+      config_root = computer&.virtual_machine_path
+      if config_root.nil? || config_root.strip.empty?
+        raise Fog::Hyperv::Errors::InvalidPlacementPath,
+              "#{context_message}: the hosting computer #{computer_name.inspect} answers no config root."
+      end
+      config_root
     end
   end
   # rubocop:enable Metrics/ClassLength

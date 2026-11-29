@@ -50,6 +50,18 @@ module Fog
         # the ban is load-bearing, not cosmetic.
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/
 
+        # Hostname shape a node-identity guard accepts: a leading alphanumeric
+        # followed by alphanumerics, dots, and dashes. A name that does not match
+        # this cannot be a $env:COMPUTERNAME, and an unsafe name must never reach
+        # the quoted list the guard compares against.
+        NODE_NAME_SHAPE = /\A[A-Za-z0-9][A-Za-z0-9.-]{0,252}\z/
+
+        # The longest NETBIOS (pre-Windows-2000) computer name. A node reports
+        # itself through $env:COMPUTERNAME, which on a machine whose DNS name is
+        # longer than this is the truncated form, so every candidate is matched
+        # alongside its 15-character truncation.
+        NETBIOS_MAX_LENGTH = 15
+
         # The classifier's table, lower-cased because the comparison lower-cases
         # the prefix: the two FullyQualifiedErrorId prefixes measured to mean
         # "your filter matched nothing" on Get-ClusterGroup. Stored without their
@@ -146,6 +158,39 @@ module Fog
           end
 
           name
+        end
+
+        # The node-identity guard: one line that refuses to let a role request run
+        # anywhere except the cluster node named by the caller. Accepts a single
+        # hostname or an Array of candidates; every candidate goes through
+        # NODE_NAME_SHAPE, and each is matched alongside its NETBIOS-length
+        # truncation because $env:COMPUTERNAME on a long-named node is that
+        # truncated form. Downcasing and deduplicating keep the list honest (the
+        # comparison is case-insensitive via -notin on lower-cased candidates, and
+        # a node reports one spelling); the quoting goes through PsQuote so a name
+        # cannot end its own single-quoted literal. Empty/invalid names raise
+        # ArgumentError client-side, before any wire traffic.
+        def build_node_identity_guard(expected_node)
+          candidates = Array(expected_node).flat_map do |candidate|
+            name = candidate.to_s.strip
+            unless name.match?(NODE_NAME_SHAPE)
+              raise ArgumentError,
+                    "expected_node must be a hostname matching #{NODE_NAME_SHAPE.inspect}; " \
+                    "#{candidate.inspect} cannot name a cluster node"
+            end
+
+            lowered = name.downcase
+            [lowered, lowered[0, NETBIOS_MAX_LENGTH]]
+          end
+          candidates = candidates.uniq
+
+          if candidates.empty?
+            raise ArgumentError,
+                  'expected_node is empty: the node-identity guard needs at least one hostname to accept'
+          end
+
+          quoted = candidates.map { |name| Fog::Hyperv::Utils::PsQuote.quote(name) }.join(', ')
+          "if ($env:COMPUTERNAME -notin @(#{quoted})) { throw \"fog_hyperv node identity mismatch: $env:COMPUTERNAME\" }"
         end
 
         # The one shell the role read runs: leg 1 asks Get-Cluster who is answering,
