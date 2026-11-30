@@ -75,15 +75,19 @@ module Fog
             SCRIPT
           end
 
-          # The CD class token moves to the front; an order with no CD is refused.
+          # The BIOS order is a whole device-CLASS list written via -StartupOrder: the
+          # cmdlet has no BootOrder (that phantom read answers empty, which made every
+          # attach refuse) and rejects partial orders (0x80041008), so an empty read
+          # takes the host default and only an order naming no CD is refused.
           def attach_bios_half
             <<~SCRIPT
-              $fogBios = @((Get-VMBios -VM $VM).BootOrder)
-              $fogOrig = @($fogBios)
-              if ($fogBios -notcontains 'CD') {
+              $fogReported = @((Get-VMBios -VM $VM).StartupOrder)
+              $fogDefault = @('CD','IDE','LegacyNetworkAdapter','Floppy')
+              $fogOrig = if ($fogReported.Count -eq 0) { $fogDefault } else { $fogReported }
+              if ($fogOrig -notcontains 'CD') {
                 throw "attach_vm_boot_dvd refuses: this VM's BIOS boot order carries no CD entry to promote"
               }
-              $fogNew = @('CD') + @($fogBios | Where-Object { $_ -ne 'CD' })
+              $fogNew = @('CD') + @($fogOrig | Where-Object { $_ -ne 'CD' })
               #{bios_verify_tail}
             SCRIPT
           end

@@ -84,11 +84,11 @@ module Fog::Hyperv
 
         def bios_verify_tail
           <<~SCRIPT
-            Set-VMBios -VM $VM -BootOrder $fogNew
-            $fogAfter = @((Get-VMBios -VM $VM).BootOrder)
+            Set-VMBios -VM $VM -StartupOrder $fogNew
+            $fogAfter = @((Get-VMBios -VM $VM).StartupOrder)
             if (($fogAfter -join ',') -ne ($fogNew -join ',')) {
               $fogRestored = $true
-              try { Set-VMBios -VM $VM -BootOrder $fogOrig } catch { $fogRestored = $false }
+              try { Set-VMBios -VM $VM -StartupOrder $fogOrig } catch { $fogRestored = $false }
               $fogWord = if ($fogRestored) { 'restored' } else { 'NOT restorable' }
               throw "Set-VMBios read back ($($fogAfter -join ',')) instead of ($($fogNew -join ','));" +
                     " the previous order ($($fogOrig -join ',')) was $fogWord"

@@ -138,11 +138,27 @@ class UnitAttachVmBootDvdTest < Minitest::Test
   def test_the_bios_half_promotes_the_cd_token_and_restores_on_mismatch
     call
 
-    assert_includes script, '$fogBios -notcontains \'CD\''
-    assert_includes script, "$fogNew = @('CD') + @($fogBios | Where-Object { $_ -ne 'CD' })"
-    assert_includes script, 'Set-VMBios -VM $VM -BootOrder $fogNew'
-    assert_includes script, 'Set-VMBios -VM $VM -BootOrder $fogOrig',
+    assert_includes script, '$fogOrig -notcontains \'CD\''
+    assert_includes script, "$fogNew = @('CD') + @($fogOrig | Where-Object { $_ -ne 'CD' })"
+    assert_includes script, 'Set-VMBios -VM $VM -StartupOrder $fogNew'
+    assert_includes script, 'Set-VMBios -VM $VM -StartupOrder $fogOrig',
                     'the BIOS write replaces the whole order too, so the restore promise is the same promise'
+  end
+  # rubocop:enable Minitest/MultipleAssertions
+
+  # Measured on a live host: the BIOS cmdlet answers -StartupOrder/.StartupOrder
+  # and has no BootOrder at all (reading that phantom property answers empty,
+  # which made every attach refuse), and a partial write is rejected — so an
+  # empty read must materialize the complete default set, never write back bare.
+  # rubocop:disable Minitest/MultipleAssertions
+  def test_the_bios_half_materializes_the_host_default_for_an_empty_order
+    call
+
+    assert_includes script, '$fogReported = @((Get-VMBios -VM $VM).StartupOrder)'
+    assert_includes script, "$fogDefault = @('CD','IDE','LegacyNetworkAdapter','Floppy')"
+    assert_includes script, '$fogOrig = if ($fogReported.Count -eq 0) { $fogDefault } else { $fogReported }'
+    refute_includes script, 'Set-VMBios -VM $VM -BootOrder', 'the BIOS cmdlet has no -BootOrder parameter'
+    refute_includes script, '(Get-VMBios -VM $VM).BootOrder', 'the BIOS object has no .BootOrder property'
   end
   # rubocop:enable Minitest/MultipleAssertions
 
