@@ -94,7 +94,8 @@ class UnitLongOperationConnectionTest < Minitest::Test
   ENDPOINT = 'http://recorded.invalid:5985/wsman'
 
   def setup
-    @client = OfflineClient.new(hyperv_endpoint: ENDPOINT, hyperv_operation_timeout: 90)
+    @client = OfflineClient.new(hyperv_endpoint: ENDPOINT, hyperv_username: 'u', hyperv_password: 'p',
+                                hyperv_operation_timeout: 90)
   end
 
   # --- the routing: run_cmd's meta-argument reaches the builder, once -------------

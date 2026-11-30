@@ -26,9 +26,8 @@ require 'fog/hyperv/compute/requests/fetch_url_to_path'
 # PROGRESS heartbeat every ~30 s keeps the WinRM Receive stream and any NAT
 # alive, and the script's own wall-clock deadline — padded into the call's
 # operation window — keeps the verdict the script names rather than the host's
-# kill. The $ProgressPreference line is its own measurement: PowerShell 5.1's
-# progress bar measurably throttles downloads, and this script exists to be
-# fast.
+# kill. The progress bar that measurably throttles PowerShell 5.1 downloads is
+# off at the runspace opening, ahead of every script that runs on it.
 class UnitFetchUrlToPathTest < Minitest::Test
   # The OfflineClient shape: connect dials nothing and run_cmdlist records —
   # which is also what run_cmd funnels into.
@@ -86,9 +85,13 @@ class UnitFetchUrlToPathTest < Minitest::Test
     # rubocop:disable Minitest/MultipleAssertions
     call_fetch
 
-    assert_operator index_of("$ProgressPreference = 'SilentlyContinue'"), :<,
-                    index_of('[System.Net.HttpWebRequest]::Create'),
-                    'the PS 5.1 progress bar measurably throttles downloads'
+    # The PS 5.1 progress bar measurably throttles downloads; the setting
+    # rides the runspace opening, so a pull script that re-set it per call
+    # paid the byte for nothing.
+    refute_includes script, '$ProgressPreference',
+                    'the session setting belongs to the runspace opening, not to every pull script'
+    assert_operator index_of('[System.Net.HttpWebRequest]::Create'), :>=, 0,
+                    'the pull streams through the request object'
     assert_includes script, '$fogReq.AllowAutoRedirect = $false',
                     'a redirect body must not silently replace the ISO behind the caller\'s back'
     assert_includes script, '$fogReq.Timeout = 30000'

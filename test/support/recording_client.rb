@@ -48,12 +48,17 @@ module TestSupport
     private
 
     # The real transport only ever accepts underscore-namespaced
-    # options on a raw script; a loose key (e.g. computer_name:) on a
-    # non-cmdlet source means a script was handed cmdlet arguments and would
-    # silently vanish against the real seam. Nodes ride _target_computer:.
+    # options on a script that no splat can bind; a loose key (e.g.
+    # computer_name:) on a non-cmdlet source means a script was handed cmdlet
+    # arguments and would silently vanish against the real seam. Nodes ride
+    # _target_computer:. An assignment to a cmdlet call IS a cmdlet source:
+    # the @Args splat lands on the call at the statement's end.
+    ASSIGNED_CMDLET_SOURCE = /\A\$[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
+
     def assert_no_loose_cmdlet_args!(cmd, options)
       loose = options.keys.reject { |k| k.to_s.start_with?('_') }
-      if loose.any? && !cmd.to_s.match?(Fog::Hyperv::Utils::Winrm::CMDLET_SOURCE)
+      source = cmd.to_s
+      if loose.any? && !source.match?(Fog::Hyperv::Utils::Winrm::CMDLET_SOURCE) && !source.match?(ASSIGNED_CMDLET_SOURCE)
         raise ArgumentError, "a raw script was given cmdlet arguments #{loose.inspect}; route nodes with _target_computer:"
       end
     end

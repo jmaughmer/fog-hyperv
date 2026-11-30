@@ -174,7 +174,7 @@ class UnitWinrmSetupTest < Minitest::Test
 
   def test_a_shell_lost_on_the_first_run_is_reopened_and_the_call_replays
     # rubocop:disable Minitest/MultipleAssertions
-    dead = ScriptedShell.new([:settings, :command])
+    dead = ScriptedShell.new([:settings])
     fresh = ScriptedShell.new
     conn = QueueConnection.new([dead, fresh])
 
@@ -188,13 +188,13 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_equal '{}', out.stdout, 'the replayed call answered normally'
     assert_predicate dead, :closed?, 'the lost runspace is handed back before the reopen'
     assert_equal 2, conn.handed_out.size, 'exactly one reopen'
-    assert_equal 2, fresh.calls.size, 'the reopened shell gets its settings and the replay, nothing else'
-    assert_equal 'Stop-VM', fresh.calls.last
+    assert_equal 1, fresh.calls.size, 'the reopened runspace carries its settings and the replay in one opening run'
+    assert_includes fresh.calls.last, 'Stop-VM'
     # rubocop:enable Minitest/MultipleAssertions
   end
 
   def test_the_wsman_shell_not_found_fault_licenses_the_same_replay
-    dead = ScriptedShell.new([:settings, :command])
+    dead = ScriptedShell.new([:settings])
     fresh = ScriptedShell.new
     conn = QueueConnection.new([dead, fresh])
     @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
@@ -210,7 +210,7 @@ class UnitWinrmSetupTest < Minitest::Test
   # its side effect happened, and a shell lost at the second statement is the
   # machine's answer, not a pause. Nothing re-runs.
   def test_a_shell_lost_after_a_statement_completed_is_not_replayed
-    shell = ScriptedShell.new([:settings, :command, Errno::ECONNRESET])
+    shell = ScriptedShell.new([:settings, Errno::ECONNRESET])
     conn = QueueConnection.new([shell, ScriptedShell.new])
 
     assert_raises(Errno::ECONNRESET) do
@@ -239,7 +239,7 @@ class UnitWinrmSetupTest < Minitest::Test
   # mutex again, this call would never return, so a timeout is the failure
   # signal here, not an assertion about the outcome.
   def test_the_reopen_path_does_not_deadlock_on_the_mutex_it_already_holds
-    conn = QueueConnection.new([ScriptedShell.new([:settings, Errno::ECONNRESET]), ScriptedShell.new])
+    conn = QueueConnection.new([ScriptedShell.new([Errno::ECONNRESET]), ScriptedShell.new])
 
     out = within(5) { @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') } }
 
@@ -301,7 +301,7 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_equal 2, conn.handed_out.size, 'the next call opens a new runspace'
     assert_same second, conn.handed_out.last
     refute_predicate second, :closed?, 'and keeps it open'
-    assert_equal 2, second.calls.size, 'a fresh runspace gets its settings again'
+    assert_equal 1, second.calls.size, 'a fresh runspace carries its settings again, in the opening run'
     # rubocop:enable Minitest/MultipleAssertions
   end
 

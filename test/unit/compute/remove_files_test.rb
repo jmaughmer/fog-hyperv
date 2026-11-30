@@ -28,7 +28,7 @@ class UnitRemoveFilesTest < Minitest::Test
 
     def initialize(options)
       @list_calls = []
-      @verdict = '[{"path":"C:\\store\\a.iso","removed":true,"error":""}]'
+      @verdict = '[{"path":"C:\\\\store\\\\a.iso","removed":true,"error":""}]'
       super
     end
 
@@ -108,8 +108,8 @@ class UnitRemoveFilesTest < Minitest::Test
   # --- the answer contract -----------------------------------------------------
 
   def test_the_answer_is_one_row_per_path_with_symbol_keys
-    @client.verdict = '[{"path":"C:\\store\\a.iso","removed":true,"error":""},' \
-                      '{"path":"C:\\store\\b.iso","removed":false,"error":""}]'
+    @client.verdict = '[{"path":"C:\\\\store\\\\a.iso","removed":true,"error":""},' \
+                      '{"path":"C:\\\\store\\\\b.iso","removed":false,"error":""}]'
 
     rows = @client.remove_files(targets: targets)
 
@@ -119,7 +119,7 @@ class UnitRemoveFilesTest < Minitest::Test
   end
 
   def test_a_refused_folder_row_keeps_its_error_string
-    @client.verdict = '[{"path":"C:\\store\\dir","removed":false,"error":"not a folder"}]'
+    @client.verdict = '[{"path":"C:\\\\store\\\\dir","removed":false,"error":"not a folder"}]'
 
     rows = @client.remove_files(targets: targets)
 
@@ -129,7 +129,7 @@ class UnitRemoveFilesTest < Minitest::Test
 
   def test_a_single_row_json_object_is_normalised_to_one_array
     # PowerShell collapses a one-element pipeline result to a bare object.
-    @client.verdict = '{"path":"C:\\store\\a.iso","removed":true,"error":""}'
+    @client.verdict = '{"path":"C:\\\\store\\\\a.iso","removed":true,"error":""}'
 
     rows = @client.remove_files(targets: targets)
 

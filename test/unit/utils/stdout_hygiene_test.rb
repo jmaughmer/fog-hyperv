@@ -200,8 +200,9 @@ class UnitStdoutHygieneTest < Minitest::Test
   def test_separate_calls_reach_the_shell_intact_and_routed
     @client.run_cmdlist([['Get-VM', {}], ['Get-VHD', {}]], separate_calls: true, skip_json: true)
 
-    # the opening settings run is the one shared by every call on this shell
-    script_runs = @shell.runs.reject { |run| run.start_with?(Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS) }
+    # the opening run carries the session settings along with its command;
+    # no separate settings run exists on this shell
+    script_runs = @shell.runs.reject { |run| run == Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS }
 
     assert_equal 2, script_runs.size
     assert_match(/Get-VM\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, script_runs[0])
@@ -209,8 +210,8 @@ class UnitStdoutHygieneTest < Minitest::Test
   end
 
   # The session settings belong to the runspace, and the runspace is now
-  # session-long: they ride the shell's opening as their own single run, and
-  # no caller's script carries them again.
+  # session-long: they ride the shell's opening script, and no caller's
+  # script carries them again.
   def test_the_session_settings_ride_the_shell_opening_once
     @client.run_cmd('Get-VMHardDiskDrive', vmname: 'web1')
     @client.run_cmd('Get-VHD', path: 'C:\\VMs\\web1\\disk.vhdx', _skip_json: true)
@@ -218,7 +219,8 @@ class UnitStdoutHygieneTest < Minitest::Test
     settings_runs = @shell.runs.grep(/ProgressPreference/)
 
     assert_equal 1, settings_runs.size, 'the reused runspace is configured once, at opening'
-    assert_equal Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS, settings_runs.first
+    assert settings_runs.first.start_with?(Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS),
+           'the settings ride the opening script ahead of its command'
   end
 
   # The retry probe reads $? at session scope — it is a probe, not a cmdlet
@@ -240,7 +242,9 @@ class UnitStdoutHygieneTest < Minitest::Test
 
     @client.mock_ps_major = 4
     @client.run_cmd('Get-VM', name: 'web1')
-    at_four = @shell.runs.last
+    # the opening run wears the session settings ahead of its command;
+    # the version-invariant claim is about the render under them
+    at_four = @shell.runs.last.delete_prefix("#{Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS}\n")
 
     @client.mock_ps_major = 5
     @client.run_cmd('Get-VM', name: 'web1')
