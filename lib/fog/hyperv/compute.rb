@@ -55,6 +55,7 @@ module Fog::Hyperv
     request :add_vm_network_adapter
     request :attach_vm_boot_dvd
     request :connect_vm_network_adapter
+    request :convert_vm_network_adapter
     request :disable_vm_integration_service
     request :disable_vm_tpm
     request :disconnect_vm_network_adapter

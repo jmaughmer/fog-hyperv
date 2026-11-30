@@ -2,6 +2,7 @@
 
 - Add failover cluster support: `Cluster`, `ClusterNode`, `ClusterSharedVolume`, and `ClusterVirtualMachineRole` models with capacity reads, role creation and removal (optional node-identity guard), owner-node writes, and auto-failback configuration
 - Add `attach_vm_boot_dvd` compound request with Gen-1 BIOS and Gen-2 UEFI/Secure Boot template support
+- Add `convert_vm_network_adapter` compound request: take a legacy NIC off a machine and add a synthetic one in its place in one shell, carrying a materialized MAC and the switch across, with read-back verification and a best-effort legacy restore on disagreement
 - Add `eject_vm_dvd_drive` and DVD drive management: add, attach, read, set, and remove a drive under the mock as well
 - Add `fetch_url_to_path`: a streaming, resumable, SHA-256-verified HTTP pull with constant-memory buffering and a per-call dynamic operation timeout
 - Add `remove_file` and batched `remove_files` with `ContainedPath` containment and `DestructivePath` destructive-path guards
