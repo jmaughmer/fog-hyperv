@@ -140,7 +140,7 @@ class UnitServerDestroyTest < Minitest::Test
   # read is even dialled.
   def test_underlying_refuses_a_cluster_shared_volume_root_with_a_trailing_separator
     assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) do
-      build_server(name: 'Volume1', path: 'C:\ClusterStorage\Volume1\').destroy(underlying: true)
+      build_server(name: 'Volume1', path: 'C:\ClusterStorage\Volume1\\').destroy(underlying: true)
     end
 
     assert_empty @service.calls, 'the root refusal precedes even the proof read'
