@@ -132,11 +132,15 @@ class UnitVhdDestroyTest < Minitest::Test
   # The parent-folder-equals-machine-name condition is the scope guard that
   # keeps this from reaching a folder holding more than this machine; on a
   # mismatch the script carries no folder arm at all — the file still deletes.
+  # The chain scan may still list files (read-only, scoped to this disk's
+  # children); it is the folder's own cleanup — listing for a count and any
+  # delete of $fogDir — that must vanish.
   def test_the_folder_is_left_alone_when_the_folder_is_not_the_machines
     build_vhd(vm_name: 'some-other-machine').destroy
 
-    refute_includes script, 'Get-ChildItem'
     refute_includes script, '$fogLeft'
+    refute_includes script, 'Remove-Item -LiteralPath $fogDir'
+    assert_includes script, 'ParentPath'
     assert_includes script, 'Remove-Item -LiteralPath $fogKill -Force'
   end
 

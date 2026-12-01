@@ -614,11 +614,15 @@ class Fog::Hyperv::Compute
         'Remove-VM -VM $fogVm -Force'
       ]
       vhd_paths.each do |vhd_path|
+        # Measured on the failing SKU: PS 5.1 has no Split-Path -LiteralPath -Parent
+        # (a binding error SilentlyContinue cannot swallow); per-file Get-VHD is proven there.
         lines += [
           "$fogDisk = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
           'if (Test-Path -LiteralPath $fogDisk) {',
-          '  $fogKids = @(Get-VHD -Path (Join-Path (Split-Path -LiteralPath $fogDisk -Parent) \'*\') ' \
-          '-ErrorAction SilentlyContinue | Where-Object { $_.ParentPath -eq $fogDisk })',
+          '  $fogKids = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetDirectoryName($fogDisk)) -File ' \
+          '-ErrorAction SilentlyContinue | Where-Object { \'.vhd\', \'.vhdx\', \'.avhdx\' -contains $_.Extension } ' \
+          '| ForEach-Object { Get-VHD -Path $_.FullName -ErrorAction SilentlyContinue } ' \
+          '| Where-Object { $_.ParentPath -eq $fogDisk })',
           '  if ($fogKids.Count -eq 0) { Remove-Item -LiteralPath $fogDisk -Force }',
           '}'
         ]

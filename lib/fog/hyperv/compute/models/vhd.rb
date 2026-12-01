@@ -210,11 +210,15 @@ class Fog::Hyperv::Compute
     def build_removal_script(exact, vmpath, clean_folder:)
       kill = Fog::Hyperv::Utils::PsQuote.quote(exact)
       folder = Fog::Hyperv::Utils::PsQuote.quote(vmpath)
+      # File-by-file on one line: this SKU's PS 5.1 refuses leading-pipe
+      # continuations, and Get-VHD -Path wildcards were never proven on a folder of real disks.
       lines = [
         "$fogKill = #{kill}",
         "$fogDir = #{folder}",
-        "$fogKids = @(Get-VHD -Path (Join-Path $fogDir '*') -ErrorAction SilentlyContinue",
-        '    | Where-Object { $_.ParentPath -eq $fogKill })',
+        "$fogKids = @(Get-ChildItem -LiteralPath $fogDir -File -ErrorAction SilentlyContinue " \
+        "| Where-Object { '.vhd', '.vhdx', '.avhdx' -contains $_.Extension } " \
+        "| ForEach-Object { Get-VHD -Path $_.FullName -ErrorAction SilentlyContinue } " \
+        "| Where-Object { $_.ParentPath -eq $fogKill })",
         "if ($fogKids.Count -gt 0) { 'CHAIN' }",
         "elseif (-not (Test-Path -LiteralPath $fogKill)) { 'ABSENT' }",
         'else {',
