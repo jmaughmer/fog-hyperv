@@ -4,8 +4,11 @@ class Fog::Hyperv::Compute
   class Real
     def get_cluster(**options)
       by_id = options.delete(:id)
+      return run_cmd 'Get-Cluster', _by_id: by_id, **options unless by_id.nil? && options.empty?
 
-      run_cmd 'Get-Cluster', _by_id: by_id, **options
+      shared_endpoint_cache("#{endpoint_cache_host}|cluster-listing", Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL) do
+        run_cmd 'Get-Cluster'
+      end
     end
   end
 

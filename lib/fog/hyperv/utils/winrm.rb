@@ -144,6 +144,11 @@ module Fog::Hyperv::Utils::Winrm
   # host for this long; expiry pays one fresh probe.
   HOST_IDENTITY_TTL = 3600
 
+  # The whole-cluster listing changes rarely too, and the cluster_name binding
+  # reads it on every form render; a full read is shared for this long while
+  # filtered reads always ride the wire.
+  CLUSTER_LISTING_CACHE_TTL = 120
+
   def self.host_identity_cache
     @host_identity_cache ||= {}
   end
@@ -416,7 +421,7 @@ module Fog::Hyperv::Utils::Winrm
       '$fogShort = $env:computerName; ' \
       'try { $fogFq = [System.Net.Dns]::GetHostByName($env:computerName).Hostname } ' \
       "catch { $fogFq = '' }; " \
-      '$fogShort + ";" + $fogFq + ";" + $PSVersionTable.PSVersion.Major + "." + $PSVersionTable.PSVersion.Minor',
+      '$fogShort + ";" + $fogFq + ";" + $PSVersionTable.PSVersion.Major + ";" + $PSVersionTable.PSVersion.Minor',
       _target_computer: fqdn,
       _skip_json: true,
       _ps_version: 1
@@ -560,27 +565,43 @@ module Fog::Hyperv::Utils::Winrm
   # is never cached; a version the probe did not answer is left for the
   # client's own fallback to ask.
   def shared_host_identity(fqdn)
-    key = fqdn.to_s.downcase
-    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    cached = Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-      entry = Fog::Hyperv::Utils::Winrm.host_identity_cache[key]
-      entry && entry[:at] + Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL > now ? entry : nil
+    entry = shared_endpoint_cache("identity|#{fqdn.to_s.downcase}", Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL) do
+      names = discover_host_names(fqdn)
+      names.compact.any? ? { names: names, ps_version: @ps_version } : nil
     end
-    if cached
-      @ps_version ||= cached[:ps_version]
-      return cached[:names]
-    end
+    return nil if entry.nil?
 
-    names = discover_host_names(fqdn)
-    if names.compact.any?
-      Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-        Fog::Hyperv::Utils::Winrm.host_identity_cache[key] = {
-          names: names, ps_version: @ps_version,
-          at: Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        }
-      end
+    @ps_version ||= entry[:ps_version]
+    entry[:names]
+  end
+
+  # Process-scoped read-sharing: fresh answers ride the store, nil (a failed
+  # read) never enters it, expiry re-asks. The store deliberately keys on the
+  # endpoint host — clients built per request share one machine's answer.
+  def shared_endpoint_cache(key, ttl)
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    hit = Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
+      entry = Fog::Hyperv::Utils::Winrm.host_identity_cache[key]
+      entry && entry[:at] + ttl > now ? [true, entry[:value]] : [false, nil]
     end
-    names
+    return hit[1] if hit[0]
+
+    value = yield
+    return value if value.nil?
+
+    Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
+      Fog::Hyperv::Utils::Winrm.host_identity_cache[key] = {
+        value: value, at: Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      }
+    end
+    value
+  end
+
+  # The endpoint host this client speaks to, downcased; '' when unconfigured.
+  def endpoint_cache_host
+    URI.parse(@hyperv_endpoint.to_s).host.to_s.downcase
+  rescue URI::Error
+    ''
   end
 
   # A connection carrying ONE wider OperationTimeout window, cached per endpoint-and-window.

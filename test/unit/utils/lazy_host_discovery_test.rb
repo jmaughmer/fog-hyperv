@@ -48,6 +48,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     def run_cmd(cmd, **opts)
       @cmd_calls << [cmd, opts]
       return { major: 5, minor: 1 } if cmd.include?('$PSVersionTable.PSVersion') && !cmd.include?('$env:computerName')
+      return [{ name: 'lab-cluster', id: '9ed9b1a4-2b40-4f0a-81c1-8f0f9a111111' }] if cmd == 'Get-Cluster'
 
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@probe_stdout, '', 0)
     end
@@ -177,7 +178,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   def test_the_shared_identity_expires_and_reasks
     @client.send(:ps_version)
 
-    entry = Fog::Hyperv::Utils::Winrm.host_identity_cache['node1.example.com']
+    entry = Fog::Hyperv::Utils::Winrm.host_identity_cache['identity|node1.example.com']
     refute_nil entry, 'the first ask records the endpoint'
     entry[:at] -= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL + 60
 
@@ -208,5 +209,62 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_equal ['node1', 'node1.example.com'], other.local_host_names
     assert_empty probes(other), 'the names are shared even when the version was not'
     assert_equal({ major: 5, minor: 1 }, other.send(:ps_version), 'the version question survives')
+  end
+
+  def another_client(endpoint = 'http://node1.example.com:5985/wsman')
+    OfflineClient.new(hyperv_endpoint: endpoint, hyperv_username: 'test', hyperv_password: 'test')
+  end
+
+  def cluster_reads(client = @client)
+    client.cmd_calls.count { |cmd, _opts| cmd == 'Get-Cluster' }
+  end
+
+  # The whole-cluster listing changes rarely while the consumer builds a client
+  # per web request; a full read is shared across clients of one endpoint.
+  def test_the_full_cluster_listing_is_shared_across_clients_on_one_endpoint
+    @client.get_cluster
+    assert_equal 1, cluster_reads
+
+    other = another_client
+    other.get_cluster
+
+    assert_equal 0, cluster_reads(other), 'a fresh client of a known endpoint re-reads nothing'
+  end
+
+  # Sharing rides the FULL listing only: a read filtered by id or name asks the
+  # machine, because the cached page may not hold that member.
+  def test_a_filtered_cluster_read_always_asks_the_machine
+    @client.get_cluster
+
+    other = another_client
+    other.get_cluster(_by_id: '9ed9b1a4-2b40-4f0a-81c1-8f0f9a111111')
+    other.get_cluster(name: 'lab-cluster')
+
+    assert_equal 2, cluster_reads(other), 'filtered reads ride the wire, not the shared page'
+  end
+
+  # Expiry re-reads, and another endpoint was always its own question.
+  def test_the_shared_cluster_listing_expires_and_reasks
+    @client.get_cluster
+
+    entry = Fog::Hyperv::Utils::Winrm.host_identity_cache['node1.example.com|cluster-listing']
+    refute_nil entry, 'the first full read records the endpoint'
+    entry[:at] -= Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL + 60
+
+    other = another_client
+    other.get_cluster
+
+    assert_equal 1, cluster_reads(other), 'an expired page pays one fresh read, not silence'
+    refute_nil Fog::Hyperv::Utils::Winrm.host_identity_cache['node1.example.com|cluster-listing'],
+               'the re-read repopulates the shared page'
+  end
+
+  def test_another_endpoint_reads_its_own_cluster_listing
+    @client.get_cluster
+
+    other = another_client('http://node2.example.com:5985/wsman')
+    other.get_cluster
+
+    assert_equal 1, cluster_reads(other), 'each endpoint is read for itself'
   end
 end
