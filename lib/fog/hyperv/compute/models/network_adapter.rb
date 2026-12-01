@@ -255,6 +255,11 @@ class Fog::Hyperv::Compute
       requires :vm_id unless is_management_os
 
       data = {}
+
+      # The legacy shape is not Set-able — only the Remove-then-Add compound
+      # changes it, and FIRST: the caller's adapter id dies inside it.
+      convert_shape if changed?(:is_legacy)
+
       if changed?(:name)
         service.rename_vm_network_adapter(
           computer_name: old.computer_name,
@@ -328,12 +333,57 @@ class Fog::Hyperv::Compute
 
     def merge_attributes(new_attributes = {})
       new_attributes[:ip_addresses] = [] if new_attributes[:ip_addresses] == ''
-      new_attributes[:mac_address] = NIC_FALLBACK_MAC if new_attributes[:mac_address].nil? || new_attributes[:mac_address] == ''
+      # The node answers an unassigned MAC as empty; an ABSENT key is not an
+      # answer — clobbering on absence would invent a MAC reset through
+      # every rowless merge (a rename-only update, an empty set response).
+      if new_attributes.key?(:mac_address) && (new_attributes[:mac_address].nil? || new_attributes[:mac_address] == '')
+        new_attributes[:mac_address] = NIC_FALLBACK_MAC
+      end
 
       super
     end
 
     private
+
+    # One compound shell replaces the legacy adapter (script-side guards and
+    # read-back; a rowless answer raises in the request rather than merge
+    # nothing over a re-anchored baseline). The caller's pending writes
+    # describe the adapter being CONFIGURED and must survive the row of the
+    # adapter that merely EXISTS: the row merges through the canonical writer
+    # (re-anchoring the dirty baseline), the intent goes back through writers.
+    def convert_shape
+      raise 'a synthetic network adapter cannot be converted to legacy; create a legacy adapter instead' if is_legacy && old.is_legacy == false
+      raise 'the management OS adapter has no legacy shape to convert' if is_management_os
+
+      pending = {}
+      pending[:name] = attributes[:name] if changed?(:name)
+      pending[:mac_address] = attributes[:mac_address] if changed?(:mac_address)
+      if changed?(:dynamic_mac_address_enabled)
+        pending[:dynamic_mac_address_enabled] = attributes[:dynamic_mac_address_enabled]
+      end
+      pending[:switch_name] = attributes[:switch_name] if changed?(:switch_name)
+      if changed?(:switch_id)
+        pending[:switch_id] = attributes[:switch_id]
+        previous_switch_id = old.switch_id
+      end
+
+      row = service.convert_vm_network_adapter(
+        computer_name: computer_name,
+        vm_id: vm_id,
+        id: id,
+
+        switch_name: pending[:switch_name]
+      )
+      merge_attributes(row)
+      pending.each { |key, value| public_send(:"#{key}=", value) }
+
+      # The merge re-anchored the baseline: settled fields read clean and
+      # restored intent stays a change — except a switch_id the script could
+      # not carry (it speaks SwitchName), which save_switch must still
+      # connect by GUID after the convert.
+      old.switch_id = previous_switch_id if pending.key?(:switch_id)
+      row
+    end
 
     def build_changelist
       changes = {

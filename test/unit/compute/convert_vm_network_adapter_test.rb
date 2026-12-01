@@ -170,3 +170,157 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   end
   # rubocop:enable Minitest/MultipleAssertions
 end
+
+# The model path: setting is_legacy=false on a loaded legacy adapter and
+# saving must run the compound, retire the dead identity, and keep every
+# pending write (switch, MAC) aimed at the adapter the compound answered —
+# without inventing writes the caller never made.
+class UnitNicConvertModelPathTest < Minitest::Test
+  # Records what the model dispatches; each writer answers the shape fog
+  # would merge back. The convert answers a synthetic adapter under a NEW id.
+  class RecordingNicService
+    attr_reader :calls
+    attr_accessor :convert_row
+
+    def initialize
+      @calls = []
+      @convert_row = {
+        id: 'NEW-1', name: 'Network Adapter', mac_address: '000000000000',
+        is_legacy: false, dynamic_mac_address_enabled: true, switch_name: nil,
+        management_os: false, vm_name: 'HOST01.example.com'
+      }
+    end
+
+    %i[convert set connect disconnect rename].each do |verb|
+      define_method :"#{verb}_vm_network_adapter" do |**args|
+        @calls << [verb, args]
+        verb == :convert ? convert_row : {}
+      end
+    end
+
+    def get_vm_network_adapter_vlan(**_args)
+      {}
+    end
+  end
+
+  def loaded_legacy(service, **over)
+    Fog::Hyperv::Compute::NetworkAdapter.new(**{
+      service: service,
+      id: 'OLD-1',
+      vm_id: 'VM-1',
+      computer_name: 'HOST01.example.com',
+      is_management_os: false,
+      name: 'Legacy Network Adapter',
+      is_legacy: true,
+      connected: false,
+      dynamic_mac_address_enabled: true,
+      mac_address: Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC,
+      ip_addresses: []
+    }.merge(over))
+  end
+
+  def verbs(service)
+    service.calls.map(&:first)
+  end
+
+  def args_for(service, verb)
+    service.calls.assoc(verb)&.last
+  end
+
+  # rubocop:disable Minitest/MultipleAssertions
+  def test_converting_a_loaded_legacy_adapter_runs_the_compound_alone_and_moves_the_identity
+    service = RecordingNicService.new
+    nic = loaded_legacy(service)
+    nic.is_legacy = false
+    nic.update
+
+    assert_equal [:convert], verbs(service),
+                 'the shape change is the compound; nothing else may fire behind the caller'
+    assert_equal({ computer_name: 'HOST01.example.com', vm_id: 'VM-1', id: 'OLD-1', switch_name: nil },
+                 args_for(service, :convert))
+    assert_equal 'NEW-1', nic.id
+    refute nic.is_legacy
+  end
+
+  def test_pending_writes_survive_the_convert_and_aim_at_the_new_adapter
+    service = RecordingNicService.new
+    service.convert_row[:switch_name] = 'External'
+    nic = loaded_legacy(service)
+    nic.is_legacy = false
+    nic.switch_name = 'External'
+    nic.dynamic_mac_address_enabled = false
+    nic.mac_address = '00155D014700'
+    nic.update
+
+    assert_equal 'External', args_for(service, :convert)[:switch_name],
+                 'the compound is told the switch so it carries it in its own shell'
+    refute_includes verbs(service), :connect,
+                    'the compound connected and read back the switch; a second connect is waste'
+    set = args_for(service, :set)
+    refute_nil set, 'the pending static MAC must still be written'
+    assert_equal 'NEW-1', set[:id], 'the old adapter id is gone; Set follows the answered one'
+    assert_equal '00155D014700', set[:static_mac_address]
+    assert_equal '00155D014700', nic.mac_address, 'the row MAC must not squash the requested MAC'
+    assert_equal false, nic.dynamic_mac_address_enabled
+  end
+
+  def test_a_rename_through_the_convert_targets_the_new_adapter
+    service = RecordingNicService.new
+    nic = loaded_legacy(service)
+    nic.is_legacy = false
+    nic.name = 'provision-nic'
+    nic.update
+
+    assert_equal %i[convert rename], verbs(service)
+    assert_equal 'NEW-1', args_for(service, :rename)[:id]
+    assert_equal 'provision-nic', args_for(service, :rename)[:new_name]
+  end
+
+  def test_a_requested_disconnect_survives_the_switch_the_convert_carried
+    service = RecordingNicService.new
+    service.convert_row[:switch_name] = 'OldSwitch'
+    nic = loaded_legacy(service, switch_name: 'OldSwitch', connected: true)
+    nic.is_legacy = false
+    nic.switch_name = nil
+    nic.update
+
+    assert_nil args_for(service, :convert)[:switch_name],
+               'no switch was requested; the script carries the old one and the disconnect stands'
+    disconnect = args_for(service, :disconnect)
+    refute_nil disconnect
+    assert_equal 'NEW-1', disconnect[:id]
+  end
+
+  def test_a_synthetic_adapter_refuses_to_be_made_legacy
+    service = RecordingNicService.new
+    nic = loaded_legacy(service, is_legacy: false, name: 'Network Adapter')
+    nic.is_legacy = true
+
+    error = assert_raises(RuntimeError) { nic.update }
+    assert_match(/cannot be converted to legacy/, error.message)
+    assert_empty service.calls
+  end
+
+  def test_the_management_os_adapter_refuses_any_convert
+    service = RecordingNicService.new
+    nic = loaded_legacy(service, is_management_os: true, vm_id: nil)
+    nic.is_legacy = false
+
+    error = assert_raises(RuntimeError) { nic.update }
+    assert_match(/management OS/, error.message)
+    assert_empty service.calls
+  end
+
+  def test_a_rowless_answer_keeps_the_reported_mac_and_an_empty_one_still_normalizes
+    service = RecordingNicService.new
+    nic = loaded_legacy(service, is_legacy: false, name: 'Network Adapter', mac_address: '00155D014700')
+
+    nic.send(:merge_attributes, name: 'renamed')
+    assert_equal '00155D014700', nic.mac_address, 'an absent mac is not an answer; keep the reported one'
+
+    nic.send(:merge_attributes, mac_address: '')
+    assert_equal Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC, nic.mac_address,
+                 'the node answering an empty mac still normalizes'
+  end
+  # rubocop:enable Minitest/MultipleAssertions
+end
