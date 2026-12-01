@@ -22,7 +22,9 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def row(name: 'role-vm', group_type: 'VirtualMachine', vm_id: GUID, owner_node: 'node2', **extra)
-    { name: name, groupType: group_type, vmId: vm_id, ownerNode: owner_node, state: 2, priority: 0 }.merge(extra)
+    # virtualMachineId is the key the read script actually emits; a fixture
+    # written with vmId once hid a validator that refused every live read.
+    { name: name, groupType: group_type, virtualMachineId: vm_id, ownerNode: owner_node, state: 2, priority: 0 }.merge(extra)
   end
 
   # -- identifier validation --------------------------------------------------
@@ -338,11 +340,38 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   # A row that already carries the machine id under the attribute name the model
-  # reads keeps its own value: mirroring vm_id across is a fill-in, not an override.
+  # reads keeps its own value: mirroring across is a fill-in, not an override.
+  # The legacy single-name shape (vmId only) still resolves.
   def test_a_row_carrying_virtual_machine_id_keeps_its_own_value
-    rows = subject.parse_role_read(envelope(rows: [row(vm_id: '', virtualMachineId: OTHER_GUID)]), name: 'role-vm')
+    legacy = { name: 'role-vm', groupType: 'VirtualMachine', vmId: GUID, ownerNode: 'node2', state: 2, priority: 0 }
+
+    assert_equal GUID, subject.parse_role_read(envelope(rows: [legacy]), name: 'role-vm').first[:virtual_machine_id]
+
+    rows = subject.parse_role_read(envelope(rows: [row(virtualMachineId: OTHER_GUID)]), name: 'role-vm')
 
     assert_equal OTHER_GUID, rows.first[:virtual_machine_id]
+  end
+
+  # CR5 live (2026-12-01): the read script emits virtualMachineId while the
+  # validator looked only at vm_id, so a perfectly matching cluster role was
+  # refused as a different machine — the fixture had drifted from the script's
+  # emitted key and hid it. Pin both sides of the contract.
+  def test_a_script_shaped_row_is_tied_by_the_key_the_script_writes
+    assert_includes subject.build_read_script(vm_id: GUID, name: nil), 'virtualMachineId = $vmIdText',
+                    'if the script renames its answer key, the parser and fixtures move together'
+
+    script_row = { name: 'role-vm', groupType: 'VirtualMachine', virtualMachineId: GUID,
+                   ownerNode: 'node2', state: 2, priority: 0 }
+    rows = subject.parse_role_read(envelope(rows: [script_row]), vm_id: GUID)
+
+    assert_equal [GUID, GUID], rows.first.values_at(:vm_id, :virtual_machine_id)
+
+    assert_raises(Fog::Hyperv::Errors::RoleReadUninterpretable, 'a script-shaped row for another machine stays refused') do
+      subject.parse_role_read(envelope(rows: [script_row.merge(virtualMachineId: OTHER_GUID)]), vm_id: GUID)
+    end
+    assert_raises(Fog::Hyperv::Errors::RoleReadUninterpretable, 'a script-shaped row without a machine id is no proof') do
+      subject.parse_role_read(envelope(rows: [script_row.merge(virtualMachineId: '')]), vm_id: GUID)
+    end
   end
 
   def test_an_unfiltered_read_keeps_only_virtual_machine_groups

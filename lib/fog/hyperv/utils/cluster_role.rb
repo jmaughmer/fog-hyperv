@@ -535,7 +535,18 @@ module Fog
               raise Fog::Hyperv::Errors::RoleReadUninterpretable,
                     "the clustered role read matched a #{row[:group_type]} group, not a virtual machine role"
             end
-            if vm_id && row[:vm_id].to_s.casecmp(vm_id).nonzero?
+
+            # The read script emits the id under virtualMachineId; the row's
+            # identity resolves from either name, from what it actually carries.
+            row_id = row[:virtual_machine_id].to_s
+            row_id = row[:vm_id].to_s if row_id.empty?
+
+            if vm_id && row_id.empty?
+              raise Fog::Hyperv::Errors::RoleReadUninterpretable,
+                    'the matched cluster group carries no machine id at all; refusing to read it as the ' \
+                    'machine asked for'
+            end
+            if vm_id && row_id.casecmp(vm_id).nonzero?
               raise Fog::Hyperv::Errors::RoleReadUninterpretable,
                     'the matched cluster group carries a different machine id than the one asked for'
             end
@@ -544,7 +555,9 @@ module Fog
                     'the matched cluster group is not the name that was asked for'
             end
 
-            row[:virtual_machine_id] = row[:vm_id] if row[:virtual_machine_id].to_s.empty? && row[:vm_id].to_s != ''
+            # Both public names carry the GUID on the returned row.
+            row[:virtual_machine_id] = row_id unless row[:virtual_machine_id].to_s != '' || row_id.empty?
+            row[:vm_id] = row_id unless row[:vm_id].to_s != '' || row_id.empty?
             row
           end
         end

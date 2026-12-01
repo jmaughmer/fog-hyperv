@@ -42,7 +42,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   end
 
   def row(**extra)
-    { name: 'role-vm', groupType: 'VirtualMachine', vmId: GUID, ownerNode: 'node2',
+    { name: 'role-vm', groupType: 'VirtualMachine', virtualMachineId: GUID, ownerNode: 'node2',
       state: 2, priority: 0 }.merge(extra)
   end
 
