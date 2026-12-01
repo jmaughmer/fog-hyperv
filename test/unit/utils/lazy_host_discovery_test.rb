@@ -59,6 +59,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   end
 
   def setup
+    Fog::Hyperv::Utils::Winrm.clear_host_identity_cache!
     @client = OfflineClient.new(
       hyperv_endpoint: 'http://node1.example.com:5985/wsman',
       hyperv_username: 'test',
@@ -134,5 +135,79 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_equal 1, probes(@client).size
     assert_includes @client.cmd_calls.map(&:first), '$PSVersionTable.PSVersion'
     assert_equal ['node1', 'node1.example.com'], @client.local_host_names
+  end
+
+  # The consumer constructs a client per web request; a per-instance probe made
+  # every page pay the shell handshake again. The self-report is shared across
+  # clients of one endpoint while fresh — the second client asks nothing.
+  def test_the_self_report_is_shared_across_clients_on_one_endpoint
+    @client.send(:ps_version)
+
+    other = OfflineClient.new(
+      hyperv_endpoint: 'http://node1.example.com:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+    other.probe_stdout = "OTHERNAME; other.example.com;9;9\r\n"
+
+    assert_equal ['node1', 'node1.example.com'], other.local_host_names,
+                 'the shared identity answers, not a fresh ask of this instance'
+    assert_empty probes(other), 'a fresh client of a known endpoint asks the machine nothing'
+    assert_equal({ major: 5, minor: 1 }, other.send(:ps_version), 'the version rides the shared entry too')
+    assert_empty probes(other)
+  end
+
+  # The cache is keyed by endpoint, not global: a second machine still answers
+  # for itself.
+  def test_another_endpoint_still_asks_for_its_own_names
+    @client.send(:ps_version)
+
+    other = OfflineClient.new(
+      hyperv_endpoint: 'http://node2.example.com:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+    other.probe_stdout = "NODE2; node2.example.com;5;1\r\n"
+
+    assert_equal ['node2', 'node2.example.com'], other.local_host_names
+    assert_equal 1, probes(other).size, 'each endpoint is asked once, not every client of it'
+  end
+
+  # A rename lives inside the TTL and must not live forever: an expired entry
+  # re-asks, and the re-asked answer wins.
+  def test_the_shared_identity_expires_and_reasks
+    @client.send(:ps_version)
+
+    entry = Fog::Hyperv::Utils::Winrm.host_identity_cache['node1.example.com']
+    refute_nil entry, 'the first ask records the endpoint'
+    entry[:at] -= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL + 60
+
+    other = OfflineClient.new(
+      hyperv_endpoint: 'http://node1.example.com:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+    other.probe_stdout = "RENAME; rename.example.com;5;1\r\n"
+
+    assert_equal ['rename', 'rename.example.com'], other.local_host_names
+    assert_equal 1, probes(other).size, 'an expired entry pays one fresh probe, not silence'
+  end
+
+  # A probe that answered names without a version arms the names cache but
+  # never claims a version: the next client lives on the names and asks the
+  # version question itself.
+  def test_a_versionless_answer_shares_names_without_faking_a_version
+    @client.probe_stdout = "NODE1; node1.example.com\r\n"
+    @client.send(:ps_version)
+
+    other = OfflineClient.new(
+      hyperv_endpoint: 'http://node1.example.com:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+
+    assert_equal ['node1', 'node1.example.com'], other.local_host_names
+    assert_empty probes(other), 'the names are shared even when the version was not'
+    assert_equal({ major: 5, minor: 1 }, other.send(:ps_version), 'the version question survives')
   end
 end
