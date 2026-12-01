@@ -59,7 +59,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   end
 
   def setup
-    Fog::Hyperv::Utils::Winrm.clear_host_identity_cache!
     @client = OfflineClient.new(
       hyperv_endpoint: 'http://node1.example.com:5985/wsman',
       hyperv_username: 'test',

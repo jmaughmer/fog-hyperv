@@ -24,3 +24,12 @@ require 'minitest/autorun'
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require 'fog/hyperv'
+
+# The host-identity store is process-scoped on purpose; tests faking the wire
+# must not inherit each other's endpoint answers.
+Minitest::Test.prepend(Module.new do
+  def before_setup
+    super
+    Fog::Hyperv::Utils::Winrm.clear_host_identity_cache!
+  end
+end)
