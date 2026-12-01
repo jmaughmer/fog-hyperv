@@ -2,6 +2,7 @@
 
 require 'fog/json'
 require 'fog/hyperv/utils/boot_order'
+require 'fog/hyperv/utils/dvd_media'
 require 'fog/hyperv/utils/ps_quote'
 
 module Fog
@@ -39,11 +40,15 @@ module Fog
           end
 
           def attach_drive_half(escaped_path)
+            literal = "'#{escaped_path}'"
             <<~SCRIPT
+              #{Fog::Hyperv::Utils::DvdMedia.clustered_guard_half}
               $DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1
               if ($null -eq $DVD) { $DVD = $VM | Add-VMDvdDrive -PassThru }
               if ($null -eq $DVD) { throw 'attach_vm_boot_dvd refuses: the host answered no DVD drive, existing or added' }
-              $DVD | Set-VMDvdDrive -Path '#{escaped_path}'
+              #{Fog::Hyperv::Utils::DvdMedia.media_write_half(literal)}
+              #{Fog::Hyperv::Utils::DvdMedia.drive_proof_half(literal)}
+              #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT
           end
 

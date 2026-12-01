@@ -91,6 +91,28 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                     'the single quote doubles inside the PS single-quoted string'
   end
 
+  def test_the_media_write_rides_the_cluster_dance_behind_a_read_back_proof
+    # Measured on Windows Server 2025: a clustered machine applies the media while
+    # the cmdlet's automatic sync throws, so attach swallows only that message,
+    # proves the drive read back the media it was given, and only then runs the
+    # documented VMId sync.
+    call
+
+    assert_includes script, "$fogClustered = (& { $WarningPreference = 'SilentlyContinue'",
+                    'the cluster guard rides the scoped warning suppression the cluster reads use'
+    assert_includes script, "catch { if (-not $fogClustered) { throw }; if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw } }"
+    assert_includes script, "& { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path '",
+                    'the write rides the scope the nested cluster sync renders through: a ' \
+                    '-WarningAction on the cmdlet measured back useless against that warning'
+    assert_includes script, '$fogDriveBack = @($VM | Get-VMDvdDrive) | Where-Object { $_.Id -eq $DVD.Id }'
+    assert_includes script, 'Update-ClusterVirtualMachineConfiguration -VMId ([guid]$VM.Id) -WarningAction SilentlyContinue',
+                    'the sync call is warning-suppressed at the cmdlet and stream, clustered-only'
+    assert_operator script.index('Set-VMDvdDrive'), :<, script.index('$fogDriveBack'),
+                    'the proof reads the drive after the write'
+    assert_operator script.index('$fogDriveBack'), :<, script.index('Update-ClusterVirtualMachineConfiguration -VMId'),
+                    'the cluster is synced only onto media the proof accepted'
+  end
+
   def test_no_template_means_no_firmware_write_at_all
     call
 

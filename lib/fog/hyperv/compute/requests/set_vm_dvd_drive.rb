@@ -5,13 +5,22 @@ class Fog::Hyperv::Compute
     # The write and its fresh re-read ride one shell; -Passthru answers the drive as it
     # was BEFORE the change, so it is dropped and the list closes with the read returned.
     def set_vm_dvd_drive(id:, vm_id:, computer_name: nil, **options)
+      require 'fog/hyperv/utils/dvd_media'
+      require 'fog/hyperv/utils/ps_quote'
       options.delete(:passthru)
       return_fields = options.delete(:_return_fields)
+      write =
+        if (options.keys - %i[path _always_include]).empty? && (Array(options[:_always_include]) - [:path]).empty?
+          literal = options[:path].nil? ? '$null' : "'#{Fog::Hyperv::Utils::PsQuote.escape(options[:path].to_s)}'"
+          [Fog::Hyperv::Utils::DvdMedia.media_dance(literal), {}]
+        else
+          ['$DVD | Set-VMDvdDrive', options]
+        end
       run_cmdlist(
         [
           ['$VM = Get-VM', { id: vm_id }],
           ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
-          ['$DVD | Set-VMDvdDrive', options],
+          write,
           ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id, _return_fields: return_fields }]
         ],
         target_computer: computer_name
