@@ -137,6 +137,25 @@ module Fog::Hyperv::Utils::Winrm
     data
   end
 
+  # A machine's self-report (names, PowerShell version) is stable across one
+  # process's life; consumers that build a client per web request paid the
+  # probe's shell handshake on every page (measured: 4 clients x 9.3 s for one
+  # clustered form render, past the 60 s proxy budget). Shared per endpoint
+  # host for this long; expiry pays one fresh probe.
+  HOST_IDENTITY_TTL = 3600
+
+  def self.host_identity_cache
+    @host_identity_cache ||= {}
+  end
+
+  def self.host_identity_mutex
+    @host_identity_mutex ||= Mutex.new
+  end
+
+  def self.clear_host_identity_cache!
+    host_identity_mutex.synchronize { @host_identity_cache = {} }
+  end
+
   # The names THIS endpoint reported for itself at connect, downcased, frozen and shared.
   #
   # @return [Array(String)] the names the endpoint answered for itself
@@ -521,7 +540,8 @@ module Fog::Hyperv::Utils::Winrm
     @shells_mutex ||= Mutex.new
   end
 
-  # Ask the endpoint once, lazily, for its names and PowerShell version.
+  # Ask the endpoint once, lazily, for its names and PowerShell version; while
+  # a shared entry is fresh the client asks nothing.
   def ensure_host_discovered!
     return if instance_variable_defined?(:@host_names_asked)
 
@@ -529,11 +549,38 @@ module Fog::Hyperv::Utils::Winrm
     return unless @connection
 
     fqdn = URI.parse(@hyperv_endpoint.to_s).host
-    hostname, resolved = discover_host_names(fqdn)
+    hostname, resolved = shared_host_identity(fqdn)
     @connections[hostname] ||= @connection if hostname
     @connections[resolved] ||= @connection if resolved
     @local_hostname = hostname
     @local_host_names = [hostname, resolved].compact.uniq.freeze
+  end
+
+  # The self-report shared across clients of one endpoint host. A failed read
+  # is never cached; a version the probe did not answer is left for the
+  # client's own fallback to ask.
+  def shared_host_identity(fqdn)
+    key = fqdn.to_s.downcase
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    cached = Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
+      entry = Fog::Hyperv::Utils::Winrm.host_identity_cache[key]
+      entry && entry[:at] + Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL > now ? entry : nil
+    end
+    if cached
+      @ps_version ||= cached[:ps_version]
+      return cached[:names]
+    end
+
+    names = discover_host_names(fqdn)
+    if names.compact.any?
+      Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
+        Fog::Hyperv::Utils::Winrm.host_identity_cache[key] = {
+          names: names, ps_version: @ps_version,
+          at: Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        }
+      end
+    end
+    names
   end
 
   # A connection carrying ONE wider OperationTimeout window, cached per endpoint-and-window.
