@@ -38,6 +38,7 @@ class UnitRequestRegistrationTest < Minitest::Test
   # installed gem before its declaration landed.
   FORK_REQUESTS = %i[
     attach_vm_boot_dvd
+    convert_vm_network_adapter
     eject_vm_dvd_drive
     fetch_url_to_path
     remove_file

@@ -51,6 +51,10 @@ class UnitPowershellAstTest < Minitest::Test
   # rubocop:disable-next Minitest/MultipleAssertions
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
+    # Not in the Utils autoload list (their requests require them directly),
+    # so this file names them the way the other unit files do.
+    require 'fog/hyperv/utils/nic_convert'
+    require 'fog/hyperv/utils/dvd_media'
 
     assert_parses 'BootOrder.build_attach_script',
                   Fog::Hyperv::Utils::BootOrder.build_attach_script(
@@ -92,6 +96,42 @@ class UnitPowershellAstTest < Minitest::Test
                   Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node-a node-b]
                   )
+
+    # The convert compound and the media dance in their hostile forms: the
+    # quote and the $(...) inside the arguments are the point, and the
+    # fragments ride the prelude their scripts expect.
+    assert_parses 'NicConvert.build_script with hostile id and switch',
+                  "$VM = $null\n" + Fog::Hyperv::Utils::NicConvert.build_script(
+                    id: "Microsoft:1'$(calc)", switch_name: "Corp's Switch"
+                  )
+    assert_parses 'NicConvert.build_script with no caller-named switch',
+                  "$VM = $null\n" + Fog::Hyperv::Utils::NicConvert.build_script(id: 'Microsoft:1', switch_name: nil)
+    assert_parses 'DvdMedia.media_dance with media',
+                  "$VM = $null; $DVD = $null\n" +
+                  Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\a[1].iso'", request: 'set_vm_dvd_drive')
+    assert_parses 'DvdMedia.media_dance ejecting',
+                  "$VM = $null; $DVD = $null\n" +
+                  Fog::Hyperv::Utils::DvdMedia.media_dance('$null', request: 'eject_vm_dvd_drive')
+    assert_parses 'DvdMedia.media_dance with -AllowUnverifiedPaths',
+                  "$VM = $null; $DVD = $null\n" +
+                  Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\boot.iso'", request: 'set_vm_dvd_drive',
+                                                           allow_unverified: true)
+    assert_parses 'VhdChildGuard.scan_half',
+                  "$fogTarget = 'C:\\VMs\\a[1].vhdx'\n$fogDir = 'C:\\VMs'\n" +
+                  Fog::Hyperv::Utils::VhdChildGuard.scan_half
+    # The two deletion builders are pure string work on the models. This AST
+    # file is the one place the private-builder reach is permitted; teardown_
+    # script is private, and the reach is noted as the R3.2 exception there.
+    assert_parses 'Vhd#build_removal_script with the folder arm',
+                  Fog::Hyperv::Compute::Vhd.new.build_removal_script('C:\\VMs\\a[1].vhdx', 'C:\\VMs\\a[1]',
+                                                                     clean_folder: true)
+    assert_parses 'Vhd#build_removal_script without the folder arm',
+                  Fog::Hyperv::Compute::Vhd.new.build_removal_script('C:\\VMs\\a[1].vhdx', 'C:\\VMs\\a[1]',
+                                                                     clean_folder: false)
+    assert_parses 'Server#teardown_script with two disks and the folder',
+                  Fog::Hyperv::Compute::Server.new(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]'
+                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true)
   end
 
   # Static hazard corpus: the shapes that broke before .
