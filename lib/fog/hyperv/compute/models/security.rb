@@ -40,7 +40,14 @@ class Fog::Hyperv::Compute
         value = service.get_vm_key_protector(
           computer_name: vm.computer_name,
           vm_id: vm.id
-        )[:value]
+        )
+        # Get-VMKeyProtector emits the protector bytes DIRECTLY (measured
+        # 2026-12-02 on HV-CL01: a bare byte array [0,0,0,4] for "none"); it
+        # is not wrapped in a {Value:...} object. Indexing [:value] into that
+        # array was the crash ('no implicit conversion of Symbol into Integer')
+        # on the first save_vm that touched security.key_protector. Accept the
+        # bare value; keep the hash form as a fallback in case a host wraps it.
+        value = value[:value] if value.is_a?(Hash)
         value = nil if value == [0, 0, 0, 4]
         value
       end
