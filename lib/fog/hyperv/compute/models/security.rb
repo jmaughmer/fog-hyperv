@@ -41,8 +41,8 @@ class Fog::Hyperv::Compute
           computer_name: vm.computer_name,
           vm_id: vm.id
         )
-        # Get-VMKeyProtector emits the protector bytes DIRECTLY (measured
-        # 2026-12-02 on HV-CL01: a bare byte array [0,0,0,4] for "none"); it
+        # Get-VMKeyProtector emits the protector bytes DIRECTLY (a bare byte
+        # array — [0,0,0,4] is "none"); it
         # is not wrapped in a {Value:...} object. Indexing [:value] into that
         # array was the crash ('no implicit conversion of Symbol into Integer')
         # on the first save_vm that touched security.key_protector. Accept the
