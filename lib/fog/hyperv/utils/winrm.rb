@@ -3,6 +3,7 @@
 
 require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
+require 'digest'
 
 # rubocop:disable Metrics/ModuleLength
 
@@ -149,16 +150,24 @@ module Fog::Hyperv::Utils::Winrm
   # filtered reads always ride the wire.
   CLUSTER_LISTING_CACHE_TTL = 120
 
+  # The store below is process-scoped, so every client of one endpoint-and-
+  # identity shares it. The key carries a digest of the auth material: a
+  # rotated password must never read the old identity, and the cap keeps a
+  # long-lived process from growing the store without bound.
+  HOST_IDENTITY_CACHE_MAX = 256
+  HOST_IDENTITY_CACHE = {} # rubocop:disable Style/MutableConstant
+  HOST_IDENTITY_MUTEX = Mutex.new
+
   def self.host_identity_cache
-    @host_identity_cache ||= {}
+    HOST_IDENTITY_CACHE
   end
 
   def self.host_identity_mutex
-    @host_identity_mutex ||= Mutex.new
+    HOST_IDENTITY_MUTEX
   end
 
   def self.clear_host_identity_cache!
-    host_identity_mutex.synchronize { @host_identity_cache = {} }
+    HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE.clear }
   end
 
   # The names THIS endpoint reported for itself at connect, downcased, frozen and shared.
@@ -561,11 +570,18 @@ module Fog::Hyperv::Utils::Winrm
     @local_host_names = [hostname, resolved].compact.uniq.freeze
   end
 
-  # The self-report shared across clients of one endpoint host. A failed read
-  # is never cached; a version the probe did not answer is left for the
-  # client's own fallback to ask.
+  # The self-report shared across clients of one endpoint AND credentials. A
+  # failed read is never cached; a version the probe did not answer is left
+  # for the client's own fallback to ask. An endpoint that cannot be keyed
+  # (blank or unparseable) bypasses the store and simply answers.
   def shared_host_identity(fqdn)
-    entry = shared_endpoint_cache("identity|#{fqdn.to_s.downcase}", Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL) do
+    base = endpoint_cache_key(include_auth: true)
+    if base.nil?
+      names = discover_host_names(fqdn)
+      return names.compact.any? ? names : nil
+    end
+
+    entry = shared_endpoint_cache("identity|#{base}", Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL) do
       names = discover_host_names(fqdn)
       names.compact.any? ? { names: names, ps_version: @ps_version } : nil
     end
@@ -576,32 +592,68 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   # Process-scoped read-sharing: fresh answers ride the store, nil (a failed
-  # read) never enters it, expiry re-asks. The store deliberately keys on the
-  # endpoint host — clients built per request share one machine's answer.
+  # read) never enters it, expiry re-asks. Entries are stored with their own
+  # ttl so a write can sweep everything stale, and both the write and the
+  # read hand across deep copies — one consumer mutating a cached row must
+  # not rewrite the store another consumer reads.
   def shared_endpoint_cache(key, ttl)
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     hit = Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
       entry = Fog::Hyperv::Utils::Winrm.host_identity_cache[key]
-      entry && entry[:at] + ttl > now ? [true, entry[:value]] : [false, nil]
+      entry && entry[:at] + ttl > now ? [true, deep_dup_cache_value(entry[:value])] : [false, nil]
     end
     return hit[1] if hit[0]
 
     value = yield
     return value if value.nil?
 
-    Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-      Fog::Hyperv::Utils::Winrm.host_identity_cache[key] = {
-        value: value, at: Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      }
-    end
-    value
+    store_shared_endpoint_cache(key, value, ttl)
+    deep_dup_cache_value(value)
   end
 
-  # The endpoint host this client speaks to, downcased; '' when unconfigured.
-  def endpoint_cache_host
-    URI.parse(@hyperv_endpoint.to_s).host.to_s.downcase
+  def store_shared_endpoint_cache(key, value, ttl)
+    write_now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
+      store = Fog::Hyperv::Utils::Winrm.host_identity_cache
+      store.delete_if { |_k, entry| entry[:at] + entry[:ttl] <= write_now }
+      if store.size >= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_CACHE_MAX && !store.key?(key)
+        oldest_key, = store.min_by { |_k, entry| entry[:at] }
+        store.delete(oldest_key)
+      end
+      store[key] = { value: deep_dup_cache_value(value), at: write_now, ttl: ttl }
+    end
+  end
+
+  def deep_dup_cache_value(obj)
+    case obj
+    when Hash then obj.transform_values { |v| deep_dup_cache_value(v) }
+    when Array then obj.map { |v| deep_dup_cache_value(v) }
+    when String then obj.dup
+    else obj
+    end
+  end
+
+  # The cache identity of THIS client: scheme://host:port, plus — when asked —
+  # a digest of every auth/transport ivar the connection is built from. Two
+  # clients that would open different connections must never share one entry;
+  # the material is digested so no secret rides a cache key.
+  def endpoint_cache_key(include_auth: false)
+    return nil if @hyperv_endpoint.to_s.strip.empty?
+
+    uri = URI.parse(@hyperv_endpoint.to_s)
+    return nil if uri.host.to_s.empty?
+
+    base = "#{uri.scheme.to_s.downcase}://#{uri.host.downcase}:#{uri.port}"
+    return base unless include_auth
+
+    material = [
+      @hyperv_username, @hyperv_password, @hyperv_ssl_verify, @hyperv_ca_trust_path,
+      @hyperv_transport, @hyperv_realm, @hyperv_service,
+      @hyperv_client_cert, @hyperv_client_key, @hyperv_key_pass
+    ].map(&:to_s).join("\u0000")
+    "#{base}|#{Digest::SHA256.hexdigest(material)[0, 16]}"
   rescue URI::Error
-    ''
+    nil
   end
 
   # A connection carrying ONE wider OperationTimeout window, cached per endpoint-and-window.

@@ -6,7 +6,13 @@ class Fog::Hyperv::Compute
       by_id = options.delete(:id)
       return run_cmd 'Get-Cluster', _by_id: by_id, **options unless by_id.nil? && options.empty?
 
-      shared_endpoint_cache("#{endpoint_cache_host}|cluster-listing", Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL) do
+      # The shared listing rides the endpoint-AND-credentials key; an endpoint
+      # that cannot be keyed bypasses the store rather than sharing on host
+      # alone. Filtered reads above never consult the store either.
+      key = endpoint_cache_key(include_auth: true)
+      return run_cmd('Get-Cluster') if key.nil?
+
+      shared_endpoint_cache("#{key}|cluster-listing", Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL) do
         run_cmd 'Get-Cluster'
       end
     end
