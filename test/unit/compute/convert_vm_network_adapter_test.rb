@@ -3,7 +3,9 @@
 require 'test_helper'
 
 require 'fog/hyperv/utils/nic_convert'
+require 'fog/hyperv/utils/boot_order'
 require 'fog/hyperv/compute/requests/convert_vm_network_adapter'
+require_relative '../../support/recording_nic_service'
 
 # The NIC convert compound: take a legacy adapter off the machine and put a
 # synthetic one in its place in ONE shell, because the driver that drives a
@@ -49,7 +51,9 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
 
     def run_cmdlist(commands, **options)
       @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
+      # The real pipeline decodes the last command's JSON into rows; the fake
+      # answers through the same decoder so requests see the production shape.
+      Fog::Hyperv::Utils::BootOrder.decode(Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0))
     end
   end
 
@@ -58,7 +62,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
 
   ROW_JSON = '[{"Id":"7f2b2a3d-0d5c-4b52-8f0a-3b41e1e1f9e2","Name":"Network Adapter",' \
              '"MacAddress":"00155D014700","IsLegacy":false,"DynamicMacAddressEnabled":false,' \
-             '"SwitchName":"External","ManagementOS":false,"VMName":"host.example.com"}]'
+             '"SwitchName":"External","VMName":"host.example.com"}]'
 
   def setup
     @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
@@ -115,10 +119,14 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   def test_an_already_synthetic_adapter_answers_itself_untouched
     call
 
-    synthetic_at = script.index('-not $FogNic.IsLegacy')
+    synthetic_at = script.index('$FogResult = $FogNic')
     refute_nil synthetic_at
-    assert_operator synthetic_at, :<, script.index('Remove-VMNetworkAdapter'),
-                    'the idempotent branch renders rows and returns before the first write'
+    assert_operator synthetic_at, :<, script.index('if ($FogNic.IsLegacy) {'),
+                    'the idempotent branch parks the found adapter as the answer'
+    assert_operator script.index('if ($FogNic.IsLegacy) {'), :<, script.index('Remove-VMNetworkAdapter'),
+                    'the convert work is inside the legacy branch, before the first write'
+    refute_includes script, 'return',
+                    'no early return: the row is read by the pipeline, not rendered in-script'
   end
 
   def test_a_materialized_static_mac_is_carried_and_a_dynamic_one_left_dynamic
@@ -135,10 +143,21 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     call(switch_name: "Ext 42'b")
     assert_includes script, %q{'Ext 42''b'},
                     'a caller-named switch rides single-quoted and quote-escaped'
+    refute_includes script, %q{'Ext 42'b'},
+                    'the raw quote-uncorrected literal must never reach the script'
 
     call
-    assert_includes script, 'elseif ($FogNic.SwitchName)',
+    assert_includes script, '$fogSwitch = if ($FogNic.SwitchName) { $FogNic.SwitchName } else { $null }',
                     'with no caller name, the switch the legacy adapter hung on is reused'
+  end
+
+  def test_hostile_input_never_reaches_double_quoted_expansion
+    hostile = Fog::Hyperv::Utils::NicConvert.build_script(id: "Microsoft:1'$(calc)", switch_name: "Corp's Switch")
+
+    assert_includes hostile, "'Corp''s Switch'", 'the switch rides as a single-quoted literal'
+    refute_includes hostile, "Corp's Switch", 'the quote-uncorrected name is never embedded'
+    refute_includes hostile, 'throw "convert_vm_network_adapter refuses: this machine has no network adapter',
+                    'the id rides inside a single-quoted throw so $(...) cannot expand'
   end
 
   def test_the_read_back_restore_contract_survives_a_disagreement
@@ -153,12 +172,64 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
                     'a failed restore is named in the raise on top of the original wrong answer'
   end
 
-  def test_the_rows_carry_every_field_the_model_reads
+  def test_the_answer_rides_the_same_read_pipeline_as_get_vm_network_adapter
     call
 
-    %w[Id Name MacAddress IsLegacy DynamicMacAddressEnabled SwitchName ManagementOS VMName].each do |field|
-      assert_includes script, "#{field} =", "the row must carry #{field} for merge_attributes"
+    commands, = @client.list_calls.first
+    assert_equal '$FogResult', commands.last.first,
+                 'the script leaves the answer in $FogResult and the standard pipeline reads it'
+    wanted = Fog::Hyperv::Compute::NetworkAdapter.attributes - %i[vlan_setting]
+    assert_equal({ _return_fields: wanted }, commands.last.last,
+                 'the row is read with the get_vm_network_adapter fields, minus the has-one association')
+    refute_includes commands.last.last[:_return_fields], :vlan_setting
+  end
+
+  def test_vlan_and_guard_settings_are_read_before_the_legacy_adapter_comes_off
+    call
+
+    assert_operator script.index('$fogVlan = $FogNic | Get-VMNetworkAdapterVlan'), :>,
+                    script.index('$null -eq $FogNic'),
+                    'the VLAN read happens after the id is proven to exist'
+    assert_operator script.index('$fogVlan = $FogNic | Get-VMNetworkAdapterVlan'), :>,
+                    script.index("$VM.State.ToString() -ne 'Off'"),
+                    'and after the machine is proven Off: both guards precede any read that follows them'
+    assert_operator script.index('$fogVlan = $FogNic | Get-VMNetworkAdapterVlan'), :<,
+                    script.index('Remove-VMNetworkAdapter'),
+                    'the carried configuration is captured before the adapter it describes is gone'
+    assert_includes script, %q{[string]$FogNic.$fogG -ne 'Off'},
+                    'only non-default guard settings are captured and re-applied'
+    assert_includes script, %q{if ($fogLegacy -and $fogKey -eq 'AllowTeaming') { continue }},
+                    'the legacy cmdlet set has no -AllowTeaming; the restore must not pass it'
+  end
+
+  def test_the_add_is_guarded_and_the_new_adapter_gets_vlan_then_guards
+    call
+
+    assert_operator script.index('try {'), :<, script.index('Add-VMNetworkAdapter @fogArgs'),
+                    'the add runs inside a try so a half-created adapter is still handled'
+    assert_operator script.index('Add-VMNetworkAdapter @fogArgs'), :<, script.index('catch { $fogAddFail'),
+                    'a raising add is remembered, not thrown past the verdict'
+    assert_operator script.index('& $fogApplyVlan $FogNew'), :<, script.index('& $fogApplyGuards $FogNew $false')
+  end
+
+  def test_the_verdict_verifies_every_vlan_shape_and_the_restore_fails_honestly
+    call
+
+    %w[AccessVlanId NativeVlanId AllowedVlanIdListString PrivateVlanMode PrimaryVlanId
+       SecondaryVlanId SecondaryVlanIdListString].each do |property|
+      assert_includes script, property, "the VLAN verdict must compare #{property}"
     end
+    assert_includes script, "'Isolated'", 'the PVLAN arm is named explicitly; no default hides a new mode'
+    refute_includes script, 'default {', 'no default branch: an unknown mode must not silently pass'
+
+    assert_includes script, '$fogCarryErr = $null'
+    assert_operator script.index('& $fogApplyVlan $fogRestored'), :>,
+                    script.index('catch { $fogRestoreErr = $_.Exception.Message }'),
+                    'the carry runs outside the re-add try: a failed carry is reported, not lost'
+    assert_includes script, 'answered nothing for the legacy adapter',
+                    'a re-add that answers nothing counts as a failed restore'
+    assert_includes script, 'but its VLAN or security settings could not be re-applied'
+    assert_operator script.index('& $fogApplyVlan $fogRestored'), :<, script.index('& $fogApplyGuards $fogRestored $true')
   end
 
   def test_a_host_that_answers_no_row_is_refused_not_silently_nil
@@ -176,32 +247,7 @@ end
 # pending write (switch, MAC) aimed at the adapter the compound answered —
 # without inventing writes the caller never made.
 class UnitNicConvertModelPathTest < Minitest::Test
-  # Records what the model dispatches; each writer answers the shape fog
-  # would merge back. The convert answers a synthetic adapter under a NEW id.
-  class RecordingNicService
-    attr_reader :calls
-    attr_accessor :convert_row
-
-    def initialize
-      @calls = []
-      @convert_row = {
-        id: 'NEW-1', name: 'Network Adapter', mac_address: '000000000000',
-        is_legacy: false, dynamic_mac_address_enabled: true, switch_name: nil,
-        management_os: false, vm_name: 'HOST01.example.com'
-      }
-    end
-
-    %i[convert set connect disconnect rename].each do |verb|
-      define_method :"#{verb}_vm_network_adapter" do |**args|
-        @calls << [verb, args]
-        verb == :convert ? convert_row : {}
-      end
-    end
-
-    def get_vm_network_adapter_vlan(**_args)
-      {}
-    end
-  end
+  RecordingNicService = TestSupport::RecordingNicService
 
   def loaded_legacy(service, **over)
     Fog::Hyperv::Compute::NetworkAdapter.new(**{

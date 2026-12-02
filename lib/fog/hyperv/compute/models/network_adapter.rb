@@ -34,6 +34,11 @@ class Fog::Hyperv::Compute
 
     NIC_FALLBACK_MAC = '000000000000'
 
+    # Writable fields the caller may have changed alongside is_legacy; the convert's
+    # row re-anchors the baseline, so these are captured first and written back after.
+    CONVERT_CARRIED_INTENT = %i[name mac_address dynamic_mac_address_enabled switch_name switch_id
+                                mac_address_spoofing dhcp_guard router_guard allow_teaming].freeze
+
     # @!attribute [r] id
     #   @return [String] the GUID of this network adapter
     identity :id
@@ -345,43 +350,41 @@ class Fog::Hyperv::Compute
 
     private
 
-    # One compound shell replaces the legacy adapter (script-side guards and
-    # read-back; a rowless answer raises in the request rather than merge
-    # nothing over a re-anchored baseline). The caller's pending writes
-    # describe the adapter being CONFIGURED and must survive the row of the
-    # adapter that merely EXISTS: the row merges through the canonical writer
-    # (re-anchoring the dirty baseline), the intent goes back through writers.
+    # One compound shell replaces the legacy adapter; the caller's pending writes
+    # describe the adapter being CONFIGURED and survive the answered row.
     def convert_shape
-      raise 'a synthetic network adapter cannot be converted to legacy; create a legacy adapter instead' if is_legacy && old.is_legacy == false
+      if is_legacy && old.is_legacy == false
+        raise 'a synthetic network adapter cannot be converted to legacy; create a legacy adapter instead'
+      end
       raise 'the management OS adapter has no legacy shape to convert' if is_management_os
 
-      pending = {}
-      pending[:name] = attributes[:name] if changed?(:name)
-      pending[:mac_address] = attributes[:mac_address] if changed?(:mac_address)
-      if changed?(:dynamic_mac_address_enabled)
-        pending[:dynamic_mac_address_enabled] = attributes[:dynamic_mac_address_enabled]
+      pending = CONVERT_CARRIED_INTENT.each_with_object({}) do |attr, acc|
+        acc[attr] = attributes[attr] if changed?(attr)
       end
-      pending[:switch_name] = attributes[:switch_name] if changed?(:switch_name)
-      if changed?(:switch_id)
-        pending[:switch_id] = attributes[:switch_id]
-        previous_switch_id = old.switch_id
-      end
+      previous_switch_id = old.switch_id if pending.key?(:switch_id)
+      vlan_intent = associations[:vlan_setting]
 
       row = service.convert_vm_network_adapter(
-        computer_name: computer_name,
-        vm_id: vm_id,
-        id: id,
+        computer_name: old.computer_name,
+        vm_id: old.vm_id,
+        id: old.id,
 
         switch_name: pending[:switch_name]
       )
       merge_attributes(row)
       pending.each { |key, value| public_send(:"#{key}=", value) }
-
       # The merge re-anchored the baseline: settled fields read clean and
       # restored intent stays a change — except a switch_id the script could
       # not carry (it speaks SwitchName), which save_switch must still
       # connect by GUID after the convert.
       old.switch_id = previous_switch_id if pending.key?(:switch_id)
+      # A dirty VLAN is the caller's intent for the new adapter (it saves against
+      # parent_adapter.id); a clean one described the removed adapter and re-reads.
+      if vlan_intent&.dirty?
+        associations[:vlan_setting] = vlan_intent
+      else
+        associations.delete(:vlan_setting)
+      end
       row
     end
 
