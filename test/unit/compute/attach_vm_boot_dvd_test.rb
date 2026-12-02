@@ -100,10 +100,14 @@ class UnitAttachVmBootDvdTest < Minitest::Test
 
     assert_includes script, "$fogClustered = (& { $WarningPreference = 'SilentlyContinue'",
                     'the cluster guard rides the scoped warning suppression the cluster reads use'
-    assert_includes script, "catch { if (-not $fogClustered) { throw }; if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw } }"
-    assert_includes script, "& { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path '",
+    assert_includes script,
+                    'catch { if (-not $fogClustered) { throw }; ' \
+                    "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; $true }"
+    assert_includes script, "$fogSwallowed = & { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path '",
                     'the write rides the scope the nested cluster sync renders through: a ' \
                     '-WarningAction on the cmdlet measured back useless against that warning'
+    refute_includes script, 'if ($fogSwallowed) {',
+                    'attach proves the drive unconditionally: its own read-back follows the write'
     assert_includes script, '$fogDriveBack = @($VM | Get-VMDvdDrive) | Where-Object { $_.Id -eq $DVD.Id }'
     assert_includes script, 'Update-ClusterVirtualMachineConfiguration -VMId ([guid]$VM.Id) -WarningAction SilentlyContinue',
                     'the sync call is warning-suppressed at the cmdlet and stream, clustered-only'

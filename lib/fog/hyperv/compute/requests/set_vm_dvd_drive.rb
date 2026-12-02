@@ -9,10 +9,19 @@ class Fog::Hyperv::Compute
       require 'fog/hyperv/utils/ps_quote'
       options.delete(:passthru)
       return_fields = options.delete(:_return_fields)
+      claimed = Array(options[:_always_include])
+      # Drop unset model flags (DvdDrive#update always passes allow_unverified_paths),
+      # but preserve an explicit path: nil from direct callers as well as claimed keys.
+      options = options.reject { |key, value| value.nil? && key != :path && !claimed.include?(key) }
+      media_only = options.key?(:path) &&
+                   (options.keys - %i[path _always_include allow_unverified_paths]).empty? &&
+                   (claimed - %i[path]).empty?
       write =
-        if (options.keys - %i[path _always_include]).empty? && (Array(options[:_always_include]) - [:path]).empty?
+        if media_only
           literal = options[:path].nil? ? '$null' : "'#{Fog::Hyperv::Utils::PsQuote.escape(options[:path].to_s)}'"
-          [Fog::Hyperv::Utils::DvdMedia.media_dance(literal), {}]
+          [Fog::Hyperv::Utils::DvdMedia.media_dance(literal,
+                                                    request: 'set_vm_dvd_drive',
+                                                    allow_unverified: options[:allow_unverified_paths] == true), {}]
         else
           ['$DVD | Set-VMDvdDrive', options]
         end

@@ -78,19 +78,25 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     script, args = commands[2]
 
     assert_empty args
-    expected = "& { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path $null " \
-               '-ErrorAction Stop } catch { if (-not $fogClustered) { throw }; ' \
-               "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw } } }"
+    expected = "$fogSwallowed = & { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path $null " \
+               '-ErrorAction Stop; $false } catch { if (-not $fogClustered) { throw }; ' \
+               "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; $true } }"
     assert_includes script, expected,
                     'the eject is -Path $null under the scope the nested cluster sync renders ' \
-                    'through, swallowing only the sync message; the closing re-read proves it'
+                    'through, swallowing only the sync message and flagging when it did'
     assert_includes script, "$fogClustered = (& { $WarningPreference = 'SilentlyContinue'",
                     'the dance wraps writes on machines the cluster holds, with the scoped warning' \
                     ' suppression the cluster reads use; elsewhere the cmdlet error stands'
-    assert_includes script,
-                    "catch { if (-not $fogClustered) { throw }; if ($_.Exception.Message -notlike " \
-                    "'*Update-ClusterVirtualMachineConfiguration*') { throw } }",
-                    'only the measured cluster-sync message may be swallowed, and only on a clustered machine'
+    assert_includes script, 'if ($fogSwallowed) {\n',
+                    'the re-read proof runs exactly when the cluster error was swallowed'
+    assert_includes script, '([string]$null)',
+                    'the eject proof compares against the stringified null: bare $null would refuse every success'
+    assert_operator script.index('if ($fogSwallowed) {'), :<,
+                    script.index('eject_vm_dvd_drive refuses: the drive read back'),
+                    'the gated proof names the eject'
+    assert_operator script.index('eject_vm_dvd_drive refuses: the drive read back'), :<,
+                    script.index('Update-ClusterVirtualMachineConfiguration -VMId'),
+                    'the cluster is synced only onto media the proof accepted'
     assert_includes script, 'Update-ClusterVirtualMachineConfiguration -VMId ([guid]$VM.Id)',
                     'the documented post-change sync runs clustered-only, and only by VMId'
     refute_includes script, 'Passthru',

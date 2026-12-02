@@ -13,7 +13,7 @@ class Fog::Hyperv::Compute
         [
           ['$VM = Get-VM', { id: vm_id }],
           ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
-          [Fog::Hyperv::Utils::DvdMedia.media_dance('$null'), {}],
+          [Fog::Hyperv::Utils::DvdMedia.media_dance('$null', request: 'eject_vm_dvd_drive'), {}],
           ['$DVD = $VM | Get-VMDvdDrive',
            { _by_id: id, _return_fields: %i[id name vmname path controller_number controller_location] }]
         ],
