@@ -78,15 +78,15 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     commands.map { |command, _args| command }.join("\n")
   end
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_convert_rides_one_call_through_the_holding_node
     @client.verdict = ROW_JSON
-    row = call
+    call
 
     assert_equal 1, @client.list_calls.size,
                  'take-off and re-add share one script: split calls leave a window ' \
                  'where the machine has no adapter at all'
     commands, options = @client.list_calls.first
+
     assert_equal({ id: VM_ID }, commands.first.last)
     assert_equal 'NODE1', options[:target_computer],
                  'a clustered machine is converted THROUGH its holding node'
@@ -100,7 +100,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
 
     assert_equal NIC_ID, row[:id]
     assert_equal '00155D014700', row[:mac_address]
-    assert_equal false, row[:is_legacy]
+    refute row[:is_legacy]
     assert_equal 'External', row[:switch_name]
   end
 
@@ -109,10 +109,10 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
 
     assert_includes script, 'no network adapter with id',
                     'an id the machine does not carry is refused, not silently skipped'
-    assert_includes script, %q{$VM.State.ToString() -ne 'Off'},
+    assert_includes script, "$VM.State.ToString() -ne 'Off'",
                     'a legacy adapter cannot come off a running machine'
     assert_operator script.index('no network adapter with id'), :<, script.index('Remove-VMNetworkAdapter')
-    assert_operator script.index(%q{$VM.State.ToString() -ne 'Off'}), :<, script.index('Remove-VMNetworkAdapter'),
+    assert_operator script.index("$VM.State.ToString() -ne 'Off'"), :<, script.index('Remove-VMNetworkAdapter'),
                     'a refused convert has changed nothing'
   end
 
@@ -120,6 +120,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     call
 
     synthetic_at = script.index('$FogResult = $FogNic')
+
     refute_nil synthetic_at
     assert_operator synthetic_at, :<, script.index('if ($FogNic.IsLegacy) {'),
                     'the idempotent branch parks the found adapter as the answer'
@@ -132,21 +133,23 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   def test_a_materialized_static_mac_is_carried_and_a_dynamic_one_left_dynamic
     call
 
-    assert_includes script, %q{$fogMac -ne '000000000000' -and -not $FogNic.DynamicMacAddressEnabled},
+    assert_includes script, "$fogMac -ne '000000000000' -and -not $FogNic.DynamicMacAddressEnabled",
                     'only a MAC the host actually pinned rides across as -StaticMacAddress'
-    assert_includes script, %q{$fogArgs['StaticMacAddress'] = $fogKeep}
-    assert_includes script, %q{$fogArgs['DynamicMacAddress'] = $true},
+    assert_includes script, "$fogArgs['StaticMacAddress'] = $fogKeep"
+    assert_includes script, "$fogArgs['DynamicMacAddress'] = $true",
                     'the zero address stays dynamic for the host flow to pin later'
   end
 
   def test_the_switch_carries_from_the_caller_or_the_old_adapter
     call(switch_name: "Ext 42'b")
-    assert_includes script, %q{'Ext 42''b'},
+
+    assert_includes script, "'Ext 42''b'",
                     'a caller-named switch rides single-quoted and quote-escaped'
-    refute_includes script, %q{'Ext 42'b'},
+    refute_includes script, "'Ext 42'b'",
                     'the raw quote-uncorrected literal must never reach the script'
 
     call
+
     assert_includes script, '$fogSwitch = if ($FogNic.SwitchName) { $FogNic.SwitchName } else { $null }',
                     'with no caller name, the switch the legacy adapter hung on is reused'
   end
@@ -176,9 +179,11 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     call
 
     commands, = @client.list_calls.first
+
     assert_equal '$FogResult', commands.last.first,
                  'the script leaves the answer in $FogResult and the standard pipeline reads it'
     wanted = Fog::Hyperv::Compute::NetworkAdapter.attributes - %i[vlan_setting]
+
     assert_equal({ _return_fields: wanted }, commands.last.last,
                  'the row is read with the get_vm_network_adapter fields, minus the has-one association')
     refute_includes commands.last.last[:_return_fields], :vlan_setting
@@ -196,9 +201,9 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     assert_operator script.index('$fogVlan = $FogNic | Get-VMNetworkAdapterVlan'), :<,
                     script.index('Remove-VMNetworkAdapter'),
                     'the carried configuration is captured before the adapter it describes is gone'
-    assert_includes script, %q{[string]$FogNic.$fogG -ne 'Off'},
+    assert_includes script, "[string]$FogNic.$fogG -ne 'Off'",
                     'only non-default guard settings are captured and re-applied'
-    assert_includes script, %q{if ($fogLegacy -and $fogKey -eq 'AllowTeaming') { continue }},
+    assert_includes script, "if ($fogLegacy -and $fogKey -eq 'AllowTeaming') { continue }",
                     'the legacy cmdlet set has no -AllowTeaming; the restore must not pass it'
   end
 
@@ -250,19 +255,17 @@ class UnitNicConvertModelPathTest < Minitest::Test
   RecordingNicService = TestSupport::RecordingNicService
 
   def loaded_legacy(service, **over)
-    Fog::Hyperv::Compute::NetworkAdapter.new(**{
-      service: service,
-      id: 'OLD-1',
-      vm_id: 'VM-1',
-      computer_name: 'HOST01.example.com',
-      is_management_os: false,
-      name: 'Legacy Network Adapter',
-      is_legacy: true,
-      connected: false,
-      dynamic_mac_address_enabled: true,
-      mac_address: Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC,
-      ip_addresses: []
-    }.merge(over))
+    Fog::Hyperv::Compute::NetworkAdapter.new(service: service,
+                                             id: 'OLD-1',
+                                             vm_id: 'VM-1',
+                                             computer_name: 'HOST01.example.com',
+                                             is_management_os: false,
+                                             name: 'Legacy Network Adapter',
+                                             is_legacy: true,
+                                             connected: false,
+                                             dynamic_mac_address_enabled: true,
+                                             mac_address: Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC,
+                                             ip_addresses: [], **over)
   end
 
   def verbs(service)
@@ -303,11 +306,12 @@ class UnitNicConvertModelPathTest < Minitest::Test
     refute_includes verbs(service), :connect,
                     'the compound connected and read back the switch; a second connect is waste'
     set = args_for(service, :set)
+
     refute_nil set, 'the pending static MAC must still be written'
     assert_equal 'NEW-1', set[:id], 'the old adapter id is gone; Set follows the answered one'
     assert_equal '00155D014700', set[:static_mac_address]
     assert_equal '00155D014700', nic.mac_address, 'the row MAC must not squash the requested MAC'
-    assert_equal false, nic.dynamic_mac_address_enabled
+    refute nic.dynamic_mac_address_enabled
   end
 
   def test_a_rename_through_the_convert_targets_the_new_adapter
@@ -333,6 +337,7 @@ class UnitNicConvertModelPathTest < Minitest::Test
     assert_nil args_for(service, :convert)[:switch_name],
                'no switch was requested; the script carries the old one and the disconnect stands'
     disconnect = args_for(service, :disconnect)
+
     refute_nil disconnect
     assert_equal 'NEW-1', disconnect[:id]
   end
@@ -362,9 +367,11 @@ class UnitNicConvertModelPathTest < Minitest::Test
     nic = loaded_legacy(service, is_legacy: false, name: 'Network Adapter', mac_address: '00155D014700')
 
     nic.send(:merge_attributes, name: 'renamed')
+
     assert_equal '00155D014700', nic.mac_address, 'an absent mac is not an answer; keep the reported one'
 
     nic.send(:merge_attributes, mac_address: '')
+
     assert_equal Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC, nic.mac_address,
                  'the node answering an empty mac still normalizes'
   end

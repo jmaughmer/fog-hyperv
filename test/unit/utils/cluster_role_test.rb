@@ -128,10 +128,12 @@ class UnitClusterRoleTest < Minitest::Test
     script = subject.build_read_script(vm_id: GUID)
 
     refute_includes script, "$ErrorActionPreference = 'Stop'"
-    assert script.include?('& {'), 'the body rides inside a script-block call'
+    assert_includes script, '& {', 'the body rides inside a script-block call'
     warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+
     assert warning_line, 'the script must silence the CredSSP warning notice'
     block = script[script.index('& {')..script.rindex('}').to_i]
+
     assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
   end
 
@@ -228,7 +230,6 @@ class UnitClusterRoleTest < Minitest::Test
   # The unfiltered read walks every role, so every row's machine id comes
   # from ONE cluster-wide enumeration of the VM resources — the old shape
   # asked Get-ClusterResource once per group over the same cluster.
-  # rubocop:disable-next Minitest/MultipleAssertions
   def test_the_unfiltered_read_fetches_the_machine_ids_in_bulk
     script = subject.build_read_script(vm_id: nil, name: nil)
 
@@ -331,7 +332,6 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_a_tied_answer_is_returned_with_the_machine_id_under_both_names
-
     rows = subject.parse_role_read(envelope(rows: [row]), vm_id: GUID)
 
     assert_equal 1, rows.size
@@ -405,7 +405,7 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_the_node_guard_accepts_an_array_of_candidates_deduplicated
-    guard = subject.build_node_identity_guard(['CLUSTER1', 'cluster2', 'cluster1'])
+    guard = subject.build_node_identity_guard(%w[CLUSTER1 cluster2 cluster1])
 
     assert_includes guard, "'cluster1'"
     assert_includes guard, "'cluster2'"

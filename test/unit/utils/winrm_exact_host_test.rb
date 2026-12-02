@@ -356,6 +356,7 @@ class UnitWinrmExactHostTest < Minitest::Test
 
     # The next lookup re-asks, the read succeeds, and the node is admitted.
     connect_to(client, 'node2')
+
     assert_includes client.dialed, 'http://node2:5985/wsman'
 
     # The successful list is memoized now: a later lookup rides it unread.

@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 # hygiene: size-exempt
 
 require 'fog/json'
@@ -443,7 +444,7 @@ module Fog::Hyperv::Utils::Winrm
 
   # The endpoint a connection was created with.
   def connection_endpoint(conn)
-    @connection_endpoints&.[](conn.object_id)
+    @connection_endpoints&.[](conn)
   end
 
   def connect(endpoint = nil)
@@ -458,7 +459,10 @@ module Fog::Hyperv::Utils::Winrm
     connection = WinRM::Connection.new opts
     connection.logger.level = :error
     @connections[fqdn] = connection
-    (@connection_endpoints ||= {})[connection.object_id] = endpoint
+    # Identity-keyed, per Lint/HashCompareByIdentity: the endpoint belongs to
+    # this exact object, and a recycled object_id must never hand a new
+    # connection an old endpoint.
+    (@connection_endpoints ||= {}.compare_by_identity)[connection] = endpoint
 
     if endpoint == @hyperv_endpoint
       @connection = connection
@@ -549,7 +553,7 @@ module Fog::Hyperv::Utils::Winrm
 
   # Guards @shells and @shell_mutexes registries only — never held across network I/O.
   def shell_registry_mutex
-    @shells_mutex ||= Mutex.new
+    @shell_registry_mutex ||= Mutex.new
   end
 
   # Ask the endpoint once, lazily, for its names and PowerShell version; while
@@ -648,7 +652,7 @@ module Fog::Hyperv::Utils::Winrm
       @hyperv_username, @hyperv_password, @hyperv_ssl_verify, @hyperv_ca_trust_path,
       @hyperv_transport, @hyperv_realm, @hyperv_service,
       @hyperv_client_cert, @hyperv_client_key, @hyperv_key_pass
-    ].map(&:to_s).join("\u0000")
+    ].join("\u0000")
     "#{base}|#{Digest::SHA256.hexdigest(material)[0, 16]}"
   rescue URI::Error
     nil

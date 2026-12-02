@@ -68,14 +68,12 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # This is a write: nil would have to mean both "leave it alone" and "I asked
   # you to change it". The explicit [] is the caller's way of saying "no
   # restriction" — the measured unset state — and it is accepted.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_only_an_array_of_names_is_accepted
     assert_raises(ArgumentError) { subject.validate_owner_nodes!(nil, 'req') }
     assert_raises(ArgumentError) { subject.validate_owner_nodes!('node1', 'req') }
     assert_raises(ArgumentError) { subject.validate_owner_nodes!({}, 'req') }
     assert_equal [], subject.validate_owner_nodes!([], 'req')
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # Node names ride the wire inside single quotes in one composed PowerShell
   # line, so each one goes through the shared host-shape rule — the same rule
@@ -104,7 +102,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # Nothing is written on a group this side has not identified: the same triple
   # assertion the failback and removal scripts make, because Set-ClusterOwnerNode
   # lands on whatever the filter matched.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_script_identifies_the_group_before_writing_anything
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1 node2])
 
@@ -114,7 +111,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert_includes script, 'Get-FogHypervGroupVmId $group'
     assert_includes script, "-ine '#{GUID}'"
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # -Owners is the ONLY spelling this build binds (measured: the cmdlet has
   # Resource/Group/Owners/InputObject/Cluster — no -Nodes), and the names ride
@@ -129,7 +125,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # The clear has exactly one measured spelling: -Owners '' restores the unset
   # []. -Owners @() and $null are refused BY THE CMDLET, so the script must
   # never emit them.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_empty_list_clears_through_the_measured_empty_string
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: [])
 
@@ -138,12 +133,10 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     refute_includes script, '-Owners @()'
     refute_includes script, '-Owners $null'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # The write is proven by the cmdlet that READS owners — Get-ClusterOwnerNode
   # asked of the same group, .OwnerNodes names into the verdict — never by the
   # object pushed.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_script_proves_the_write_by_reading_it_back
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
@@ -153,7 +146,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert_includes script, 'applied'
     assert_includes script, 'refused'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # PSArgument from the -VMId leg is the measured "no virtual machine has this
   # id"; a write on nothing gets the named no-role verdict, unchanged.
@@ -264,7 +256,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
 
   # -- the requests -----------------------------------------------------------------
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_real_request_sends_the_script_to_the_writing_node
     @real.stdout_to_answer = verdict(result: 'applied', wanted: %w[node2], actual: %w[node2])
 
@@ -280,7 +271,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert opts[:_skip_json]
     assert_equal 'NODE2', opts[:_target_computer]
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # The guards run client-side, before anything is built or dialled.
   def test_the_real_request_refuses_a_bad_owners_list_before_the_wire
@@ -313,7 +303,6 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # fixture machine with a role answers true the way the proven write does (for
   # the clear too), and a fixture machine without one raises the same error the
   # cluster's measured miss produces.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_mocked_client_answers_the_same_contract
     assert @client.set_cluster_virtual_machine_role_owner_nodes(
       id: '416e49fd-28dd-413c-9743-aa3e69e4807d', owner_nodes: %w[mock-node2]
@@ -334,5 +323,4 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
       @client.set_cluster_virtual_machine_role_owner_nodes(id: GUID, owner_nodes: nil)
     end
   end
-  # rubocop:enable Minitest/MultipleAssertions
 end

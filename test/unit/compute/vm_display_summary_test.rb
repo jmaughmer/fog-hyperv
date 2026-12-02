@@ -74,11 +74,13 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
     assert_equal 1, client.list_calls.size, 'one shell, whatever the page shows'
     commands, options = client.list_calls.first
+
     assert_equal 1, commands.size, 'the legs joined into a single script'
-    assert_equal true, options[:skip_json], 'the script renders its own JSON'
+    assert options[:skip_json], 'the script renders its own JSON'
     assert_equal 'NODE2', options[:target_computer]
 
     script = commands.first.first
+
     assert_includes script, "Get-VM -VMId '#{VM_ID}'"
     assert_includes script, 'Get-VMFirmware'
     assert_includes script, 'Get-VMNetworkAdapter'
@@ -94,6 +96,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     client.get_vm_display_summary(vm_id: VM_ID, bios: true)
 
     script = client.list_calls.first.first.first.first
+
     assert_includes script, 'Get-VMBios'
     refute_includes script, 'Get-VMFirmware'
   end
@@ -103,6 +106,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     client.get_vm_display_summary(vm_id: VM_ID)
 
     script = client.list_calls.first.first.first.first
+
     assert_includes script, "'SecureBoot'", 'the firmware leg projects what the model holds'
     assert_includes script, "'MacAddress'"
     refute_includes script, "'VlanSetting'", 'the nested VLAN row is not serializable in a batch'
@@ -211,6 +215,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
   def test_a_machine_that_is_not_there_is_not_asked_about
     server = Fog::Hyperv::Compute::Server.new(service: FakeService.new)
+
     refute server.load_display_summary!
     assert_empty server.service.calls
   end

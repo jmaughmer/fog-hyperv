@@ -116,7 +116,7 @@ class UnitWinrmSetupTest < Minitest::Test
   module FakeWinRM
     class WinRMWSManFault < StandardError
       def code
-        2150858843
+        2_150_858_843
       end
     end
   end
@@ -173,7 +173,6 @@ class UnitWinrmSetupTest < Minitest::Test
   end
 
   def test_a_shell_lost_on_the_first_run_is_reopened_and_the_call_replays
-    # rubocop:disable Minitest/MultipleAssertions
     dead = ScriptedShell.new([:settings])
     fresh = ScriptedShell.new
     conn = QueueConnection.new([dead, fresh])
@@ -275,6 +274,7 @@ class UnitWinrmSetupTest < Minitest::Test
 
     block_may_exit << true
     worker.join(5)
+
     refute_nil closer.join(5), 'close finishes once the call returns'
     refute_predicate closer, :alive?
     assert_predicate live, :closed?, 'and then hands the runspace back'
@@ -291,9 +291,11 @@ class UnitWinrmSetupTest < Minitest::Test
     conn = QueueConnection.new([first, second])
 
     @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+
     assert_equal 1, conn.handed_out.size
 
     @client.close
+
     assert_predicate first, :closed?, 'close hands the runspace back to the service'
 
     @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
@@ -313,14 +315,13 @@ class UnitWinrmSetupTest < Minitest::Test
   def within(seconds)
     error = result = nil
     thread = Thread.new do
-      begin
-        result = yield
-      rescue StandardError => e
-        error = e
-      end
+      result = yield
+    rescue StandardError => e
+      error = e
     end
     thread.join(seconds)
     thread.kill if thread.alive?
+
     refute_predicate thread, :alive?, "timed out after #{seconds}s — the same signature as a mutex held twice"
     raise error if error
 

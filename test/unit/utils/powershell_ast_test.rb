@@ -49,8 +49,9 @@ class UnitPowershellAstTest < Minitest::Test
     refute ok, "expected the real PowerShell parser to reject #{name}"
   end
 
-  # One shipped script per hazard class, walked whole.
-  # rubocop:disable-next Minitest/MultipleAssertions
+  # One shipped script per hazard class, walked whole: one scenario table,
+  # so the walk stays one method (and one failure names one script).
+  # rubocop:disable-next Metrics/MethodLength
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
     # Not in the Utils autoload list (their requests require them directly),
@@ -103,24 +104,25 @@ class UnitPowershellAstTest < Minitest::Test
     # quote and the $(...) inside the arguments are the point, and the
     # fragments ride the prelude their scripts expect.
     assert_parses 'NicConvert.build_script with hostile id and switch',
-                  "$VM = $null\n" + Fog::Hyperv::Utils::NicConvert.build_script(
+                  Fog::Hyperv::Utils::NicConvert.build_script(
                     id: "Microsoft:1'$(calc)", switch_name: "Corp's Switch"
-                  )
+                  ).prepend("$VM = $null\n")
     assert_parses 'NicConvert.build_script with no caller-named switch',
-                  "$VM = $null\n" + Fog::Hyperv::Utils::NicConvert.build_script(id: 'Microsoft:1', switch_name: nil)
+                  Fog::Hyperv::Utils::NicConvert.build_script(id: 'Microsoft:1', switch_name: nil)
+                                                .prepend("$VM = $null\n")
     assert_parses 'DvdMedia.media_dance with media',
-                  "$VM = $null; $DVD = $null\n" +
                   Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\a[1].iso'", request: 'set_vm_dvd_drive')
+                                              .prepend("$VM = $null; $DVD = $null\n")
     assert_parses 'DvdMedia.media_dance ejecting',
-                  "$VM = $null; $DVD = $null\n" +
                   Fog::Hyperv::Utils::DvdMedia.media_dance('$null', request: 'eject_vm_dvd_drive')
+                                              .prepend("$VM = $null; $DVD = $null\n")
     assert_parses 'DvdMedia.media_dance with -AllowUnverifiedPaths',
-                  "$VM = $null; $DVD = $null\n" +
                   Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\boot.iso'", request: 'set_vm_dvd_drive',
-                                                           allow_unverified: true)
+                                                                                  allow_unverified: true)
+                                              .prepend("$VM = $null; $DVD = $null\n")
     assert_parses 'VhdChildGuard.scan_half',
-                  "$fogTarget = 'C:\\VMs\\a[1].vhdx'\n$fogDir = 'C:\\VMs'\n" +
                   Fog::Hyperv::Utils::VhdChildGuard.scan_half
+                                                   .prepend("$fogTarget = 'C:\\VMs\\a[1].vhdx'\n$fogDir = 'C:\\VMs'\n")
     # The two deletion builders are pure string work on the models. This AST
     # file is the one place the private-builder reach is permitted; teardown_
     # script is private, and the reach is noted as the R3.2 exception there.

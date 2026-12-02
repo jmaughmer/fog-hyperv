@@ -52,8 +52,25 @@ Metrics/ClassLength:
   Exclude:
     - 'test/**/*'
 
+# The utils are top-level concern modules (cluster_role.rb is the whole
+# mscluster surface); the class cap's 200 was tuned for classes and the
+# default 100 splits a concern across files for no reader's benefit.
+Metrics/ModuleLength:
+  Max: 450
+
+# One scenario per test with its assertions inline is this suite's shape;
+# counting assert calls grades the wrong axis.
+Minitest/MultipleAssertions:
+  Enabled: false
+
 Lint/AmbiguousBlockAssociation:
   Enabled: false
 
 Style/ClassAndModuleChildren:
+  Enabled: false
+
+# The quoted heredocs under lib are PowerShell payload templates: the quotes
+# state that nothing in them is Ruby interpolation, today and after future
+# edits. Autocorrecting them away erases that reader-facing guarantee.
+Style/RedundantHeredocDelimiterQuotes:
   Enabled: false

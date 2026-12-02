@@ -29,7 +29,7 @@ module Fog
               end
 
             <<~SCRIPT
-              #{template_lines.empty? ? '' : indent(template_lines)}
+              #{indent(template_lines) unless template_lines.empty?}
               #{attach_drive_half(Fog::Hyperv::Utils::PsQuote.escape(path))}
               if ($VM.Generation -eq 1) {
               #{indent(attach_bios_half)}

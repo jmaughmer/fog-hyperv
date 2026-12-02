@@ -36,7 +36,6 @@ class UnitServerTest < Minitest::Test
   # contiguous). The fork shipped 23_769, so a machine actually applying a
   # snapshot decoded to the unknown code instead of the symbol.
   # The family is only right when it is contiguous, so it is pinned whole.
-  # rubocop:disable-next Minitest/MultipleAssertions
   def test_the_snapshot_status_codes_match_the_cim_family
     enum = Fog::Hyperv::Compute::Server::VM_STATUS_ENUM_VALUES
 
@@ -75,7 +74,6 @@ class UnitServerTest < Minitest::Test
   # built the model — the mockvm9 fixture no read built carries no flag, and
   # the reader refuses to invent one; the flag is exactly what a real read
   # carried, Get-VM's own false included, as the mockvm1 side of this shows.
-  # rubocop:disable-next Minitest/MultipleAssertions
   def test_a_machine_that_is_not_clustered_says_so
     server = Fog::Hyperv::Compute::Server.new(
       service: @client,

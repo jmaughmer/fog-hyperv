@@ -57,10 +57,12 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
     refute_includes script, "$ErrorActionPreference = 'Stop'"
-    assert script.include?('& {'), 'the body rides inside a script-block call'
+    assert_includes script, '& {', 'the body rides inside a script-block call'
     warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+
     assert warning_line, 'the script must silence the CredSSP warning notice'
     block = script[script.index('& {')..script.rindex('}').to_i]
+
     assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
   end
 
@@ -69,7 +71,6 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   # no PreferredNodeNames to read off. The projected string is the node's
   # .Name — the one member of a ClusterNode that names it as the cluster
   # names nodes everywhere else.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_read_script_asks_each_group_for_its_owner_nodes
     script = subject.build_read_script(vm_id: GUID)
 
@@ -96,7 +97,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
 
   # -- the parser passes the three states through ------------------------------
 
-  # rubocop:disable Minitest/MultipleAssertions
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_the_three_owner_states_survive_the_parser_apart
     restricted = subject.parse_role_read(
       envelope(rows: [row(preferredNodeNames: %w[node1 node3])])
@@ -112,7 +113,6 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     assert_nil unknown[:preferred_node_names]
     assert_nil absent[:preferred_node_names]
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # -- the model carries it verbatim --------------------------------------------
 

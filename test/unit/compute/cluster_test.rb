@@ -54,8 +54,8 @@ class UnitClusterTest < Minitest::Test
     hosts = @client.clusters.first.hosts
 
     assert_equal 2, hosts.count
-    assert(hosts.all? { |h| h.is_a? Fog::Hyperv::Compute::Host })
-    assert_equal ['MOCK-HOST', 'MOCK-NODE2'], hosts.map(&:name)
+    assert(hosts.all?(Fog::Hyperv::Compute::Host))
+    assert_equal %w[MOCK-HOST MOCK-NODE2], hosts.map(&:name)
   end
 
   # Cluster#reload asks for the cluster by id and only the model's own fields. It
@@ -78,7 +78,7 @@ class UnitClusterTest < Minitest::Test
     volumes = @client.clusters.first.shared_volumes
 
     assert_equal ['Cluster Volume1', 'Cluster Volume2', 'Cluster Volume3'], volumes.map(&:name)
-    assert(volumes.all? { |v| v.is_a? Fog::Hyperv::Compute::ClusterSharedVolume })
+    assert(volumes.all?(Fog::Hyperv::Compute::ClusterSharedVolume))
     assert_equal 'C:\\ClusterStorage\\Volume1', volumes.first.volume_path
     assert_equal 2, volumes.first.state
     assert_equal 'mock-host', volumes.first.owner_node
@@ -105,9 +105,9 @@ class UnitClusterTest < Minitest::Test
     roles = @client.clusters.first.roles
 
     assert_equal ['Virtual Machine mockvm1', 'Virtual Machine mockvm2'], roles.map(&:name)
-    assert_equal ['mockvm1', 'mockvm2'], roles.map(&:vm_name)
-    assert_equal ['mock-host', 'mock-node2'], roles.map(&:owner_node)
-    assert(roles.all? { |r| r.is_a? Fog::Hyperv::Compute::ClusterVirtualMachineRole })
+    assert_equal %w[mockvm1 mockvm2], roles.map(&:vm_name)
+    assert_equal %w[mock-host mock-node2], roles.map(&:owner_node)
+    assert(roles.all?(Fog::Hyperv::Compute::ClusterVirtualMachineRole))
     assert_equal 500, roles.last.priority
   end
 
@@ -170,10 +170,10 @@ class UnitClusterTest < Minitest::Test
   # the plugin's create and destroy paths are built around: they take the machine by
   # id and run against the node that owns it.
   def test_a_machine_can_be_made_highly_available_and_taken_back_out
-    assert_equal true, @client.add_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
-                                                                computer_name: 'MOCK-HOST')
-    assert_equal true, @client.remove_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
-                                                                   computer_name: 'MOCK-HOST')
+    assert @client.add_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
+                                                    computer_name: 'MOCK-HOST')
+    assert @client.remove_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
+                                                       computer_name: 'MOCK-HOST')
   end
 
   # The cluster's own view of its nodes: state and votes, one call for all of them,
@@ -181,10 +181,10 @@ class UnitClusterTest < Minitest::Test
   def test_lists_the_cluster_nodes
     nodes = @client.clusters.first.nodes
 
-    assert_equal ['mock-host', 'mock-node2'], nodes.map(&:name)
-    assert(nodes.all? { |n| n.is_a? Fog::Hyperv::Compute::ClusterNode })
+    assert_equal %w[mock-host mock-node2], nodes.map(&:name)
+    assert(nodes.all?(Fog::Hyperv::Compute::ClusterNode))
     assert_equal [0, 0], nodes.map(&:state)
-    assert_equal ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'],
+    assert_equal %w[00000000-0000-0000-0000-000000000001 00000000-0000-0000-0000-000000000002],
                  nodes.map(&:node_instance_id)
     assert_equal 9600, nodes.first.build_number
     assert_equal 'MOCK-NODE2', nodes.last.host.name

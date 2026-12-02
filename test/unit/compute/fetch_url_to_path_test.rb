@@ -82,7 +82,6 @@ class UnitFetchUrlToPathTest < Minitest::Test
   # --- the order of the guards --------------------------------------------------
 
   def test_the_progress_bar_is_off_before_the_pull_and_the_pull_streams
-    # rubocop:disable Minitest/MultipleAssertions
     call_fetch
 
     # The PS 5.1 progress bar measurably throttles downloads; the setting
@@ -249,7 +248,6 @@ class UnitFetchUrlToPathTest < Minitest::Test
   # itself died elsewhere, and the hasher is disposed once its digest is
   # read and in the retry catch besides.
   def test_the_seed_handle_closes_whatever_the_read_answers
-    # rubocop:disable Minitest/MultipleAssertions
     call_fetch
 
     seed_start = script.index('$fogSha = [System.Security.Cryptography.SHA256]::Create()')
@@ -259,18 +257,15 @@ class UnitFetchUrlToPathTest < Minitest::Test
     assert_includes seed_block, 'finally'
     assert_includes seed_block, '$fogSeed.Close()',
                     'the seed handle returns the part whatever the seed read does'
-    # rubocop:enable Minitest/MultipleAssertions
   end
 
   def test_the_retry_catch_closes_the_seed_and_disposes_the_hasher
-    # rubocop:disable Minitest/MultipleAssertions
     call_fetch
 
     retry_catch = script[script.index('} catch {', script.index('$fogNet.Read'))...script.index('$fogAttempt++')]
 
     assert_includes retry_catch, '$fogSeed.Close()'
     assert_includes retry_catch, '$fogSha.Dispose()'
-    # rubocop:enable Minitest/MultipleAssertions
   end
 
   def test_the_hasher_is_disposed_once_its_digest_is_read

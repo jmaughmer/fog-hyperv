@@ -64,7 +64,7 @@ class UnitRemoveFilesTest < Minitest::Test
     [
       { path: "#{ROOT}\\6\\1c51c4ee\\full-host.iso", root: ROOT },
       { path: "#{ROOT}\\7\\2d62d5ff\\other-host.iso", root: ROOT },
-      { path: "#{ROOT}\\8\\3e73e600\\third.iso", root: ROOT },
+      { path: "#{ROOT}\\8\\3e73e600\\third.iso", root: ROOT }
     ]
   end
 
@@ -123,7 +123,7 @@ class UnitRemoveFilesTest < Minitest::Test
 
     rows = @client.remove_files(targets: targets)
 
-    assert_equal false, rows.first[:removed]
+    refute rows.first[:removed]
     assert_equal 'not a folder', rows.first[:error]
   end
 
@@ -135,7 +135,7 @@ class UnitRemoveFilesTest < Minitest::Test
 
     assert_instance_of Array, rows
     assert_equal 1, rows.size
-    assert_equal true, rows.first[:removed]
+    assert rows.first[:removed]
   end
 
   def test_an_answer_the_script_could_not_have_printed_raises

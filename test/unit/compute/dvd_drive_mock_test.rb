@@ -52,7 +52,6 @@ class UnitDvdDriveMockTest < Minitest::Test
 
   # --- the read ---------------------------------------------------------------
 
-  # rubocop:disable Minitest/MultipleAssertions
   # this one test is the proof that the fixture read works at all: identity,
   # controller position and the empty-media answer are one behaviour seen three ways
   def test_a_mocked_read_of_a_dvd_drive_answers_from_the_fixture

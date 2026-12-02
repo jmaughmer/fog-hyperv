@@ -284,9 +284,9 @@ class UnitServerDestroyTest < Minitest::Test
   def test_underlying_attributes_the_nested_config_folder_the_measured_host_writes
     server = build_server
     @service.contents_answer = 'NAMES:Virtual Machines|E8F37F42-1111-2222-3333-444455556666|' \
-                              'e8f37f42-1111-2222-3333-444455556666.vmcx|' \
-                              'e8f37f42-1111-2222-3333-444455556666.vmgs|' \
-                              'e8f37f42-1111-2222-3333-444455556666.VMRS'
+                               'e8f37f42-1111-2222-3333-444455556666.vmcx|' \
+                               'e8f37f42-1111-2222-3333-444455556666.vmgs|' \
+                               'e8f37f42-1111-2222-3333-444455556666.VMRS'
 
     assert server.destroy(underlying: true)
 
@@ -298,7 +298,7 @@ class UnitServerDestroyTest < Minitest::Test
   def test_underlying_refuses_a_nested_foreign_config_file
     server = build_server
     @service.contents_answer = 'NAMES:Virtual Machines|other1.vmcx|' \
-                              'e8f37f42-1111-2222-3333-444455556666.vmcx'
+                               'e8f37f42-1111-2222-3333-444455556666.vmcx'
 
     assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.destroy(underlying: true) }
     assert_equal [:read], call_kinds, 'the failed proof read once and mutated nothing'
@@ -346,9 +346,9 @@ class UnitServerDestroyTest < Minitest::Test
     _kind, script, = @service.calls.last
 
     assert_includes script, '$fogKept = $false'
-    assert_includes script, "if ($fogKids.Count -gt 0) { $fogKept = $true",
+    assert_includes script, 'if ($fogKids.Count -gt 0) { $fogKept = $true',
                     'a disk a child names is kept and flags the script'
-    assert_includes script, "elseif ($fogUnread.Count -gt 0) { $fogKept = $true",
+    assert_includes script, 'elseif ($fogUnread.Count -gt 0) { $fogKept = $true',
                     'a disk whose siblings could not be read is kept too'
     assert_includes script, 'Get-VHD -Path $fogFile.FullName -ErrorAction Stop',
                     'the shared fail-closed scan rides the teardown script'

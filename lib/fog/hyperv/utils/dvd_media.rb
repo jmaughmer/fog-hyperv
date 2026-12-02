@@ -16,7 +16,7 @@ module Fog
           # Remote clustering cmdlets warn into the shell fog parses answers from.
           def clustered_guard_half
             "$fogClustered = $false\n" \
-              "if (Get-Command Get-ClusterGroup -ErrorAction SilentlyContinue) { " \
+              'if (Get-Command Get-ClusterGroup -ErrorAction SilentlyContinue) { ' \
               "$fogClustered = (& { $WarningPreference = 'SilentlyContinue'; try { " \
               '(@(Get-ClusterGroup -VMId ([guid]$VM.Id) -WarningAction SilentlyContinue ' \
               "-ErrorAction Stop 3>$null).Count -gt 0) } catch { $false } }) }\n"

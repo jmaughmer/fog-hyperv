@@ -164,6 +164,8 @@ module Fog::Hyperv
 
       attr_reader :logger
 
+      # fog-core hands the whole provider option bag to this one constructor.
+      # rubocop:disable-next Metrics/MethodLength
       def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
         require 'fog/json'
         require 'logging'
@@ -173,7 +175,7 @@ module Fog::Hyperv
         @local_host_names = [].freeze
         # Peer certificate verification on https is the default; hyperv_ssl_verify: false (or a YAML 0) is the deliberate opt-out.
         # It is settled before the endpoint check below because the opt-out changes what that check demands of the certificate.
-        @hyperv_ssl_verify = case options.fetch(:hyperv_ssl_verify) { true }
+        @hyperv_ssl_verify = case options.fetch(:hyperv_ssl_verify, true)
                              when false, 0, /\A(false|f|no|0)\z/i then false
                              else true
                              end
@@ -202,13 +204,18 @@ module Fog::Hyperv
         @hyperv_client_key = options[:hyperv_client_key]
         @hyperv_key_pass = options[:hyperv_key_pass]
 
-        # :negotiate speaks NTLM (deprecated by its vendor); a realm or client certificate becomes the default transport when named and nothing else is.
+        # :negotiate speaks NTLM (deprecated by its vendor); a realm or client
+        # certificate becomes the default transport when named and nothing else is.
         transport = options[:hyperv_transport]
         if transport.is_a?(String)
           transport = transport.strip.downcase.to_sym
           transport = nil if transport.to_s.empty?
         end
-        @hyperv_transport = transport || (@hyperv_realm ? :kerberos : (@hyperv_client_cert ? :ssl : :negotiate))
+        @hyperv_transport = transport || (if @hyperv_realm
+                                            :kerberos
+                                          else
+                                            (@hyperv_client_cert ? :ssl : :negotiate)
+                                          end)
 
         # Wire-conversation tuning (shell-open wait, receive wait, retry schedule); unset leaves the winrm gem's own defaults.
         @hyperv_operation_timeout = integer_option(options, :hyperv_operation_timeout)
@@ -261,6 +268,8 @@ module Fog::Hyperv
         rescue StandardError => e
           logger.debug "Cluster support checking failed with #{e.class}: #{e.message}"
           # Only a refusal the machine itself stated earns a memo; a transport failure re-asks.
+          # The nil is the documented tri-state "could not tell", not a falsy slip.
+          # rubocop:disable-next Style/ReturnNilInPredicateMethodDefinition
           return nil unless cluster_refusal_permanent?(e)
 
           @supports_clusters = false

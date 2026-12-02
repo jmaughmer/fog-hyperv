@@ -68,7 +68,6 @@ class UnitServerClusterMemoTest < Minitest::Test
   # refresh — dials nothing, first call included. The live role answer is
   # asked once per model and memoised, the negative included.
   def test_the_flag_reader_never_dials_and_the_role_answer_is_asked_once
-    # rubocop:disable Minitest/MultipleAssertions
     server = plain_server
     counter = probe_counter
 

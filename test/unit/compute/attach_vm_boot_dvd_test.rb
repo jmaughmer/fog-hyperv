@@ -65,7 +65,6 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     commands.map { |command, _args| command }.join("\n")
   end
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_whole_attach_rides_one_call_and_one_target
     @client.verdict = ORDER_JSON
     call
@@ -74,6 +73,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                  'media write and reorder share one script: split calls leave windows ' \
                  'for a half-attached VM between them'
     _commands, options = @client.list_calls.first
+
     assert_equal 'NODE1', options[:target_computer],
                  'a clustered machine is attached THROUGH its holding node'
     assert_includes script, 'Get-VMDvdDrive'
@@ -82,12 +82,11 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     assert_includes script, '-BootOrder'
     refute_includes script, '-FirstBootDevice'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   def test_the_media_path_rides_quote_escaped
     call(path: "C:\\sneaky\\it's.iso")
 
-    assert_includes script, %q{'C:\\sneaky\\it''s.iso'},
+    assert_includes script, "'C:\\sneaky\\it''s.iso'",
                     'the single quote doubles inside the PS single-quoted string'
   end
 
@@ -123,7 +122,6 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     refute_includes script, 'SecureBootTemplate'
   end
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_a_template_is_guarded_to_generation_2_and_written_before_the_media
     call(template: TEMPLATE)
 
@@ -133,9 +131,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                     'the template is the host-dependent write, so it runs first and a ' \
                     'refused attach has changed nothing'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_uefi_half_promotes_the_drive_by_device_id
     call
 
@@ -146,9 +142,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     assert_includes script, 'foreach ($fogE in $fogOrig)',
                     'every entry the promotion did not consume rides the tail, in order'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_uefi_half_keeps_the_read_back_restore_contract
     call
 
@@ -158,9 +152,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     assert_includes script, 'throw ("attach_vm_boot_dvd: $fogWhy; $fogBack")',
                     'the raise names the compound that failed, not its sibling request'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_bios_half_promotes_the_cd_token_and_restores_on_mismatch
     call
 
@@ -170,13 +162,11 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     assert_includes script, 'Set-VMBios -VM $VM -StartupOrder $fogOrig',
                     'the BIOS write replaces the whole order too, so the restore promise is the same promise'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # Measured on a live host: the BIOS cmdlet answers -StartupOrder/.StartupOrder
   # and has no BootOrder at all (reading that phantom property answers empty,
   # which made every attach refuse), and a partial write is rejected — so an
   # empty read must materialize the complete default set, never write back bare.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_bios_half_materializes_the_host_default_for_an_empty_order
     call
 
@@ -186,7 +176,6 @@ class UnitAttachVmBootDvdTest < Minitest::Test
     refute_includes script, 'Set-VMBios -VM $VM -BootOrder', 'the BIOS cmdlet has no -BootOrder parameter'
     refute_includes script, '(Get-VMBios -VM $VM).BootOrder', 'the BIOS object has no .BootOrder property'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   def test_the_attach_answers_the_new_order_it_read_back
     @client.verdict = ORDER_JSON

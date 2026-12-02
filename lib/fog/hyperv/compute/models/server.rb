@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 # hygiene: size-exempt
 
 require 'fog/compute/models/server'
@@ -261,7 +262,7 @@ class Fog::Hyperv::Compute
 
       security.tpm_enabled = enabled
       security.save
-      enabled # rubocop:disable Lint/Void -- Needs to shadow the result of security.save
+      enabled
     end
 
     # Load the batched display read into the VM show page's associations; fails open.
@@ -628,7 +629,7 @@ class Fog::Hyperv::Compute
           '$fogDir = [System.IO.Path]::GetDirectoryName($fogTarget)',
           Fog::Hyperv::Utils::VhdChildGuard.scan_half,
           "if ($fogKids.Count -gt 0) { $fogKept = $true; Write-Output ('KEPT-CHAIN ' + $fogTarget) }",
-          "elseif ($fogUnread.Count -gt 0) { $fogKept = $true; " \
+          'elseif ($fogUnread.Count -gt 0) { $fogKept = $true; ' \
           "Write-Output ('KEPT-UNREADABLE ' + $fogTarget + ' :: ' + ($fogUnread -join '; ')) }",
           'else { Remove-Item -LiteralPath $fogTarget -Force }',
           '}'

@@ -9,6 +9,9 @@ module Fog
       # One script answering the display page's firmware, adapters, drives and Get-VHD legs in
       # a single shell; a failed section rides as nil so the lazy per-attribute path serves it.
       module DisplaySummary
+        # One template, six independent legs — collapsing them into one bag
+        # would hide which section each key feeds.
+        # rubocop:disable-next Metrics/ParameterLists
         def self.build_script(vm_id:, firmware_command:, firmware_fields:, adapter_fields:,
                               drive_fields:, vhd_fields:)
           <<~SCRIPT
@@ -42,7 +45,10 @@ module Fog
             raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON'
           end
           raise Fog::Hyperv::Errors::ServiceError, "the display summary read failed (#{reply[:error]})" if reply[:error]
-          raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no drive section' unless reply[:hard_drives].is_a?(Array)
+          unless reply[:hard_drives].is_a?(Array)
+            raise Fog::Hyperv::Errors::ServiceError,
+                  'the display summary read answered no drive section'
+          end
 
           reply
         end
@@ -50,8 +56,8 @@ module Fog
         # Field projections ride single-quoted literals, comma-joined.
         def self.fields(list)
           Fog::Hyperv.camelize([list].flatten)
-                  .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }
-                  .join(',')
+                     .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }
+                     .join(',')
         end
 
         private_class_method :fields

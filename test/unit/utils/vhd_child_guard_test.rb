@@ -35,6 +35,7 @@ class UnitVhdChildGuardTest < Minitest::Test
 
   def test_the_target_never_scans_itself
     skip = script.index('if ($fogFile.FullName -eq $fogTarget) { continue }')
+
     refute_nil skip, 'the target would otherwise match its own ParentPath on shared-storage shapes'
     assert_operator skip, :<, script.index('Get-VHD'),
                     'the skip runs before any read of the candidate'

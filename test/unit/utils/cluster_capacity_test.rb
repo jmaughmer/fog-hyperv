@@ -125,10 +125,12 @@ class UnitClusterCapacityTest < Minitest::Test
     script = subject.build_read_script
 
     refute_includes script, "$ErrorActionPreference = 'Stop'"
-    assert script.include?('& {')
+    assert_includes script, '& {'
     warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+
     assert warning_line, 'the script must silence the CredSSP warning notice'
     block = script[script.index('& {')..script.rindex('}').to_i]
+
     assert_includes block, warning_line.strip
     assert_includes script, 'ConvertTo-Json -Compress -Depth 4'
   end

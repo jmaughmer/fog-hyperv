@@ -106,7 +106,7 @@ class UnitRequestRegistrationTest < Minitest::Test
   end
 
   def test_a_clean_process_sees_the_methods_on_a_real_client
-    # Note: the in-process Real class is NOT trustworthy here —
+    # NOTE: the in-process Real class is NOT trustworthy here —
     # sibling test files require these request files directly, so by suite
     # time Real has the methods whether or not the service declares them.
     # A consumer's process is clean, so this probe is a subprocess: fog-core

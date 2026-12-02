@@ -12,19 +12,17 @@ require_relative '../../support/recording_nic_service'
 # save_switch — while the answered row re-anchors everything else.
 class UnitNetworkAdapterIntentTest < Minitest::Test
   def loaded_legacy(service, **over)
-    Fog::Hyperv::Compute::NetworkAdapter.new(**{
-      service: service,
-      id: 'OLD-1',
-      vm_id: 'VM-1',
-      computer_name: 'HOST01.example.com',
-      is_management_os: false,
-      name: 'Legacy Network Adapter',
-      is_legacy: true,
-      connected: false,
-      dynamic_mac_address_enabled: true,
-      mac_address: Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC,
-      ip_addresses: []
-    }.merge(over))
+    Fog::Hyperv::Compute::NetworkAdapter.new(service: service,
+                                             id: 'OLD-1',
+                                             vm_id: 'VM-1',
+                                             computer_name: 'HOST01.example.com',
+                                             is_management_os: false,
+                                             name: 'Legacy Network Adapter',
+                                             is_legacy: true,
+                                             connected: false,
+                                             dynamic_mac_address_enabled: true,
+                                             mac_address: Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC,
+                                             ip_addresses: [], **over)
   end
 
   def verbs(service)
@@ -35,7 +33,6 @@ class UnitNetworkAdapterIntentTest < Minitest::Test
     service.calls.assoc(verb)&.last
   end
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_guard_writes_carry_across_the_convert_against_the_new_id
     service = TestSupport::RecordingNicService.new
     nic = loaded_legacy(service)
@@ -47,6 +44,7 @@ class UnitNetworkAdapterIntentTest < Minitest::Test
     assert_equal :convert, verbs(service).first, 'the shape change runs the compound first'
     assert_equal 'OLD-1', args_for(service, :convert)[:id], 'the compound is addressed by the OLD identity'
     set = args_for(service, :set)
+
     refute_nil set, 'guard settings the caller queued must still be written after the convert'
     assert_equal 'NEW-1', set[:id], 'the dead legacy id is gone; the set follows the answered adapter'
     assert_equal :On, set[:mac_address_spoofing]
@@ -100,6 +98,7 @@ class UnitNetworkAdapterIntentTest < Minitest::Test
     nic.update
 
     connect = args_for(service, :connect)
+
     refute_nil connect, 'the script cannot carry a GUID; save_switch must still connect it'
     assert_equal 'NEW-1', connect[:id]
     assert_equal 'GUID-C', connect[:switch_id], 'the caller GUID beats the row the convert answered'

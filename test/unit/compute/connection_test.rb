@@ -34,7 +34,7 @@ class UnitConnectionTest < Minitest::Test
   end
 
   def test_invalid_when_the_host_can_not_be_reached
-    @client.stub(:run_wql, lambda { |*_args, **_opts| raise 'WSMAN: the server is not available' }) do
+    @client.stub(:run_wql, ->(*_args, **_opts) { raise 'WSMAN: the server is not available' }) do
       refute_predicate @client, :valid?
     end
   end
@@ -46,7 +46,7 @@ class UnitConnectionTest < Minitest::Test
   end
 
   def test_no_cluster_support_without_the_cluster_namespace
-    @client.stub(:run_wql, lambda { |*_args, **_opts| raise 'WSMAN: invalid namespace' }) do
+    @client.stub(:run_wql, ->(*_args, **_opts) { raise 'WSMAN: invalid namespace' }) do
       refute_predicate @client, :supports_clusters?
     end
   end
@@ -160,7 +160,7 @@ class UnitConnectionTest < Minitest::Test
   def test_verification_can_be_switched_off
     opts = opts_for 'https://hyperv.example:5986/wsman', hyperv_ssl_verify: false
 
-    assert_equal true, opts[:no_ssl_peer_verification]
+    assert opts[:no_ssl_peer_verification]
   end
 
   # A form or a YAML file hands booleans over as strings; 'false' has to mean
@@ -168,10 +168,12 @@ class UnitConnectionTest < Minitest::Test
   def test_a_string_says_no_the_same_as_the_boolean
     %w[false f no 0 FALSE].each do |given|
       opts = opts_for 'https://hyperv.example:5986/wsman', hyperv_ssl_verify: given
-      assert_equal true, opts[:no_ssl_peer_verification], "#{given.inspect} did not switch verification off"
+
+      assert opts[:no_ssl_peer_verification], "#{given.inspect} did not switch verification off"
     end
 
     opts = opts_for 'https://hyperv.example:5986/wsman', hyperv_ssl_verify: 'true'
+
     refute opts.key?(:no_ssl_peer_verification)
   end
 
@@ -181,7 +183,7 @@ class UnitConnectionTest < Minitest::Test
   def test_the_integer_zero_says_no_the_same_as_the_boolean
     opts = opts_for 'https://hyperv.example:5986/wsman', hyperv_ssl_verify: 0
 
-    assert_equal true, opts[:no_ssl_peer_verification]
+    assert opts[:no_ssl_peer_verification]
   end
 
   def test_the_tls_trust_and_client_certificate_paths_pass_through
@@ -226,16 +228,19 @@ class UnitConnectionTest < Minitest::Test
   # all the Kerberos option has ever carried, could therefore never authenticate
   def test_the_kerberos_principal_is_named
     opts = opts_for 'http://hyperv.example:5985/wsman', hyperv_realm: 'EXAMPLE.COM'
+
     assert_equal 'WSMAN', opts[:service], 'WinRM listeners answer to WSMAN'
 
     opts = opts_for 'http://hyperv.example:5985/wsman',
                     hyperv_transport: 'negotiate',
                     hyperv_realm: 'EXAMPLE.COM'
+
     refute opts.key?(:service), 'a transport that speaks no Kerberos needs no principal'
 
     opts = opts_for 'http://hyperv.example:5985/wsman',
                     hyperv_realm: 'EXAMPLE.COM',
                     hyperv_service: 'CUSTOMSPN'
+
     assert_equal 'CUSTOMSPN', opts[:service]
   end
 
@@ -355,7 +360,6 @@ class UnitConnectionTest < Minitest::Test
   # script, so a machine whose own name does not resolve threw and the throw
   # took BOTH names down - losing the short-name alias an IP/CNAME endpoint
   # needs most. The resolution now rides inside its own try.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_resolution_arm_rides_in_a_try
     client, calls = discovery_client("NODE1; node1.lab.example\r\n")
     client.send(:discover_host_names, 'hyperv.example')
@@ -479,14 +483,9 @@ class UnitConnectionTest < Minitest::Test
 
   private
 
-  def opts_for(endpoint, options = {})
-    client = OfflineClient.new(
-      {
-        hyperv_endpoint: endpoint,
-        hyperv_username: 'test',
-        hyperv_password: 'test'
-      }.merge(options)
-    )
+  def opts_for(endpoint, **options)
+    client = OfflineClient.new(hyperv_endpoint: endpoint, hyperv_username: 'test',
+                               hyperv_password: 'test', **options)
     client.send(:winrm_connection_opts, endpoint)
   end
 

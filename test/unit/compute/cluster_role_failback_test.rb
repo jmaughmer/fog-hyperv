@@ -86,15 +86,13 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_equal 0, role.auto_failback_type
     # Exactly false: refute would also pass on nil ("the field never arrived"),
     # which is a different claim than the cluster having answered 0.
-    # rubocop:disable Minitest/RefuteFalse
+    # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, role.auto_failback
-    # rubocop:enable Minitest/RefuteFalse
     # 4294967295..4294967295 is the measured answer of a cluster with no
     # failback window; it means "off", not "a window at minute 4.2 billion".
     assert_nil role.failback_window
   end
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_model_reads_the_measured_sentinel_and_the_reported_pair
     on = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(
       auto_failback_type: 1, failback_window_start: 1500, failback_window_end: 2400
@@ -107,9 +105,8 @@ class UnitClusterRoleFailbackTest < Minitest::Test
       auto_failback_type: 0, failback_window_start: 4_294_967_295, failback_window_end: 4_294_967_295
     )
 
-    # rubocop:disable Minitest/RefuteFalse
+    # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, off.auto_failback
-    # rubocop:enable Minitest/RefuteFalse
     assert_nil off.failback_window
 
     # A role that never reported the property answers "I do not know", not
@@ -119,14 +116,12 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_nil unknown.auto_failback
     assert_nil unknown.failback_window
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # -- the write script ---------------------------------------------------------
 
   # Nothing is written on a name this side has not identified: the same triple
   # assertion the removal script makes before deleting, because the property is
   # set on whatever group the filter matched. One script, checked whole.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_failback_script_identifies_the_group_before_writing_anything
     script = subject.build_failback_script(id: GUID, enabled: true)
 
@@ -137,7 +132,6 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_includes script, "-ine '#{GUID}'"
     assert_includes script, '$group.AutoFailbackType = 1'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   def test_false_means_the_type_the_cluster_uses_for_off
     script = subject.build_failback_script(id: GUID, enabled: false)
@@ -154,17 +148,18 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     script = subject.build_failback_script(id: GUID, enabled: true)
 
     refute_includes script, "$ErrorActionPreference = 'Stop'"
-    assert script.include?('& {'), 'the body rides inside a script-block call'
+    assert_includes script, '& {', 'the body rides inside a script-block call'
     warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+
     assert warning_line, 'the script must silence the CredSSP warning notice'
     block = script[script.index('& {')..script.rindex('}').to_i]
+
     assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
   end
 
   # The write is proven by a fresh read, not by the object that was pushed:
   # a property set can answer success and not stick (the Priority refusal was
   # only loud because it threw; a silent no-stick must not read as applied).
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_failback_script_proves_the_write_by_reading_it_back
     script = subject.build_failback_script(id: GUID, enabled: true)
 
@@ -173,7 +168,6 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_includes script, 'applied'
     assert_includes script, 'refused'
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # PSArgument from the -VMId leg is the measured "no virtual machine has this
   # id"; it becomes a named no-role verdict, not an exception shape the parser
@@ -254,7 +248,6 @@ class UnitClusterRoleFailbackTest < Minitest::Test
 
   # -- the requests --------------------------------------------------------------
 
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_real_request_sends_the_script_to_the_writing_node
     @real.stdout_to_answer = verdict(result: 'applied', actual: 1)
 
@@ -270,7 +263,6 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert opts[:_skip_json]
     assert_equal 'NODE2', opts[:_target_computer]
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # The boolean is the whole contract; nil and truthy-lookalikes are refused
   # client-side because "auto_failback: nil" cannot mean both "off" and "not
@@ -302,7 +294,6 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # The mock mirrors the real request's answer shapes: the same guards fire, a
   # fixture machine answers true, and a machine the fixture has no role for
   # raises the same error the cluster's own miss would.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_mocked_client_answers_the_same_contract
     assert @client.set_cluster_virtual_machine_role_auto_failback(
       id: '416e49fd-28dd-413c-9743-aa3e69e4807d', auto_failback: true
@@ -323,5 +314,4 @@ class UnitClusterRoleFailbackTest < Minitest::Test
       @client.set_cluster_virtual_machine_role_auto_failback(id: GUID, auto_failback: nil)
     end
   end
-  # rubocop:enable Minitest/MultipleAssertions
 end

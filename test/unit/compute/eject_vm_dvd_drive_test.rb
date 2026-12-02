@@ -81,12 +81,13 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     expected = "$fogSwallowed = & { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path $null " \
                '-ErrorAction Stop; $false } catch { if (-not $fogClustered) { throw }; ' \
                "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; $true } }"
+
     assert_includes script, expected,
                     'the eject is -Path $null under the scope the nested cluster sync renders ' \
                     'through, swallowing only the sync message and flagging when it did'
     assert_includes script, "$fogClustered = (& { $WarningPreference = 'SilentlyContinue'",
-                    'the dance wraps writes on machines the cluster holds, with the scoped warning' \
-                    ' suppression the cluster reads use; elsewhere the cmdlet error stands'
+                    'the dance wraps writes on machines the cluster holds, with the scoped warning ' \
+                    'suppression the cluster reads use; elsewhere the cmdlet error stands'
     assert_includes script, "if ($fogSwallowed) {\n",
                     'the re-read proof runs exactly when the cluster error was swallowed'
     assert_includes script, '([string]$null)',

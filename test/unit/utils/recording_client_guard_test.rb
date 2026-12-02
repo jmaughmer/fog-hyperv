@@ -23,12 +23,14 @@ class UnitRecordingClientGuardTest < Minitest::Test
 
   def test_a_raw_script_with_underscore_options_is_recorded
     @client.run_cmd('$x = 1', _target_computer: 'node1', _skip_json: true)
+
     assert_equal [[:run_cmd, '$x = 1', { _target_computer: 'node1', _skip_json: true }]],
                  @client.recorded_shells
   end
 
   def test_a_cmdlet_source_with_loose_arguments_is_recorded
     @client.run_cmd('Get-VM', computer_name: 'node1')
+
     assert_equal [[:run_cmd, 'Get-VM', { computer_name: 'node1' }]],
                  @client.recorded_shells
   end

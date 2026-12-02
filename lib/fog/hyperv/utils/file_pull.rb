@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# rubocop:disable Metrics/ModuleLength, Metrics/MethodLength
+# rubocop:disable Metrics/MethodLength
 
 require 'fog/hyperv/utils/ps_quote'
 
@@ -139,4 +139,4 @@ module Fog
     end
   end
 end
-# rubocop:enable Metrics/ModuleLength, Metrics/MethodLength
+# rubocop:enable Metrics/MethodLength

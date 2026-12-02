@@ -88,7 +88,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # Names AND version come back on the one probe: the first read that needs
   # the version must not open a shell of its own.
   # One probe, checked from both sides at once.
-  # rubocop:disable-next Minitest/MultipleAssertions
   def test_the_version_rides_the_names_probe
     assert_equal({ major: 5, minor: 1 }, @client.send(:ps_version))
 
@@ -115,7 +114,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # host at 5.1 IS a 5 (and a 5.1) host and IS NOT a 6 host — the comparison
   # shipped requested-first and answered the question backwards.
   # Both sides of the ordering, each at a boundary.
-  # rubocop:disable-next Minitest/MultipleAssertions
   def test_at_least_reads_from_the_machines_side
     assert @client.send(:ps_version?, '5')
     assert @client.send(:ps_version?, '5.1')
@@ -127,7 +125,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # answer) keeps its aliases, and the version falls back to its own probe
   # — the merge may shortcut the version question, never break it.
   # The fallback must hold names AND re-ask version.
-  # rubocop:disable-next Minitest/MultipleAssertions
   def test_a_probe_without_the_version_arm_falls_back_to_the_version_probe
     @client.probe_stdout = "NODE1; node1.example.com\r\n"
 
@@ -181,6 +178,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     _, entry = Fog::Hyperv::Utils::Winrm.host_identity_cache.find do |key, _val|
       key.start_with?('identity|http://node1.example.com:5985|')
     end
+
     refute_nil entry, 'the first ask records the endpoint'
     entry[:at] -= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL + 60
 
@@ -225,6 +223,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # per web request; a full read is shared across clients of one endpoint.
   def test_the_full_cluster_listing_is_shared_across_clients_on_one_endpoint
     @client.get_cluster
+
     assert_equal 1, cluster_reads
 
     other = another_client
@@ -255,6 +254,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       end
     end
     _, entry = match.call
+
     refute_nil entry, 'the first full read records the endpoint'
     entry[:at] -= Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL + 60
 
@@ -358,9 +358,11 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
 
     unkeyed.get_cluster
     unkeyed.get_cluster
+
     assert_equal 2, cluster_reads(unkeyed), 'no key, no store: both full reads ask the machine'
 
     unkeyed.local_host_names
+
     assert_equal 1, probes(unkeyed).size
     assert_empty Fog::Hyperv::Utils::Winrm.host_identity_cache,
                  'an unkeyable endpoint never enters the shared store'

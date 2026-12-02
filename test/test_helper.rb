@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Configure simplecov for coverage reporting
-if ENV["COVERAGE"]
+if ENV['COVERAGE']
   require 'simplecov'
 
   require 'codecov'
@@ -9,7 +9,7 @@ if ENV["COVERAGE"]
   SimpleCov.skip_token('no-coverage')
 
   SimpleCov.start do
-    add_filter "/test/"
+    add_filter '/test/'
   end
 end
 

@@ -2,8 +2,6 @@
 
 require 'fog/hyperv/utils/ps_quote'
 
-# rubocop:disable Metrics/ModuleLength
-
 module Fog
   module Hyperv
     module Utils
@@ -53,7 +51,7 @@ module Fog
         end
 
         def capture_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $fogMac = $FogNic.MacAddress
             $fogKeep = if ($fogMac -and $fogMac -ne '000000000000' -and -not $FogNic.DynamicMacAddressEnabled) {
               $fogMac
@@ -69,7 +67,7 @@ module Fog
         end
 
         def vlan_apply_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $fogApplyVlan = {
               param($fogTarget)
               switch ([string]$fogVlan.OperationMode) {
@@ -112,7 +110,7 @@ module Fog
         end
 
         def guard_apply_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $fogApplyGuards = {
               param($fogTarget, [bool]$fogLegacy)
               $fogSet = @{}
@@ -126,7 +124,7 @@ module Fog
         end
 
         def swap_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $FogNic | Remove-VMNetworkAdapter
             $fogArgs = @{}
             if ($fogSwitch) { $fogArgs['SwitchName'] = $fogSwitch }
@@ -153,7 +151,7 @@ module Fog
         end
 
         def vlan_verdict_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $fogVlanBad = $false
             if ($null -ne $fogBack -and $null -ne $fogBackVlan) {
               $fogMode = [string]$fogVlan.OperationMode
@@ -177,7 +175,7 @@ module Fog
         end
 
         def verdict_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $fogWrong = $null
             if ($fogAddFail) { $fogWrong = 'adding or configuring the synthetic adapter failed: ' + $fogAddFail }
             elseif ($null -eq $FogNew) {
@@ -205,7 +203,7 @@ module Fog
         end
 
         def restore_half
-          <<~'SCRIPT'
+          <<~SCRIPT
             $fogRestoreErr = $null
             $fogCarryErr = $null
             $fogRestored = $null

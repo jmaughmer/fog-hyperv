@@ -95,6 +95,7 @@ class UnitDvdDriveTest < Minitest::Test
     service.set_vm_dvd_drive(id: DRIVE_ID, vm_id: DRIVE_VM)
 
     commands, = service.list_calls.first
+
     assert_equal ['$DVD | Set-VMDvdDrive', {}], commands[2],
                  'no path key is not an eject request: the parameterless cmdlet changes nothing'
     refute_includes recorded_script(service), 'Set-VMDvdDrive -Path $null'
@@ -105,6 +106,7 @@ class UnitDvdDriveTest < Minitest::Test
     service.set_vm_dvd_drive(id: DRIVE_ID, vm_id: DRIVE_VM, path: nil)
 
     script = recorded_script(service)
+
     assert_includes script, '$fogSwallowed = & {'
     assert_includes script, 'if ($fogSwallowed) {'
     assert_includes script, 'set_vm_dvd_drive refuses: the drive read back',
@@ -118,6 +120,7 @@ class UnitDvdDriveTest < Minitest::Test
     drive.save
 
     script = recorded_script(service)
+
     assert_includes script, 'Update-ClusterVirtualMachineConfiguration',
                     'the model media write rides the cluster dance like every other media write'
     refute_includes script, '-AllowUnverifiedPaths',
@@ -131,6 +134,7 @@ class UnitDvdDriveTest < Minitest::Test
     drive.save
 
     script = recorded_script(service)
+
     assert_includes script, "Set-VMDvdDrive -Path 'C:\\VMs\\boot.iso' -AllowUnverifiedPaths -ErrorAction Stop"
     assert_includes script, 'Update-ClusterVirtualMachineConfiguration'
   end

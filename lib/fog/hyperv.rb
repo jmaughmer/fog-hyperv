@@ -51,7 +51,7 @@ module Fog
 
         private
 
-        # rubocop:disable Naming/MemoizedInstanceVariableName -- Extracting message, not reading it
+        # rubocop:disable-next Naming/MemoizedInstanceVariableName -- Extracting message, not reading it
         def extract_message
           stderr = @stderr.to_s.split("\n").map(&:strip).reject(&:empty?)
 
@@ -67,7 +67,6 @@ module Fog
             ("writing to stdout instead: #{stdout.join ' '}" unless stdout.empty?)
           ].compact.join ', '
         end
-        # rubocop:enable Naming/MemoizedInstanceVariableName
       end
 
       # Raised when a clustered-role lookup is handed an identifier that cannot name one role (nil, empty, or the all-zeros GUID).

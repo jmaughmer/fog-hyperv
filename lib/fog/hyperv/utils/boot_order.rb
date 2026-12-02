@@ -2,8 +2,6 @@
 
 require 'fog/json'
 
-# rubocop:disable Metrics/ModuleLength
-
 module Fog::Hyperv
   module Utils
     # The fragments every boot-order script shares: identity helpers, row renderers,
@@ -123,4 +121,3 @@ module Fog::Hyperv
     end
   end
 end
-# rubocop:enable Metrics/ModuleLength

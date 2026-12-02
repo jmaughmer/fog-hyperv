@@ -16,7 +16,7 @@ module Fog
 
         # Existence and contents in one read; %<path>s is a single-quoted literal
         # and names arrive '|'-joined because ';' is a legal NTFS filename.
-        FOLDER_PROOF_SCRIPT = <<~'PS'.freeze
+        FOLDER_PROOF_SCRIPT = <<~PS
           $fogPath = %<path>s
           if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' }
           else {
@@ -38,7 +38,7 @@ module Fog
           'REPARSE' => 'the folder itself is a junction or symlink — its target holds the bytes',
           'HIDDEN' => 'the folder is hidden, a default or system location rather than a placed machine home',
           'NESTED-REPARSE' => 'a nested entry is a junction or symlink, and PS 5.1 Remove-Item -Recurse ' \
-                             'deletes through a child junction into its target'
+                              'deletes through a child junction into its target'
         }.freeze
 
         # Anything the read cannot answer refuses: the caller licensed the delete.
@@ -59,7 +59,7 @@ module Fog
             reason = KEEP_REASONS[keep[:reason]]
             raise Fog::Hyperv::Errors::UnsafeDeletion,
                   "refusing to delete #{folder.inspect}: #{reason || "an unknown KEEP verdict (#{keep[:reason]}) " \
-                  'names a state this rule cannot license a recursive delete from'}"
+                                                                     'names a state this rule cannot license a recursive delete from'}"
           end
           unless answer.start_with?('NAMES:')
             raise Fog::Hyperv::Errors::UnsafeDeletion,
@@ -94,7 +94,7 @@ module Fog
           names = answer.delete_prefix('NAMES:').to_s.split('|').map { |n| n.strip.downcase }.reject(&:empty?)
           configs = names.select { |n| n.end_with?('.vmcx', '.vmrs') }
           attributed = [id.to_s.downcase, name.to_s.downcase]
-          config_base = lambda { |n| n.sub(/\.(?:vmcx|vmrs)\z/, '') }
+          config_base = ->(n) { n.sub(/\.(?:vmcx|vmrs)\z/, '') }
 
           foreign = configs.reject { |n| attributed.include?(config_base.call(n)) }
           unless foreign.empty?

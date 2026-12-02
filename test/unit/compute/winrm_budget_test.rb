@@ -82,6 +82,7 @@ class UnitWinRmBudgetTest < Minitest::Test
 
     assert_equal 1, @client.recorded_shells.size, 'the re-read rides the write shell; a second one goes red'
     commands = @client.recorded_shells.first[1]
+
     assert_includes commands[2][0], 'Set-VMDvdDrive'
     assert_includes commands[3][0], 'Get-VMDvdDrive',
                     'the list must close with the fresh read the model merges'

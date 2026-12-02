@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 # hygiene: size-exempt
 
 require 'fog/json'
@@ -141,6 +142,7 @@ module Fog
 
         # Build the role-read shell: one JSON object pairing Get-Cluster's name with role rows.
         # Filtered reads resolve ids via VM_ID_HELPER; the unfiltered read uses BULK_VM_ID_MAP.
+        # rubocop:disable-next Metrics/MethodLength -- the filter arms are one script template
         def build_read_script(vm_id: nil, name: nil)
           filter =
             if vm_id
@@ -310,6 +312,7 @@ module Fog
 
         # Read the failback verdict: true only on 'applied' whose read-back equals wanted;
         # 'refused' / 'no-role' / uninterpretable each raise their own error.
+        # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
         def parse_failback_write(stdout, wanted:)
           text = stdout.to_s.strip
           if text.empty?
@@ -403,6 +406,7 @@ module Fog
 
         # Read the preferred-owners verdict: true only on 'applied' whose fresh read-back names
         # exactly the wanted set (case/order-insensitive); a nil read-back is unknown, not agreement.
+        # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
         def parse_owner_nodes_write(stdout, wanted:)
           text = stdout.to_s.strip
           if text.empty?
