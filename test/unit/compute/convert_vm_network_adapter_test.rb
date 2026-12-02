@@ -74,7 +74,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   end
 
   def script
-    commands, = @client.list_calls.first
+    commands, = @client.list_calls.last
     commands.map { |command, _args| command }.join("\n")
   end
 

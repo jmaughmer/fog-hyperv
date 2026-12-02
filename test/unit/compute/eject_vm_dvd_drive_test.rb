@@ -87,7 +87,7 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     assert_includes script, "$fogClustered = (& { $WarningPreference = 'SilentlyContinue'",
                     'the dance wraps writes on machines the cluster holds, with the scoped warning' \
                     ' suppression the cluster reads use; elsewhere the cmdlet error stands'
-    assert_includes script, 'if ($fogSwallowed) {\n',
+    assert_includes script, "if ($fogSwallowed) {\n",
                     'the re-read proof runs exactly when the cluster error was swallowed'
     assert_includes script, '([string]$null)',
                     'the eject proof compares against the stringified null: bare $null would refuse every success'

@@ -16,10 +16,10 @@ class UnitVhdChildGuardTest < Minitest::Test
 
   def test_the_extension_list_covers_every_checkpoint_shape
     Fog::Hyperv::Utils::VhdChildGuard::EXTENSIONS.each do |ext|
-      assert_includes script, "'#{ext}',", "the filter must name #{ext} as its own literal"
+      assert_includes script, "'#{ext}'", "the filter must name #{ext} as its own literal"
     end
-    # '.avhd,' cannot be satisfied by .avhdx alone: the comma pins the whole token.
-    assert_includes script, "'.avhd',", 'checkpoint disks (.avhd) are children too'
+    # The quoted form alone pins the token: '.avhd' is not a substring of '.avhdx'.
+    assert_includes script, "'.avhd'", 'checkpoint disks (.avhd) are children too'
   end
 
   def test_every_read_that_can_refuse_is_stop_raised_and_counted

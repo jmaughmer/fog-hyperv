@@ -12,7 +12,11 @@ module TestSupport
       @convert_row = {
         id: 'NEW-1', name: 'Network Adapter', mac_address: '000000000000',
         is_legacy: false, dynamic_mac_address_enabled: true, switch_name: nil,
-        management_os: false, vm_name: 'HOST01.example.com'
+        management_os: false, vm_name: 'HOST01.example.com',
+        # A real convert read-back answers the guards as the host carries them
+        # (the compound copies, never the caller's queued intent), so the
+        # re-anchored baseline leaves queued changes dirty for the set.
+        mac_address_spoofing: 1, dhcp_guard: 1, router_guard: 1, allow_teaming: 1
       }
     end
 

@@ -131,7 +131,7 @@ class UnitDvdDriveTest < Minitest::Test
     drive.save
 
     script = recorded_script(service)
-    assert_includes script, 'Set-VMDvdDrive -Path ''C:\VMs\boot.iso'' -AllowUnverifiedPaths -ErrorAction Stop'
+    assert_includes script, "Set-VMDvdDrive -Path 'C:\\VMs\\boot.iso' -AllowUnverifiedPaths -ErrorAction Stop"
     assert_includes script, 'Update-ClusterVirtualMachineConfiguration'
   end
 end

@@ -333,10 +333,15 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
                  "the next consumer gets the store's page, not the mutated one"
   end
 
-  # An endpoint this side cannot key (blank, or a URI the parser refuses) has
-  # no safe sharing scope: every read rides the wire and nothing is stored.
+  # A blank or malformed endpoint is now refused at construction outright, and
+  # an endpoint that was never set has no safe sharing scope: every read rides
+  # the wire and nothing is stored.
   def test_an_endpoint_that_cannot_be_keyed_bypasses_the_store
-    unkeyed = OfflineClient.new(hyperv_endpoint: '', hyperv_username: 'test', hyperv_password: 'test')
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
+      OfflineClient.new(hyperv_endpoint: '', hyperv_username: 'test', hyperv_password: 'test')
+    end
+
+    unkeyed = OfflineClient.new(hyperv_username: 'test', hyperv_password: 'test')
 
     unkeyed.get_cluster
     unkeyed.get_cluster
