@@ -264,7 +264,7 @@ module Fog::Hyperv
 
         begin
           # run_wql already returns the first instance, and appends /* itself
-          @supports_clusters = run_wql('SELECT Name FROM MSCluster_ResourceGroup', _namespace: 'root/mscluster')[:name] && true
+          answer = run_wql('SELECT Name FROM MSCluster_ResourceGroup', _namespace: 'root/mscluster')
         rescue StandardError => e
           logger.debug "Cluster support checking failed with #{e.class}: #{e.message}"
           # Only a refusal the machine itself stated earns a memo; a transport failure re-asks.
@@ -272,15 +272,18 @@ module Fog::Hyperv
           # rubocop:disable-next Style/ReturnNilInPredicateMethodDefinition
           return nil unless cluster_refusal_permanent?(e)
 
-          @supports_clusters = false
+          return @supports_clusters = false
         end
+
+        # A joined host always has a group: never-joined hosts answer empty (measured live).
+        @supports_clusters = answer.is_a?(Hash) && !answer[:name].to_s.strip.empty?
       end
 
       private
 
-      # Whether a failed mscluster probe is the machine's standing answer (namespace/class not there); anything else re-asks.
+      # Standing answers (namespace/class absent, WSMAN 1359 "no cluster exists here"); anything else re-asks.
       def cluster_refusal_permanent?(error)
-        error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010/i)
+        error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010|WSMAN ERROR CODE: 1359|0x8007054f/i)
       end
 
       # Coerce an option to an Integer, naming the bad option rather than quoting Ruby at the caller.

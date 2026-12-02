@@ -46,6 +46,12 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
       @wql_calls << [query, _namespace]
       case @wql_answer
       when :rows then { name: 'Cluster Group' }
+      when :empty then {}
+      when :no_cluster
+        output = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
+          '', "[WSMAN ERROR CODE: 1359]: <f:WSManFault Code='1359'>The cluster is unavailable</f:WSManFault>", 1
+        )
+        raise Fog::Hyperv::Errors::PSError.new(output, 'mscluster read refused')
       when :transient
         raise Errno::ECONNRESET, 'Connection reset by peer'
       when :denied
@@ -91,6 +97,30 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_same false, @client.supports_clusters?
     assert_same false, @client.supports_clusters?
     assert_equal 1, mscluster_probes, 'the no answer rides the same memo — the destroy-gate probe count'
+  end
+
+  # Measured live on a host with failover-cluster roles installed but never
+  # joined: root/mscluster EXISTS and answers the query with nothing at all.
+  # A joined host always carries at least one resource group, so an answered-
+  # empty is the machine's confident no — it must earn the memo, and the
+  # "could not tell" must never be memoised the way an empty once was.
+  def test_an_answered_empty_is_a_confident_no_that_rides_the_memo
+    @client.wql_answer = :empty
+
+    assert_same false, @client.supports_clusters?, 'an answered-empty query is a no, not an unknown'
+    assert_same false, @client.supports_clusters?
+    assert_equal 1, mscluster_probes, 'the confident no is asked once'
+  end
+
+  # The refusal this fork's own stand-alone host states (measured live): WSMAN
+  # 1359, the cluster service's standing "no cluster exists here". The machine
+  # itself said it, so it earns the memo exactly like a missing namespace.
+  def test_the_no_cluster_exists_refusal_is_a_confident_no_that_rides_the_memo
+    @client.wql_answer = :no_cluster
+
+    assert_same false, @client.supports_clusters?, '1359 is the machine stating there is no cluster'
+    assert_same false, @client.supports_clusters?
+    assert_equal 1, mscluster_probes, 'the standing refusal is asked once'
   end
 
   # The double-probe the review measured: a COLD model's first live cluster
