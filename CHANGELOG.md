@@ -13,6 +13,11 @@
 - Add `ssl_verify` and `ca_trust_path` TLS configuration and strict host-input validation
 - Fix Ruby 3.4 `caller_locations` label compatibility in the `Mock` and `Shared` helpers
 - Scope cluster cmdlet `$WarningPreference` inside child script blocks so warnings do not leak across reused shells
+- Synchronize cluster DVD media writes with `Update-ClusterVirtualMachineConfiguration -VMId`, scope their warnings, and prove every media write with a re-read on `attach_vm_boot_dvd`, `set_vm_dvd_drive`, and `eject_vm_dvd_drive` (an eject proves an empty path)
+- Fix Gen-1 BIOS boot order through `Get-VMBios`/`Set-VMBios` `-StartupOrder`
+- Resolve both `virtualMachineId` and `vm_id` in the cluster role-read validator so the parser tracks the key the script emits
+- Cache endpoint self-report identity and unfiltered `get_cluster` listings in a process-scoped TTL cache (keyed by scheme/host/port/auth) with `clear_host_identity_cache!`, and fix the `Major;Minor` self-report probe
+- Compose `convert_vm_network_adapter` from `NetworkAdapter#update` on legacy-to-synthetic transitions, carrying VLAN and security settings and retiring the stale adapter id via `merge_attributes`
 
 ## v0.2.0 2026-06-11
 

@@ -352,7 +352,7 @@ class UnitClusterRoleTest < Minitest::Test
     assert_equal OTHER_GUID, rows.first[:virtual_machine_id]
   end
 
-  # CR5 live (2026-12-01): the read script emits virtualMachineId while the
+  # The live read script emits virtualMachineId while the
   # validator looked only at vm_id, so a perfectly matching cluster role was
   # refused as a different machine — the fixture had drifted from the script's
   # emitted key and hid it. Pin both sides of the contract.

@@ -9,8 +9,8 @@ require 'fog/json'
 # unwraps lists but passes any other scalar straight through to
 # validate_capacity_row! — where row[:name] then died outright at base:
 # TypeError from String#[] and Integer#[] ("no implicit conversion of Symbol
-# into Integer"), NoMethodError from true and false (base log 2026-11-26,
-# confirmed by the failure report's own exception classes). The read escaped
+# into Integer"), NoMethodError from true and false,
+# confirmed by the failure report's own exception classes. The read escaped
 # as a raw crash past the util's one refusal class, so a placement caller
 # rescuing ClusterCapacityUninterpretable — the contract every other
 # off-shape answer keeps (fog26's test file pins that class for silence,

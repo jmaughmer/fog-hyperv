@@ -140,9 +140,9 @@ module Fog::Hyperv::Utils::Winrm
 
   # A machine's self-report (names, PowerShell version) is stable across one
   # process's life; consumers that build a client per web request paid the
-  # probe's shell handshake on every page (measured: 4 clients x 9.3 s for one
-  # clustered form render, past the 60 s proxy budget). Shared per endpoint
-  # host for this long; expiry pays one fresh probe.
+  # probe's shell handshake on every page — a clustered form render builds
+  # enough clients that the handshakes outran the 60 s proxy budget.
+  # Shared per endpoint host for this long; expiry pays one fresh probe.
   HOST_IDENTITY_TTL = 3600
 
   # The whole-cluster listing changes rarely too, and the cluster_name binding

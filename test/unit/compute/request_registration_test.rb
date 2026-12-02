@@ -32,7 +32,7 @@ require 'open3'
 # respond_to? from the declared list too.
 # The bug surfaced only when foreman_bootdisk's plugin side called
 # client.fetch_url_to_path against the INSTALLED gem on the lab controller and
-# got NoMethodError while every CI suite stayed green (2026-11-24).
+# got NoMethodError while every CI suite stayed green.
 class UnitRequestRegistrationTest < Minitest::Test
   # The request files this repo added, each measured undefined against the
   # installed gem before its declaration landed.

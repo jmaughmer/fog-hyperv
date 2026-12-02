@@ -4,6 +4,8 @@ require 'English'
 require 'test_helper'
 
 # Real PowerShell AST validation for every script fog renders (fix S12).
+# R3.2 exception: this file is the one place tests may reach private script
+# builders through send — the private builders' output IS the contract here.
 # Runs ALONGSIDE powershell_if_condition_test.rb (the source scan stays: it
 # covers every script under lib/ and runs where pwsh is absent, e.g. the lab
 # test box). Here scripts are BUILT through the same generators that ship them
