@@ -333,15 +333,28 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
                  "the next consumer gets the store's page, not the mutated one"
   end
 
-  # A blank or malformed endpoint is now refused at construction outright, and
-  # an endpoint that was never set has no safe sharing scope: every read rides
-  # the wire and nothing is stored.
-  def test_an_endpoint_that_cannot_be_keyed_bypasses_the_store
+  # The endpoint contract refuses both shapes at construction: a blank URL,
+  # and no endpoint at all — this provider connects to a machine.
+  def test_an_absent_or_blank_endpoint_is_refused_at_construction
     assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
       OfflineClient.new(hyperv_endpoint: '', hyperv_username: 'test', hyperv_password: 'test')
     end
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
+      OfflineClient.new(hyperv_username: 'test', hyperv_password: 'test')
+    end
+  end
 
-    unkeyed = OfflineClient.new(hyperv_username: 'test', hyperv_password: 'test')
+  # The construction contract above means every public client is keyable, so
+  # the store's last line of defense — an endpoint that cannot be keyed has
+  # no safe sharing scope, every read rides the wire and nothing is stored —
+  # is checked at its own seam: a forced unkeyable endpoint.
+  def test_an_endpoint_that_cannot_be_keyed_bypasses_the_store
+    unkeyed = OfflineClient.new(
+      hyperv_endpoint: 'http://node1.example.com:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+    unkeyed.instance_variable_set(:@hyperv_endpoint, nil)
 
     unkeyed.get_cluster
     unkeyed.get_cluster

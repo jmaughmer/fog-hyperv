@@ -187,6 +187,10 @@ module Fog::Hyperv
         elsif options[:hyperv_host]
           Fog::Hyperv::Utils::HostInput.validate_host_input!(options[:hyperv_host], 'hyperv_host')
           @hyperv_endpoint = "http://#{options[:hyperv_host]}:5985/wsman"
+        else
+          raise Fog::Hyperv::Errors::InvalidHostInput,
+                'this provider connects to a machine: pass hyperv_endpoint (an http:// or https:// ' \
+                'URL) or hyperv_host, and got neither'
         end
 
         @hyperv_username = options[:hyperv_username]
