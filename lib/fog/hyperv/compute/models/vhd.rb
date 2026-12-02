@@ -181,48 +181,30 @@ class Fog::Hyperv::Compute
         skip_json: true,
         target_computer: computer_name
       ).stdout.to_s.strip
+      verdict, *detail = answer.lines.map(&:strip).reject(&:empty?)
+      return true if verdict == 'DELETED'
 
-      case answer
-      when 'DELETED'
-        true
-      when 'CHAIN'
-        raise Fog::Hyperv::Errors::CheckpointChainRefused,
-              "refusing to delete #{exact.inspect}: a child disk in #{vmpath.inspect} names it as " \
-              'its parent — deleting it would orphan the checkpoint chain above it. Remove or merge ' \
-              'the checkpoints (or the child disks) first'
-      when 'ABSENT'
-        # A caller who asked to delete what is not there has a right to know.
-        raise Fog::Hyperv::Errors::PSError.new(
-          Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', "Remove-Item cannot find #{exact.inspect}", 1),
-          'When deleting a disk that was already gone'
-        )
-      else
-        raise Fog::Hyperv::Errors::PSError.new(
-          Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(answer, '', 1),
-          "When deleting #{exact.inspect}: the cleanup answered #{answer[0, 60].inspect}, " \
-          'not a known verdict'
-        )
-      end
+      raise_vhd_destroy_verdict(verdict, detail, answer, exact, vmpath)
     end
 
-    # Verdict words: CHAIN (a child disk names this file as its parent — refuse),
-    # ABSENT (already gone), DELETED (gone; the VM's own folder goes only if empty).
+    # Verdict words, first line of the answer: ABSENT (already gone), CHAIN (a child
+    # disk names this file as its parent), UNREADABLE (a candidate could not be read;
+    # its paths follow), DELETED (gone; the VM's own folder goes only if empty).
     def build_removal_script(exact, vmpath, clean_folder:)
       kill = Fog::Hyperv::Utils::PsQuote.quote(exact)
       folder = Fog::Hyperv::Utils::PsQuote.quote(vmpath)
-      # File-by-file on one line: this SKU's PS 5.1 refuses leading-pipe
-      # continuations, and Get-VHD -Path wildcards were never proven on a folder of real disks.
+      # ABSENT is decided before any scan: a missing folder can no longer surface
+      # as UNREADABLE, and the scan never runs for a file that is already gone.
       lines = [
-        "$fogKill = #{kill}",
+        "$fogTarget = #{kill}",
         "$fogDir = #{folder}",
-        "$fogKids = @(Get-ChildItem -LiteralPath $fogDir -File -ErrorAction SilentlyContinue " \
-        "| Where-Object { '.vhd', '.vhdx', '.avhdx' -contains $_.Extension } " \
-        "| ForEach-Object { Get-VHD -Path $_.FullName -ErrorAction SilentlyContinue } " \
-        "| Where-Object { $_.ParentPath -eq $fogKill })",
-        "if ($fogKids.Count -gt 0) { 'CHAIN' }",
-        "elseif (-not (Test-Path -LiteralPath $fogKill)) { 'ABSENT' }",
+        "if (-not (Test-Path -LiteralPath $fogTarget)) { 'ABSENT' }",
         'else {',
-        '  Remove-Item -LiteralPath $fogKill -Force'
+        Fog::Hyperv::Utils::VhdChildGuard.scan_half,
+        "if ($fogKids.Count -gt 0) { 'CHAIN' }",
+        "elseif ($fogUnread.Count -gt 0) { 'UNREADABLE'; $fogUnread }",
+        'else {',
+        '  Remove-Item -LiteralPath $fogTarget -Force'
       ]
       if clean_folder
         lines << '  if (Test-Path -LiteralPath $fogDir -PathType Container) {'
@@ -230,7 +212,7 @@ class Fog::Hyperv::Compute
         lines << '    if ($fogLeft.Count -eq 0) { Remove-Item -LiteralPath $fogDir -Force }'
         lines << '  }'
       end
-      lines.push("  'DELETED'", '}')
+      lines.push("  'DELETED'", '}', '}')
       lines.join("\n")
     end
 
@@ -250,6 +232,34 @@ class Fog::Hyperv::Compute
     end
 
     private
+
+    # Only a known verdict decides; every other answer surfaces with the host's
+    # own text in the error, so an unexpected shape is never read as success.
+    def raise_vhd_destroy_verdict(verdict, detail, answer, exact, vmpath)
+      case verdict
+      when 'CHAIN'
+        raise Fog::Hyperv::Errors::CheckpointChainRefused,
+              "refusing to delete #{exact.inspect}: a child disk in #{vmpath.inspect} names it as " \
+              'its parent — deleting it would orphan the checkpoint chain above it. Remove or merge ' \
+              'the checkpoints (or the child disks) first'
+      when 'UNREADABLE'
+        raise Fog::Hyperv::Errors::CheckpointChainRefused,
+              "refusing to delete #{exact.inspect}: #{detail.size} candidate disk(s) in #{vmpath.inspect} " \
+              'could not be read, so whether one still names it as its parent is unknown ' \
+              "(#{detail.first(3).join(', ')})"
+      when 'ABSENT'
+        # A caller who asked to delete what is not there has a right to know.
+        raise Fog::Hyperv::Errors::PSError.new(
+          Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', "Remove-Item cannot find #{exact.inspect}", 1),
+          'When deleting a disk that was already gone'
+        )
+      else
+        raise Fog::Hyperv::Errors::PSError.new(
+          Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(answer, '', 1),
+          "When deleting #{exact.inspect}: the cleanup answered #{answer[0, 60].inspect}, not a known verdict"
+        )
+      end
+    end
 
     def merge_attributes(new_attributes = {})
       new_attributes[:parent_path] = nil if new_attributes[:parent_path] == ''

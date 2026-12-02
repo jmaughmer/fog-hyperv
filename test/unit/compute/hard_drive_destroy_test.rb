@@ -100,7 +100,7 @@ class UnitHardDriveDestroyTest < Minitest::Test
     _verb, commands, = @service.calls.last
 
     assert_includes commands.first.first,
-                    "$fogKill = 'C:\\ClusterStorage\\Volume1\\web1\\disk1.vhdx'"
+                    "$fogTarget = 'C:\\ClusterStorage\\Volume1\\web1\\disk1.vhdx'"
   end
 
   # The typed declaration is a documentation claim; the behaviour that matters

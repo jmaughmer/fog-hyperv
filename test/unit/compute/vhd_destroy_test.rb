@@ -64,9 +64,21 @@ class UnitVhdDestroyTest < Minitest::Test
   def test_the_script_deletes_one_literal_file_and_no_glob
     build_vhd.destroy
 
-    assert_includes script, "$fogKill = '#{VHD_PATH}'"
-    assert_includes script, 'Remove-Item -LiteralPath $fogKill -Force'
+    assert_includes script, "$fogTarget = '#{VHD_PATH}'"
+    assert_includes script, 'Remove-Item -LiteralPath $fogTarget -Force'
     refute_includes script, "#{VHD_PATH}.*"
+  end
+
+  # ABSENT is decided by one Test-Path before any scan runs: a missing file
+  # must not cost a folder listing, and a folder the listing refuses must not
+  # be able to surface as the answer for a file that was never there.
+  def test_absent_is_decided_before_any_scan_and_the_old_name_is_gone
+    build_vhd.destroy
+
+    assert_operator script.index("'ABSENT'"), :<, script.index('Get-ChildItem'),
+                    'the already-gone verdict is decided before the scan could fail on its folder'
+    assert_includes script, '$fogTarget'
+    refute_includes script, '$fogKill', 'the old kill-list name is gone from the script'
   end
 
   # A child disk naming the file as its parent is the checkpoint shape; the
@@ -91,12 +103,26 @@ class UnitVhdDestroyTest < Minitest::Test
 
   # A file that is already gone is an error — the old Remove-Item answered it
   # as a Stop error, and a caller who asked to delete what is not there has a
-  # right to know, not a silent true.
+  # right to know, not a silent true. It is the plain not-found PSError: the
+  # chain was never in question, so the chain refusal would misname the failure.
   def test_a_file_that_was_already_gone_raises
     vhd = build_vhd
     @service.answer = 'ABSENT'
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { vhd.destroy }
+    error = assert_raises(Fog::Hyperv::Errors::PSError) { vhd.destroy }
+    assert_includes error.message, 'cannot find'
+    refute_kind_of Fog::Hyperv::Errors::CheckpointChainRefused, error
+  end
+
+  # A candidate disk that cannot be read might name the target as its parent:
+  # the scan fails closed, and the refusal names how many disks stayed dark.
+  def test_an_unreadable_candidate_refuses_with_its_detail
+    vhd = build_vhd
+    @service.answer = "UNREADABLE\nC:\\ClusterStorage\\Volume1\\web1\\locked.avhdx"
+
+    error = assert_raises(Fog::Hyperv::Errors::CheckpointChainRefused) { vhd.destroy }
+    assert_includes error.message, 'locked.avhdx'
+    assert_includes error.message, '1 candidate disk(s)'
   end
 
   # Anything the shell answers that is not a verdict is an error, never a
@@ -106,7 +132,8 @@ class UnitVhdDestroyTest < Minitest::Test
     vhd = build_vhd
     @service.answer = 'DELET'
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { vhd.destroy }
+    error = assert_raises(Fog::Hyperv::Errors::PSError) { vhd.destroy }
+    assert_includes error.message, 'DELET', 'the unexpected answer text rides the error it explains'
   end
 
   # The folder arm used to run Test-Path root\* — a wildcard test whose
@@ -141,7 +168,7 @@ class UnitVhdDestroyTest < Minitest::Test
     refute_includes script, '$fogLeft'
     refute_includes script, 'Remove-Item -LiteralPath $fogDir'
     assert_includes script, 'ParentPath'
-    assert_includes script, 'Remove-Item -LiteralPath $fogKill -Force'
+    assert_includes script, 'Remove-Item -LiteralPath $fogTarget -Force'
   end
 
   # A path this side cannot name exactly is a scope this side cannot bound.
@@ -171,7 +198,7 @@ class UnitVhdDestroyTest < Minitest::Test
   def test_a_bracketed_name_is_a_legal_file_and_rides
     build_vhd(path: 'C:\VMs\web[12]\disk.vhdx', vm_name: 'web[12]').destroy
 
-    assert_includes script, %q($fogKill = 'C:\VMs\web[12]\disk.vhdx')
+    assert_includes script, %q($fogTarget = 'C:\VMs\web[12]\disk.vhdx')
   end
 
   # A name carrying a quote closes its own single-quoted literal unless the
@@ -179,6 +206,6 @@ class UnitVhdDestroyTest < Minitest::Test
   def test_a_quote_in_the_path_is_doubled_not_left_to_break_the_script
     build_vhd(path: "C:\\VMs\\we'eb1\\disk.vhdx", vm_name: "we'eb1").destroy
 
-    assert_includes script, "$fogKill = 'C:\\VMs\\we''eb1\\disk.vhdx'"
+    assert_includes script, "$fogTarget = 'C:\\VMs\\we''eb1\\disk.vhdx'"
   end
 end

@@ -15,11 +15,15 @@ require 'fog/hyperv/compute/models/server'
 class UnitServerDestroyTest < Minitest::Test
   class FakeCompute
     attr_reader :calls
-    attr_accessor :contents_answer
+    # A queue the folder proof and a later teardown can answer differently:
+    # each run_cmd takes the next queued answer, and an empty queue answers
+    # the valid folder proof so tests queue only what they want to change.
+    attr_accessor :contents_answer, :answers
 
     def initialize
       @calls = []
       @contents_answer = 'NAMES:web1.vmcx|web1.vmrs'
+      @answers = []
     end
 
     def run_cmd(script, **options)
@@ -29,7 +33,7 @@ class UnitServerDestroyTest < Minitest::Test
       end
 
       @calls << [:read, script, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(contents_answer, '', 0)
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@answers.shift || contents_answer, '', 0)
     end
 
     def remove_vm(**options)
@@ -328,5 +332,58 @@ class UnitServerDestroyTest < Minitest::Test
     _kind, script, = @service.calls.first
 
     assert_includes script, "'C:\\VMs\\we''eb1'"
+  end
+
+  # --- #teardown: one script, and nothing leaves that script unproven -------
+
+  # A disk the child scan cannot clear is kept — the keep rides a flag the
+  # whole script shares, so one kept disk holds the folder back too, and
+  # without the folder opt-in the folder is not even mentioned.
+  def test_teardown_keeps_what_the_child_scan_cannot_clear
+    server = build_server
+    server.teardown(delete_vhd_paths: ['C:\VMs\web1\web1.vhdx'], underlying: false)
+
+    _kind, script, = @service.calls.last
+
+    assert_includes script, '$fogKept = $false'
+    assert_includes script, "if ($fogKids.Count -gt 0) { $fogKept = $true",
+                    'a disk a child names is kept and flags the script'
+    assert_includes script, "elseif ($fogUnread.Count -gt 0) { $fogKept = $true",
+                    'a disk whose siblings could not be read is kept too'
+    assert_includes script, 'Get-VHD -Path $fogFile.FullName -ErrorAction Stop',
+                    'the shared fail-closed scan rides the teardown script'
+    refute_includes script, 'KEPT-FOLDER', 'without the opt-in there is no folder to keep'
+  end
+
+  # The folder opt-in's unconditional delete is gone: the folder goes only
+  # when every disk question came back clean.
+  def test_teardown_gates_the_folder_on_a_keep
+    server = build_server
+    server.teardown(delete_vhd_paths: ['C:\VMs\web1\web1.vhdx'], underlying: true)
+
+    _kind, script, = @service.calls.last
+
+    assert script.end_with?(
+      "if ($fogKept) { Write-Output 'KEPT-FOLDER C:\\VMs\\web1' } " \
+      'else { Remove-Item -LiteralPath \'C:\\VMs\\web1\' -Recurse -Force }'
+    ), 'the verified folder goes only on a script that kept nothing'
+  end
+
+  # The machine is already unregistered when keeps arrive, so a keep is a
+  # warning the operator can act on, never a failed teardown.
+  def test_keeps_are_logged_and_teardown_still_succeeds
+    server = build_server
+    @service.answers = ['NAMES:web1.vmcx|web1.vmrs', # the folder proof reads first
+                        "KEPT-CHAIN C:\\VMs\\web1\\web1.vhdx\nKEPT-FOLDER C:\\VMs\\web1"]
+    warnings = []
+
+    Fog::Logger.stub(:warning, ->(msg) { warnings << msg }) do
+      assert server.teardown(delete_vhd_paths: ['C:\VMs\web1\web1.vhdx'], underlying: true)
+    end
+
+    assert_equal 2, warnings.size
+    assert(warnings.all? { |w| w.include?('kept what it could not prove safe to delete') })
+    assert_includes warnings.first, 'KEPT-CHAIN C:\VMs\web1\web1.vhdx'
+    assert_includes warnings.last, 'KEPT-FOLDER C:\VMs\web1'
   end
 end

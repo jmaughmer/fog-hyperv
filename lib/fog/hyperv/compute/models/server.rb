@@ -366,7 +366,8 @@ class Fog::Hyperv::Compute
     # unregister, the approved VHDs, and the verified folder when opted into.
     #
     # @param delete_vhd_paths [Array<String>] disk paths to delete after the unregister; a disk
-    #   a child still names as its parent is skipped, never orphaned.
+    #   a child names, or whose folder holds a disk that cannot be read, is kept and logged,
+    #   and so is the folder that holds it.
     # @param [Boolean] underlying also remove the verified configuration directory, same proof as {#destroy}.
     def teardown(delete_vhd_paths: [], underlying: false)
       requires :id
@@ -377,11 +378,16 @@ class Fog::Hyperv::Compute
       end
       folder_present = underlying && verify_underlying_deletable!
 
-      service.run_cmd(
+      out = service.run_cmd(
         teardown_script(vhd_paths, folder_present),
         _target_computer: computer_name,
         _skip_json: true
       )
+      # The VM is already unregistered here, so a keep is reported, never raised:
+      # the machine is gone either way, and re-running the teardown re-asks.
+      out.stdout.to_s.lines.map(&:strip).select { |line| line.start_with?('KEPT-') }.each do |line|
+        Fog::Logger.warning("teardown kept what it could not prove safe to delete: #{line}")
+      end
       self.state = :Off
       true
     end
@@ -606,29 +612,32 @@ class Fog::Hyperv::Compute
     private
 
     # The one script #teardown runs: stop unless Off, unregister, delete approved disks,
-    # then the verified folder — each disk re-checking parentage on the host.
+    # then the verified folder. A disk that cannot be proven childless is kept, and
+    # so is the folder that holds it.
     def teardown_script(vhd_paths, folder_present)
       lines = [
         "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
         "if ($fogVm.State -ne 'Off') { Stop-VM -VM $fogVm -TurnOff -Force }",
-        'Remove-VM -VM $fogVm -Force'
+        'Remove-VM -VM $fogVm -Force',
+        '$fogKept = $false'
       ]
       vhd_paths.each do |vhd_path|
-        # Measured on the failing SKU: PS 5.1 has no Split-Path -LiteralPath -Parent
-        # (a binding error SilentlyContinue cannot swallow); per-file Get-VHD is proven there.
         lines += [
-          "$fogDisk = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
-          'if (Test-Path -LiteralPath $fogDisk) {',
-          '  $fogKids = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetDirectoryName($fogDisk)) -File ' \
-          '-ErrorAction SilentlyContinue | Where-Object { \'.vhd\', \'.vhdx\', \'.avhdx\' -contains $_.Extension } ' \
-          '| ForEach-Object { Get-VHD -Path $_.FullName -ErrorAction SilentlyContinue } ' \
-          '| Where-Object { $_.ParentPath -eq $fogDisk })',
-          '  if ($fogKids.Count -eq 0) { Remove-Item -LiteralPath $fogDisk -Force }',
+          "$fogTarget = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
+          'if (Test-Path -LiteralPath $fogTarget) {',
+          '$fogDir = [System.IO.Path]::GetDirectoryName($fogTarget)',
+          Fog::Hyperv::Utils::VhdChildGuard.scan_half,
+          "if ($fogKids.Count -gt 0) { $fogKept = $true; Write-Output ('KEPT-CHAIN ' + $fogTarget) }",
+          "elseif ($fogUnread.Count -gt 0) { $fogKept = $true; " \
+          "Write-Output ('KEPT-UNREADABLE ' + $fogTarget + ' :: ' + ($fogUnread -join '; ')) }",
+          'else { Remove-Item -LiteralPath $fogTarget -Force }',
           '}'
         ]
       end
       if folder_present
-        lines << "Remove-Item -LiteralPath '#{Fog::Hyperv::Utils::PsQuote.escape(path)}' -Recurse -Force"
+        folder = Fog::Hyperv::Utils::PsQuote.escape(path)
+        lines << "if ($fogKept) { Write-Output 'KEPT-FOLDER #{folder}' } " \
+                 "else { Remove-Item -LiteralPath '#{folder}' -Recurse -Force }"
       end
       lines.join("\n")
     end
