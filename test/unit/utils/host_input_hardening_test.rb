@@ -173,8 +173,8 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_equal ['https://hyperv.lab.example:5986/wsman'], build(hyperv_endpoint: FQDN_HTTPS).dialed
   end
 
-  def test_a_host_less_build_is_left_alone
-    assert_equal [], build.dialed
+  def test_a_host_less_build_is_refused
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build }
   end
 
   # --- the completion path inside connection(): no remote name completion is

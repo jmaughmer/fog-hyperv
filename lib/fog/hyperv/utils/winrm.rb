@@ -385,8 +385,6 @@ module Fog::Hyperv::Utils::Winrm
   # @param host [String] the machine to point the endpoint at
   # @return [String] a WinRM endpoint for that machine
   def endpoint_for(host)
-    return "http://#{host}:5985/wsman" if @hyperv_endpoint.nil?
-
     configured = URI.parse(@hyperv_endpoint)
     "#{configured.scheme}://#{host}:#{configured.port}#{configured.path}"
   end

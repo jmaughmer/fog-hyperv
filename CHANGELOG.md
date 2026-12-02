@@ -18,6 +18,7 @@
 - Resolve both `virtualMachineId` and `vm_id` in the cluster role-read validator so the parser tracks the key the script emits
 - Cache endpoint self-report identity and unfiltered `get_cluster` listings in a process-scoped TTL cache (keyed by scheme/host/port/auth) with `clear_host_identity_cache!`, and fix the `Major;Minor` self-report probe
 - Compose `convert_vm_network_adapter` from `NetworkAdapter#update` on legacy-to-synthetic transitions, carrying VLAN and security settings and retiring the stale adapter id via `merge_attributes`
+- **Breaking:** require an endpoint at construction. `Fog::Compute.new(:hyperv)` with neither `hyperv_endpoint` nor `hyperv_host` now raises `Fog::Hyperv::Errors::InvalidHostInput` instead of building a client that crashes on a nil URI when first used, and `endpoint_for` no longer falls back to a hardcoded `http://<host>:5985` listener
 
 ## v0.2.0 2026-06-11
 

@@ -110,13 +110,13 @@ class UnitConnectionTest < Minitest::Test
     assert_equal ['https://node2.example:443/wsman'], [client.send(:endpoint_for, 'node2.example')]
   end
 
-  # No endpoint at all (a client built from neither endpoint nor host) keeps the
-  # answer it always gave rather than raising on a nil URI
-  def test_a_client_without_an_endpoint_falls_back_to_the_plain_listener
-    endpoints = []
-    client = offline_client(nil, endpoints)
-
-    assert_equal ['http://node2.example:5985/wsman'], [client.send(:endpoint_for, 'node2.example')]
+  # A client built from neither endpoint nor host is refused at construction —
+  # the shape that used to survive the constructor only to die mid-dial, now
+  # answered with the endpoint contract's own error instead.
+  def test_a_client_without_an_endpoint_is_refused_at_construction
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
+      OfflineClient.new(hyperv_username: 'test', hyperv_password: 'test')
+    end
   end
 
   # The the contract contract from this side: a node name that was never registered
