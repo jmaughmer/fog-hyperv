@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+# hygiene: size-exempt
+
 require 'fog/compute/models/server'
 
 class Fog::Hyperv::Compute
@@ -10,10 +12,11 @@ class Fog::Hyperv::Compute
     extend Fog::Hyperv::ModelExtends
     include Fog::Hyperv::ModelIncludes
 
+    # Path shapes Windows treats as one exact location: a rooted drive letter or a UNC share.
+    ABSOLUTE_PATH = %r{\A(?:\w:[\\/]|[\\/]{2}\w+[\\/])}i
+
     # rubocop:disable Layout/HashAlignment
 
-    # VM runtime state
-    #
     # @note Defined by Microsoft.HyperV.PowerShell.VMState
     VM_STATE_ENUM_VALUES = {
       Other:              1,
@@ -47,8 +50,6 @@ class Fog::Hyperv::Compute
       FastSavingCritical: 32_796
     }.freeze
 
-    # VM object status
-    #
     # @note Defined by Microsoft.HyperV.PowerShell.VMOperationalStatus
     VM_STATUS_ENUM_VALUES = {
       Ok:                        2,
@@ -58,7 +59,7 @@ class Fog::Hyperv::Compute
       Dormant:                   15,
       SupportingEntityInError:   16,
       CreatingSnapshot:          32_768,
-      ApplyingSnapshot:          23_769,
+      ApplyingSnapshot:          32_769,
       DeletingSnapshot:          32_770,
       WaitingToStart:            32_771,
       MergingDisks:              32_772,
@@ -82,7 +83,6 @@ class Fog::Hyperv::Compute
       CriticalIoError:           32_795
     }.freeze
 
-    # VM firmware generation - i.e. BIOS/UEFI
     VM_GENERATION_VALUES = {
       BIOS: 1,
       UEFI: 2
@@ -112,8 +112,8 @@ class Fog::Hyperv::Compute
     #   @return [Symbol] the VM firmware generation
     attribute :generation, type: :hypervenum, values: VM_GENERATION_VALUES, default: :UEFI
     # @!attribute [r] is_clustered
-    #   @return [Boolean] iv the VM is clustered
-    attribute :is_clustered, type: :boolean, default: false
+    #   @return [Boolean,nil] the cluster flag from the payload; nil means the field was absent (unknown).
+    attribute :is_clustered, type: :boolean
     # @!attribute [r] state
     #   @return [Symbol] the state of the VM
     #   @see VM_STATE_ENUM_VALUES
@@ -144,6 +144,9 @@ class Fog::Hyperv::Compute
     # @!attribute path
     #   @return [String] the path on disk where the VM configuration is stored
     attribute :path, type: :string
+    # @!attribute placement_path
+    #   @return [String] the absolute folder this machine's disks are built in; replaces the host disk root.
+    attribute :placement_path, type: :string
     # @!attribute processor_count
     #   @return [Integer] the number of processors in the VM
     attribute :processor_count, type: :integer, default: 1
@@ -222,6 +225,7 @@ class Fog::Hyperv::Compute
 
       requires :generation
       return unless generation == :UEFI
+      return associations[:security] if associations[:security]
 
       security = service.get_vm_security(
         computer_name: computer_name,
@@ -247,16 +251,25 @@ class Fog::Hyperv::Compute
       security&.tpm_enabled
     end
 
-    def tpm_enabled=(enabled)
-      return unless security
-      return if enabled == tpm_enabled
+    # Load the batched display read into the VM show page's associations; fails open.
+    # @return [Boolean] whether the batch answered and was loaded
+    def load_display_summary!
+      return false unless persisted?
 
-      security.tpm_enabled = enabled
-      security.save
-      enabled # rubocop:disable Lint/Void -- Needs to shadow the result of security.save
+      reply = begin
+        service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
+      rescue StandardError
+        nil
+      end
+      return false if reply.nil?
+
+      load_display_firmware(reply[:firmware])
+      self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
+      self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
+      load_display_vhds(reply[:vhds])
+      true
     end
 
-    # Start the VM
     def start
       requires :id
 
@@ -264,40 +277,16 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # Stop the VM
     # @param [Boolean] turn_off perform an instant power off instead of an ACPI shutdown
     def stop(turn_off: false)
       requires :id
 
       service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
+      # Keep state fresh so a following #destroy does not stop it twice.
+      self.state = :Off
       true
     end
 
-    # Suspend VM execution
-    def suspend
-      requires :id
-
-      service.suspend_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Resume suspended VM execution
-    def resume
-      requires :id
-
-      service.resume_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Hibernate the VM, i.e. save VM state to disk and turn it off
-    def hibernate
-      requires :id
-
-      service.save_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Restart the VM
     # @note This method will always cause a hard reset, i.e. power off and on without waiting for OS shutdown
     def restart
       requires :id
@@ -307,28 +296,51 @@ class Fog::Hyperv::Compute
     end
     alias reboot :restart
 
-    # Update the VM object to the latest version
-    def update_version
-      requires :id
-
-      service.update_vm(computer_name: computer_name, id: id)
-      true
-    end
-
     # Remove the VM object from Hyper-V
-    # @param [Boolean] underlying remove the underlying configuration directory from disk on the Hyper-V host
+    # @param [Boolean] underlying remove the underlying configuration directory from disk
+    #   on the Hyper-V host as well. FALSE by default.
     #
     # @note if the VM has VHDs, make sure to remove them first to not leave the VM data remaining on disk
     # @note underlying will remove the +full+ path of the VM, make sure this is what you want before using it
-    def destroy(underlying = nil)
-      underlying = true if underlying.nil? && attributes[:path]&.end_with?(attributes[:name])
-
+    def destroy(underlying: false)
       requires :id
       requires :path if underlying
+      # The opt-in is verified, not trusted: proof runs before anything mutates.
+      folder_present = underlying && verify_underlying_deletable!
       stop turn_off: true if ready?
 
       service.remove_vm(computer_name: computer_name, id: id)
-      service.remove_item(path: path, computer_name: computer_name, recurse: true) if underlying
+      service.remove_item(path: path, computer_name: computer_name, recurse: true) if folder_present
+      true
+    end
+
+    # Remove the VM and everything the caller named in one script: stop-if-running,
+    # unregister, the approved VHDs, and the verified folder when opted into.
+    #
+    # @param delete_vhd_paths [Array<String>] disk paths to delete after the unregister; a disk
+    #   a child names, or whose folder holds a disk that cannot be read, is kept and logged,
+    #   and so is the folder that holds it.
+    # @param [Boolean] underlying also remove the verified configuration directory, same proof as {#destroy}.
+    def teardown(delete_vhd_paths: [], underlying: false)
+      requires :id
+      requires :path if underlying
+
+      vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
+        Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: false)
+      end
+      folder_present = underlying && verify_underlying_deletable!
+
+      out = service.run_cmd(
+        teardown_script(vhd_paths, folder_present),
+        _target_computer: computer_name,
+        _skip_json: true
+      )
+      # The VM is already unregistered here, so a keep is reported, never raised:
+      # the machine is gone either way, and re-running the teardown re-asks.
+      out.stdout.to_s.lines.map(&:strip).select { |line| line.start_with?('KEPT-') }.each do |line|
+        Fog::Logger.warning("teardown kept what it could not prove safe to delete: #{line}")
+      end
+      self.state = :Off
       true
     end
 
@@ -339,8 +351,7 @@ class Fog::Hyperv::Compute
     #   a custom path to store the VM configuration under - will use a subdir under the default config path if relative
     def create(boot_device: nil, switch_name: nil, **attrs)
       attrs[:no_vhd] = true unless attrs[:new_vhd_path]
-      attrs[:path] = [computer.virtual_machine_path, attrs[:path]].join('\\') \
-        if attrs[:path] && attrs[:path] !~ %r{^(\w:[\\/]|[\\/]{2}\w+[\\/])}i
+      attrs[:path] = join_config_root(attrs[:path]) if attrs[:path]
 
       # Attributes that can't be set as part of the New-VM call
       post_create_attributes = {
@@ -383,9 +394,10 @@ class Fog::Hyperv::Compute
           obj.vm_id = id if obj.respond_to?(:vm_id=)
 
           obj.save if obj.dirty? || !obj.persisted?
-          next if assoc != :vhd || hard_drives.none? { |hdd| hdd.path == vhd.path }
+          # Mirror a pre-built VHD into a hard-drive row only when no such row exists yet.
+          next if assoc != :vhds || hard_drives.any? { |hdd| hdd.path == obj.path }
 
-          hard_drives.create(path: vhd.path)
+          hard_drives.create(path: obj.path)
         end
         associations[assoc].clear
       end
@@ -426,13 +438,45 @@ class Fog::Hyperv::Compute
       )
     end
 
-    # Reload the VM attributes from the Hyper-V server
+    # @!attribute [r] cluster_role
+    #   @return [ClusterVirtualMachineRole,nil] the clustered role this machine runs as, or nil.
+    #     Memoised (including the negative); #reload drops the memo. Only NotFound reads as "no role".
+    def cluster_role
+      return @cluster_role if instance_variable_defined?(:@cluster_role)
+
+      # Unaskable: the nil is NOT memoised.
+      return nil unless cluster_queriable?
+
+      @cluster_role = begin
+        service.cluster_virtual_machine_roles.get(vm_id: id)
+      rescue Fog::Errors::NotFound
+        nil
+      end
+    end
+
+    # @!attribute [r] clustered?
+    #   @return [Boolean] whether this machine fails over with the cluster
+    def clustered?
+      !cluster_role.nil?
+    end
+
+    # @!attribute [r] owner_node
+    #   @return [String] the node running this machine now; #computer_name goes stale when a role moves.
+    def owner_node
+      cluster_role&.owner_node || computer_name
+    end
+
+    # Reload the VM attributes from the Hyper-V server, dropping the role and security memos first.
     # @return [self] if model successfully reloaded
-    # @return [nil] if something went wrong or the model was not found
+    # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
       requires :id
 
-      data = service.get_vm computer_name: computer_name, id: id, _return_fields: self.class.attributes
+      remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
+      associations.delete(:security)
+
+      projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      data = service.get_vm computer_name: computer_name, id: id, _return_fields: projection
       return unless data
 
       merge_attributes(data)
@@ -443,18 +487,33 @@ class Fog::Hyperv::Compute
 
     # Build a path for where to store a VHD of a given name
     # @return [String] the absolute path for the VHD
+    # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when neither a
+    #   placement folder nor the host's disk root can compose an absolute
+    #   path.
     def build_vhd_path(filename = nil)
       requires :name
 
-      [computer.virtual_hard_disk_path, name, filename].compact.join('\\')
-    end
-
-    # Build a path for where to store configuration files
-    # @return [String] the absolute path for the configuration store
-    def build_config_path(subdir = nil)
-      requires :name
-
-      [computer.virtual_machine_path, name, subdir].compact.join('\\')
+      folder = placement_folder
+      path =
+        if folder
+          [folder, filename].compact.join('\\')
+        else
+          disk_root = computer&.virtual_hard_disk_path
+          if disk_root.nil? || disk_root.strip.empty?
+            raise Fog::Hyperv::Errors::InvalidPlacementPath,
+                  "Refusing to build a disk path for '#{name}': no placement folder was given and " \
+                  "the hosting computer #{computer_name.inspect} answers no disk root to build under. " \
+                  'The join would come out relative and the remote shell would resolve it against ' \
+                  'its own working directory, not the machine.'
+          end
+          [disk_root, name, filename].compact.join('\\')
+        end
+      unless path =~ ABSOLUTE_PATH
+        raise Fog::Hyperv::Errors::InvalidPlacementPath,
+              "Refusing the relative disk path #{path.inspect} built for '#{name}': a relative path " \
+              'is resolved against the remote shell\'s working directory, not the machine\'s storage.'
+      end
+      path
     end
 
     # Get the username of the main system account
@@ -478,17 +537,116 @@ class Fog::Hyperv::Compute
       network_adapters.map(&:ip_addresses).flatten
     end
 
-    # @return [Array<String>] the public (not link-local) IP addresses of all attached network adapters
-    def public_ip_addresses
-      ip_addresses
-        .map { |a| IPAddr.new a }
-        .reject(&:link_local?)
-        .map(&:to_s)
+    private
+
+    # The one script #teardown runs: stop unless Off, unregister, delete approved disks,
+    # then the verified folder. A disk that cannot be proven childless is kept, and
+    # so is the folder that holds it.
+    def teardown_script(vhd_paths, folder_present)
+      lines = [
+        "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
+        "if ($fogVm.State -ne 'Off') { Stop-VM -VM $fogVm -TurnOff -Force }",
+        'Remove-VM -VM $fogVm -Force',
+        '$fogKept = $false'
+      ]
+      vhd_paths.each do |vhd_path|
+        lines += [
+          "$fogTarget = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
+          'if (Test-Path -LiteralPath $fogTarget) {',
+          '$fogDir = [System.IO.Path]::GetDirectoryName($fogTarget)',
+          Fog::Hyperv::Utils::VhdChildGuard.scan_half,
+          "if ($fogKids.Count -gt 0) { $fogKept = $true; Write-Output ('KEPT-CHAIN ' + $fogTarget) }",
+          'elseif ($fogUnread.Count -gt 0) { $fogKept = $true; ' \
+          "Write-Output ('KEPT-UNREADABLE ' + $fogTarget + ' :: ' + ($fogUnread -join '; ')) }",
+          'else { Remove-Item -LiteralPath $fogTarget -Force }',
+          '}'
+        ]
+      end
+      if folder_present
+        folder = Fog::Hyperv::Utils::PsQuote.escape(path)
+        lines << "if ($fogKept) { Write-Output 'KEPT-FOLDER #{folder}' } " \
+                 "else { Remove-Item -LiteralPath '#{folder}' -Recurse -Force }"
+      end
+      lines.join("\n")
     end
 
-    # @return [String,nil] the first public IP address of the VM - if any
-    def public_ip_address
-      public_ip_addresses.first
+    # The first firmware row of the machine's own generation; a nil section stays lazy.
+    def load_display_firmware(rows)
+      rows = [rows].flatten.compact
+      return if rows.empty? || associations[:bios]
+
+      klass = generation == :BIOS ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware
+      associations[:bios] = klass.new(**rows.first, vm: self, service: service, computer: @computer, cluster: @cluster)
+    end
+
+    # Pin each VHD row to the drive whose path the host opened it as; others stay lazy.
+    def load_display_vhds(rows)
+      by_path = {}
+      Array(rows).each { |row| by_path[row[:path].to_s.downcase] = row if row[:path] }
+      return if by_path.empty?
+
+      hard_drives.each do |hdd|
+        row = by_path[hdd.path.to_s.downcase]
+        next unless row
+
+        hdd.vhd = Fog::Hyperv::Compute::Vhd.new(**row, service: service, computer_name: computer_name)
+      end
+    end
+
+    # Whether the live cluster question (#cluster_role) can be asked at all.
+    # @return [Boolean]
+    def cluster_queriable?
+      !id.nil? && service.supports_clusters? ? true : false
+    end
+
+    # The machine's named placement folder, if the caller named one.
+    # @return [String, nil] the placement folder when one was set
+    # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when the folder
+    #   given is not absolute.
+    def placement_folder
+      return nil if placement_path.nil? || placement_path.to_s.strip.empty?
+      unless placement_path =~ ABSOLUTE_PATH
+        raise Fog::Hyperv::Errors::InvalidPlacementPath,
+              "Refusing to place '#{name}' in the relative folder #{placement_path.inspect}: a " \
+              'placement folder must be absolute (a drive root or a UNC share); a relative one is ' \
+              'resolved against the remote shell\'s working directory, not the machine\'s storage.'
+      end
+      placement_path
+    end
+
+    # @return [Boolean] false only when the folder is already absent
+    def verify_underlying_deletable!
+      Fog::Hyperv::Utils::FolderProof.verify_deletable!(
+        service: service,
+        folder: path.to_s,
+        name: attributes[:name],
+        id: attributes[:id],
+        computer_name: computer_name
+      )
+    end
+
+    # Compose a caller-given configuration path onto the host's config root, absolutely.
+    # @return [String] the absolute path
+    # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when the path is
+    #   relative and the host answers no config root.
+    def join_config_root(path)
+      return path if path =~ ABSOLUTE_PATH
+
+      config_root = config_root!("Refusing to resolve the relative config path #{path.inspect}")
+      [config_root, path].join('\\')
+    end
+
+    # The host's configuration root, refused rather than joined when the host answers none.
+    # @param [String] context_message what was being built, for the refusal
+    # @return [String] the config root
+    # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when there is no root
+    def config_root!(context_message)
+      config_root = computer&.virtual_machine_path
+      if config_root.nil? || config_root.strip.empty?
+        raise Fog::Hyperv::Errors::InvalidPlacementPath,
+              "#{context_message}: the hosting computer #{computer_name.inspect} answers no config root."
+      end
+      config_root
     end
   end
   # rubocop:enable Metrics/ClassLength

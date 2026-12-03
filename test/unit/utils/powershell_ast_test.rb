@@ -1,0 +1,161 @@
+# frozen_string_literal: true
+
+require 'English'
+require 'test_helper'
+
+# Real PowerShell AST validation for every script fog renders (fix S12).
+# R3.2 exception: this file is the one place tests may reach private script
+# builders through send — the private builders' output IS the contract here.
+# Runs ALONGSIDE powershell_if_condition_test.rb (the source scan stays: it
+# covers every script under lib/ and runs where pwsh is absent, e.g. the lab
+# test box). Here scripts are BUILT through the same generators that ship them
+# down the wire, then parsed with System.Management.Automation.Language.Parser —
+# the parser PowerShell itself uses — via pwsh, which catches what a source scan
+# cannot (stray quotes, unterminated strings, the the contract missing-paren class).
+class UnitPowershellAstTest < Minitest::Test
+  PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
+
+  def setup
+    skip 'pwsh not installed — PowerShell AST gate skipped (CI installs pwsh)' unless PWSH
+  end
+
+  # Returns [parses?, error_report]
+  def parse(script)
+    require 'tempfile'
+    Tempfile.create(['ast', '.ps1']) do |f|
+      f.write(script)
+      f.flush
+      ENV['PSAST_FILE'] = f.path
+      out = `#{PWSH} -NoProfile -Command '$tokens = $null; $errors = $null
+        [System.Management.Automation.Language.Parser]::ParseInput(
+          (Get-Content -Raw $env:PSAST_FILE), [ref]$tokens, [ref]$errors) | Out-Null
+        $errors | ForEach-Object { "{0}:{1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message }
+        exit [Math]::Min($errors.Count, 120)' 2>&1`
+      [$CHILD_STATUS.success?, out.to_s.strip]
+    end
+  ensure
+    ENV.delete('PSAST_FILE')
+  end
+
+  def assert_parses(name, script)
+    ok, report = parse(script)
+
+    assert ok, "PowerShell AST parse failed for #{name}:\n#{report}\n--- script ---\n#{script}"
+  end
+
+  def refute_parses(name, script)
+    ok, = parse(script)
+
+    refute ok, "expected the real PowerShell parser to reject #{name}"
+  end
+
+  # One shipped script per hazard class, walked whole: one scenario table,
+  # so the walk stays one method (and one failure names one script).
+  # rubocop:disable-next Metrics/MethodLength
+  def test_generated_scripts_parse_with_the_real_parser
+    require 'fog/hyperv'
+    # Not in the Utils autoload list (their requests require them directly),
+    # so this file names them the way the other unit files do.
+    require 'fog/hyperv/utils/nic_convert'
+    require 'fog/hyperv/utils/dvd_media'
+
+    assert_parses 'BootOrder.build_attach_script',
+                  Fog::Hyperv::Utils::BootOrder.build_attach_script(
+                    path: 'C:\\ClusterStorage\\Volume1\\boot-disks\\host.example.com.iso',
+                    secure_boot_template: 'MicrosoftUEFICertificateAuthority'
+                  )
+    assert_parses 'BootOrder.build_attach_script without a template',
+                  Fog::Hyperv::Utils::BootOrder.build_attach_script(
+                    path: 'C:\\Virtual Machines\\host.example.com.iso'
+                  )
+    assert_parses 'ClusterCapacity.build_read_script',
+                  Fog::Hyperv::Utils::ClusterCapacity.build_read_script
+    # The folder-proof read behind destroy(underlying:): the path rides as a
+    # single-quoted literal, exactly as the proof renders it.
+    assert_parses 'FolderProof::FOLDER_PROOF_SCRIPT',
+                  format(Fog::Hyperv::Utils::FolderProof::FOLDER_PROOF_SCRIPT, path: "'C:\\VMs\\web1'")
+    assert_parses 'ClusterRole.build_read_script',
+                  Fog::Hyperv::Utils::ClusterRole.build_read_script(
+                    # vm_id passes validate_role_identifier! — a canonical GUID,
+                    # like every real caller. The 'mock-vm' this first named was
+                    # never rejected only because the gate skipped wherever
+                    # pwsh was absent; the first pwsh-backed run caught it.
+                    vm_id: '1c51c4ee-df90-4cee-a9f7-218888711248'
+                  )
+    assert_parses 'FilePull.build_script',
+                  Fog::Hyperv::Utils::FilePull.build_script(
+                    url: 'https://foreman.example.com/unattended/bootdisk/x.iso?token=a-b_c.d',
+                    path: 'C:\ClusterStorage\Volume1\Virtual Machines\x.iso.part',
+                    # deadline: became a required keyword when the pull learned to
+                    # beat its own clock; the AST call follows it. Seconds, as the
+                    # request passes it.
+                    deadline: 900,
+                    sha256: 'ab' * 32,
+                    size: 245_159_168
+                  )
+    # The the contract owners-write verdict script: the deleted-then-restored
+    # powershell_if_condition_test.rb pins its shape; this parses it for real.
+    assert_parses 'ClusterRole.build_owner_nodes_script',
+                  Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node-a node-b]
+                  )
+
+    # The convert compound and the media dance in their hostile forms: the
+    # quote and the $(...) inside the arguments are the point, and the
+    # fragments ride the prelude their scripts expect.
+    assert_parses 'NicConvert.build_script with hostile id and switch',
+                  Fog::Hyperv::Utils::NicConvert.build_script(
+                    id: "Microsoft:1'$(calc)", switch_name: "Corp's Switch"
+                  ).prepend("$VM = $null\n")
+    assert_parses 'NicConvert.build_script with no caller-named switch',
+                  Fog::Hyperv::Utils::NicConvert.build_script(id: 'Microsoft:1', switch_name: nil)
+                                                .prepend("$VM = $null\n")
+    assert_parses 'DvdMedia.media_dance with media',
+                  Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\a[1].iso'", request: 'set_vm_dvd_drive')
+                                              .prepend("$VM = $null; $DVD = $null\n")
+    assert_parses 'DvdMedia.media_dance ejecting',
+                  Fog::Hyperv::Utils::DvdMedia.media_dance('$null', request: 'eject_vm_dvd_drive')
+                                              .prepend("$VM = $null; $DVD = $null\n")
+    assert_parses 'DvdMedia.media_dance with -AllowUnverifiedPaths',
+                  Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\boot.iso'", request: 'set_vm_dvd_drive',
+                                                                                  allow_unverified: true)
+                                              .prepend("$VM = $null; $DVD = $null\n")
+    assert_parses 'VhdChildGuard.scan_half',
+                  Fog::Hyperv::Utils::VhdChildGuard.scan_half
+                                                   .prepend("$fogTarget = 'C:\\VMs\\a[1].vhdx'\n$fogDir = 'C:\\VMs'\n")
+    # The two deletion builders are pure string work on the models. This AST
+    # file is the one place the private-builder reach is permitted; teardown_
+    # script is private, and the reach is noted as the R3.2 exception there.
+    assert_parses 'Vhd#build_removal_script with the folder arm',
+                  Fog::Hyperv::Compute::Vhd.new.build_removal_script('C:\\VMs\\a[1].vhdx', 'C:\\VMs\\a[1]',
+                                                                     clean_folder: true)
+    assert_parses 'Vhd#build_removal_script without the folder arm',
+                  Fog::Hyperv::Compute::Vhd.new.build_removal_script('C:\\VMs\\a[1].vhdx', 'C:\\VMs\\a[1]',
+                                                                     clean_folder: false)
+    assert_parses 'Server#teardown_script with two disks and the folder',
+                  Fog::Hyperv::Compute::Server.new(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]'
+                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true)
+  end
+
+  # Static hazard corpus: the shapes that broke before .
+  def test_hazard_shapes_are_caught
+    refute_parses 'if missing parens', 'if -eq $true { "x" }'
+    refute_parses 'unterminated string', "Write-Output 'oops"
+    refute_parses 'dangling comparison after if-condition',
+                  "if ((A) -join '|') -eq ((B) -join '|') { 'applied' } else { 'refused' }"
+  end
+
+  # Extra PowerShell to parse, named by the caller (e.g. a lab's host-prep
+  # scripts). Opt-in through EXTRA_PS_DIR so this upstream-bound repo carries no
+  # path into a private sibling checkout.
+  def test_extra_powershell_dir_parses_when_given
+    dir = ENV.fetch('EXTRA_PS_DIR', '')
+    skip 'EXTRA_PS_DIR not set' if dir.empty?
+    skip "EXTRA_PS_DIR #{dir} does not exist" unless Dir.exist?(dir)
+
+    Dir[File.join(dir, '*.ps1')].each do |path|
+      assert_parses File.basename(path), File.read(path)
+    end
+  end
+end

@@ -34,6 +34,11 @@ class Fog::Hyperv::Compute
 
     NIC_FALLBACK_MAC = '000000000000'
 
+    # Writable fields the caller may have changed alongside is_legacy; the convert's
+    # row re-anchors the baseline, so these are captured first and written back after.
+    CONVERT_CARRIED_INTENT = %i[name mac_address dynamic_mac_address_enabled switch_name switch_id
+                                mac_address_spoofing dhcp_guard router_guard allow_teaming].freeze
+
     # @!attribute [r] id
     #   @return [String] the GUID of this network adapter
     identity :id
@@ -48,7 +53,6 @@ class Fog::Hyperv::Compute
     #   @return [Boolean] if the network adapter is attached to the management OS
     attribute :is_management_os, type: :boolean
 
-    # attribute :acl_list
     # @!attribute [r] connected
     #   @return [Boolean] if the network adapter is connected to the network
     #   @see connect
@@ -61,7 +65,7 @@ class Fog::Hyperv::Compute
     # @!attribute [r] ip_addresses
     #   @return [Array<String>] the IP addresses currently assigned to the network adapter
     attribute :ip_addresses
-    # attribute :is_deleted
+
     # @!attribute [r] is_external_adapter
     #   @return [Boolean] if the network adapter is external to the VM
     attribute :is_external_adapter, type: :boolean
@@ -180,34 +184,6 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # @!attribute switch
-    # @return [Switch,nil] the switch the network adapter is connected to
-    # @see connect
-    # @see disconnect
-    def switch
-      return unless switch_name.any? || switch_id.any?
-
-      service.switches.get(
-        switch_id: switch_id,
-        switch_name: switch_name,
-        computer_name: computer_name
-      )
-    end
-
-    def switch=(new_switch)
-      if new_switch.nil?
-        attributes[:switch_id] = nil
-        attributes[:switch_name] = nil
-
-        return
-      end
-
-      raise 'Not a switch' unless new_switch.is_a? Fog::Hyperv::Compute::Switch
-
-      attributes[:switch_id] = new_switch.id
-      attributes[:switch_name] = new_switch.name
-    end
-
     def create
       selector = {}
       if is_management_os
@@ -255,6 +231,11 @@ class Fog::Hyperv::Compute
       requires :vm_id unless is_management_os
 
       data = {}
+
+      # The legacy shape is not Set-able — only the Remove-then-Add compound
+      # changes it, and FIRST: the caller's adapter id dies inside it.
+      convert_shape if changed?(:is_legacy)
+
       if changed?(:name)
         service.rename_vm_network_adapter(
           computer_name: old.computer_name,
@@ -328,12 +309,55 @@ class Fog::Hyperv::Compute
 
     def merge_attributes(new_attributes = {})
       new_attributes[:ip_addresses] = [] if new_attributes[:ip_addresses] == ''
-      new_attributes[:mac_address] = NIC_FALLBACK_MAC if new_attributes[:mac_address].nil? || new_attributes[:mac_address] == ''
+      # The node answers an unassigned MAC as empty; an ABSENT key is not an
+      # answer — clobbering on absence would invent a MAC reset through
+      # every rowless merge (a rename-only update, an empty set response).
+      if new_attributes.key?(:mac_address) && (new_attributes[:mac_address].nil? || new_attributes[:mac_address] == '')
+        new_attributes[:mac_address] = NIC_FALLBACK_MAC
+      end
 
       super
     end
 
     private
+
+    # One compound shell replaces the legacy adapter; the caller's pending writes
+    # describe the adapter being CONFIGURED and survive the answered row.
+    def convert_shape
+      if is_legacy && old.is_legacy == false
+        raise 'a synthetic network adapter cannot be converted to legacy; create a legacy adapter instead'
+      end
+      raise 'the management OS adapter has no legacy shape to convert' if is_management_os
+
+      pending = CONVERT_CARRIED_INTENT.each_with_object({}) do |attr, acc|
+        acc[attr] = attributes[attr] if changed?(attr)
+      end
+      previous_switch_id = old.switch_id if pending.key?(:switch_id)
+      vlan_intent = associations[:vlan_setting]
+
+      row = service.convert_vm_network_adapter(
+        computer_name: old.computer_name,
+        vm_id: old.vm_id,
+        id: old.id,
+
+        switch_name: pending[:switch_name]
+      )
+      merge_attributes(row)
+      pending.each { |key, value| public_send(:"#{key}=", value) }
+      # The merge re-anchored the baseline: settled fields read clean and
+      # restored intent stays a change — except a switch_id the script could
+      # not carry (it speaks SwitchName), which save_switch must still
+      # connect by GUID after the convert.
+      old.switch_id = previous_switch_id if pending.key?(:switch_id)
+      # A dirty VLAN is the caller's intent for the new adapter (it saves against
+      # parent_adapter.id); a clean one described the removed adapter and re-reads.
+      if vlan_intent&.dirty?
+        associations[:vlan_setting] = vlan_intent
+      else
+        associations.delete(:vlan_setting)
+      end
+      row
+    end
 
     def build_changelist
       changes = {

@@ -40,7 +40,11 @@ class Fog::Hyperv::Compute
         value = service.get_vm_key_protector(
           computer_name: vm.computer_name,
           vm_id: vm.id
-        )[:value]
+        )
+        # Get-VMKeyProtector answers the protector bytes DIRECTLY (a bare byte
+        # array, not a {Value:...} object); indexing [:value] blindly crashed on
+        # the raw form. Keep the hash form only as a fallback for a wrapping host.
+        value = value[:value] if value.is_a?(Hash)
         value = nil if value == [0, 0, 0, 4]
         value
       end

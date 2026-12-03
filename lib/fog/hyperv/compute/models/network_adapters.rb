@@ -13,8 +13,8 @@ class Fog::Hyperv::Compute
       id = identifier if identifier =~ /\Amicrosoft:#{Fog::Hyperv::GUID}\\#{Fog::Hyperv::GUID}\z/i
       name = identifier unless id
 
-      id = nil if id&.empty?
-      name = nil if name&.empty?
+      id = nil if id && id.empty?
+      name = nil if name && name.empty?
 
       raise ArgumentError, 'Must provide a name or combined GUID' if id.nil? && name.nil?
 

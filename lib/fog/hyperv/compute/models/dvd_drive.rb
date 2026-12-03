@@ -37,8 +37,6 @@ class Fog::Hyperv::Compute
     # @!attribute [r] dvd_media_type
     #   @return [:None, :ISO, :Passthrough] the current type of media in the DVD drive
     attribute :dvd_media_type, type: :hypervenum, values: %i[None ISO Passthrough]
-    # TODO? VM Snapshots?
-    #
 
     # Should non-verifiable paths be allowed to be set
     attr_accessor :allow_unverified_paths
@@ -57,7 +55,7 @@ class Fog::Hyperv::Compute
           vm_id: vm_id,
 
           allow_unverified_paths: allow_unverified_paths,
-          controller_number: controller_numbere,
+          controller_number: controller_number,
           controller_location: controller_location,
           path: path,
           resource_pool_name: pool_name,
@@ -80,19 +78,25 @@ class Fog::Hyperv::Compute
       changes[:path] = path if changed? :path
       return self unless changes.any?
 
-      merge_attributes(
-        service.set_vm_dvd_drive(
-          computer_name: old.computer_name,
-          vm_id: old.vm_id,
-          id: old.id,
+      data = service.set_vm_dvd_drive(
+        computer_name: old.computer_name,
+        vm_id: old.vm_id,
+        id: old.id,
 
-          allow_unverified_paths: allow_unverified_paths,
-          **changes,
+        allow_unverified_paths: allow_unverified_paths,
+        **changes,
 
-          _always_include: changes.keys,
-          _return_fields: self.class.attributes
-        )
+        _always_include: changes.keys,
+        _return_fields: self.class.attributes
       )
+      return self unless data
+
+      # The request's answer is the fresh re-read that rode the write's own
+      # shell: Set's -Passthru answer is the drive as it was BEFORE the change
+      # (measured). merge_attributes resets @old from this answer, giving the
+      # diff baseline a following eject needs.
+      merge_attributes(data)
+      self
     end
 
     # Remove the DVD drive from Hyper-V
