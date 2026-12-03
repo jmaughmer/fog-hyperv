@@ -228,13 +228,29 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     refute_includes script, 'default {', 'no default branch: an unknown mode must not silently pass'
 
     assert_includes script, '$fogCarryErr = $null'
-    assert_operator script.index('& $fogApplyVlan $fogRestored'), :>,
+    assert_operator script.index('& $fogApplyVlan $fogFresh'), :>,
                     script.index('catch { $fogRestoreErr = $_.Exception.Message }'),
                     'the carry runs outside the re-add try: a failed carry is reported, not lost'
     assert_includes script, 'answered nothing for the legacy adapter',
                     'a re-add that answers nothing counts as a failed restore'
     assert_includes script, 'but its VLAN or security settings could not be re-applied'
-    assert_operator script.index('& $fogApplyVlan $fogRestored'), :<, script.index('& $fogApplyGuards $fogRestored $true')
+    assert_operator script.index('& $fogApplyVlan $fogFresh'), :<, script.index('& $fogApplyGuards $fogFresh $true')
+  end
+
+  def test_the_restore_re_reads_the_restored_adapter_before_the_carry
+    call
+
+    # The -Passthru object goes stale for Set- calls on some hosts ("object was
+    # not found"), so the carry must run against a freshly read adapter, and a
+    # failing carry must retry against another fresh read instead of giving up.
+    assert_includes script, '$_.Id -eq $fogRestored.Id',
+                    'the restore re-reads the adapter by Id instead of trusting the -Passthru object'
+    assert_operator script.index('$_.Id -eq $fogRestored.Id'), :<, script.index('& $fogApplyVlan $fogFresh'),
+                    'the fresh read happens before the VLAN apply'
+    assert_includes script, 'if ($fogTry -ge 3) { break }',
+                    'the carry retry is bounded: the restore loop cannot run away'
+    refute_includes script, '& $fogApplyVlan $fogRestored',
+                    'nothing re-applies through the possibly-stale -Passthru object'
   end
 
   def test_a_host_that_answers_no_row_is_refused_not_silently_nil

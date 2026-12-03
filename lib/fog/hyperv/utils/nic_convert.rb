@@ -220,10 +220,24 @@ module Fog
               $fogRestoreErr = 'Add-VMNetworkAdapter answered nothing for the legacy adapter'
             }
             if (-not $fogRestoreErr) {
-              try {
-                & $fogApplyVlan $fogRestored
-                & $fogApplyGuards $fogRestored $true
-              } catch { $fogCarryErr = $_.Exception.Message }
+              # The -Passthru object can be stale for Set- calls the moment it is
+              # made (the host answers "object was not found"), so re-read the
+              # adapter by Id and apply to the fresh object, a few times.
+              $fogTry = 0
+              while ($true) {
+                $fogTry++
+                try {
+                  Start-Sleep -Milliseconds 400
+                  $fogFresh = @(@($VM | Get-VMNetworkAdapter) | Where-Object { $_.Id -eq $fogRestored.Id }) | Select-Object -First 1
+                  if ($null -eq $fogFresh) { throw 'the restored legacy adapter could not be re-read by Id' }
+                  & $fogApplyVlan $fogFresh
+                  & $fogApplyGuards $fogFresh $true
+                  break
+                } catch {
+                  $fogCarryErr = $_.Exception.Message
+                  if ($fogTry -ge 3) { break }
+                }
+              }
             }
             $fogRestore = if ($fogRestoreErr) {
               'RESTORING THE LEGACY ADAPTER ALSO FAILED: ' + $fogRestoreErr
