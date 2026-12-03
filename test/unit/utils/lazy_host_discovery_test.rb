@@ -110,17 +110,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_predicate @client.local_host_names, :frozen?
   end
 
-  # "Is this machine at least version X" reads from the machine's side: a
-  # host at 5.1 IS a 5 (and a 5.1) host and IS NOT a 6 host — the comparison
-  # shipped requested-first and answered the question backwards.
-  # Both sides of the ordering, each at a boundary.
-  def test_at_least_reads_from_the_machines_side
-    assert @client.send(:ps_version?, '5')
-    assert @client.send(:ps_version?, '5.1')
-    refute @client.send(:ps_version?, '6')
-    refute @client.send(:ps_version?, '5.2')
-  end
-
   # A machine that answers names but no version arm (older build, garbled
   # answer) keeps its aliases, and the version falls back to its own probe
   # — the merge may shortcut the version question, never break it.

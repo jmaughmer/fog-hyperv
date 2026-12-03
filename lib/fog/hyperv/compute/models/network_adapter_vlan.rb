@@ -134,7 +134,7 @@ class Fog::Hyperv::Compute
         return changes unless changed?(:operation_mode, :allowed_vlan_id_list, :native_vlan_id)
 
         changes[:trunk] = true
-        changes[:allowed_vlan_id_list] = render_vlan_list(allowed_vlan_id_list)
+        changes[:allowed_vlan_id_list] = self.class.render_vlan_list(allowed_vlan_id_list)
         changes[:native_vlan_id] = native_vlan_id
       when :Private
         requires :private_vlan_mode, :primary_vlan_id
@@ -159,14 +159,10 @@ class Fog::Hyperv::Compute
 
           changes[:promiscuous] = true
           changes[:primary_vlan_id] = primary_vlan_id
-          changes[:secondary_vlan_id_list] = render_vlan_list(secondary_vlan_id_list)
+          changes[:secondary_vlan_id_list] = self.class.render_vlan_list(secondary_vlan_id_list)
         end
       end
       changes
-    end
-
-    def render_vlan_list(list)
-      self.class.render_vlan_list list
     end
   end
 end

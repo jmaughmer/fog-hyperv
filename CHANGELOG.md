@@ -8,7 +8,7 @@
 - Add `remove_file` and batched `remove_files` with `ContainedPath` containment and `DestructivePath` destructive-path guards
 - Add `Server#teardown`: conditional stop, `Remove-VM`, differencing-parent-safe VHD removal, and fog-owned `FolderProof` directory verification that refuses junctions, symlinks, hidden entries, CSV roots, and foreign VM configs before anything mutates
 - Add `get_vm_display_summary` and `Server#load_display_summary!` for a single-shell VM summary read
-- Fix WinRM shell lifecycle and performance: lazy host and PowerShell version discovery, `SHELL_SETTINGS` inlined into the first script per shell, thread-safe `Winrm#close`, no redundant `$?` probe once the exit code is non-zero, and `ps_version?` reading `>=` semantics
+- Fix WinRM shell lifecycle and performance: lazy host and PowerShell version discovery, `SHELL_SETTINGS` inlined into the first script per shell, thread-safe `Winrm#close`, and no redundant `$?` probe once the exit code is non-zero
 - Make `Compute#supports_clusters?` tri-state (`true` / `false` / `nil` on transient failure) so a transport flap is not memoized as a permanent refusal
 - Add `ssl_verify` and `ca_trust_path` TLS configuration and strict host-input validation
 - Fix Ruby 3.4 `caller_locations` label compatibility in the `Mock` and `Shared` helpers
@@ -19,6 +19,7 @@
 - Cache endpoint self-report identity and unfiltered `get_cluster` listings in a process-scoped TTL cache (keyed by scheme/host/port/auth) with `clear_host_identity_cache!`, and fix the `Major;Minor` self-report probe
 - Compose `convert_vm_network_adapter` from `NetworkAdapter#update` on legacy-to-synthetic transitions, carrying VLAN and security settings and retiring the stale adapter id via `merge_attributes`
 - **Breaking:** require an endpoint at construction. `Fog::Compute.new(:hyperv)` with neither `hyperv_endpoint` nor `hyperv_host` now raises `Fog::Hyperv::Errors::InvalidHostInput` instead of building a client that crashes on a nil URI when first used, and `endpoint_for` no longer falls back to a hardcoded `http://<host>:5985` listener
+- **Breaking:** remove the request surface nothing shipped consumes: `suspend_vm`/`resume_vm`/`save_vm`/`update_vm` with their `Server#suspend`/`#resume`/`#hibernate`/`#update_version` readers (Foreman's power control maps only to start/stop/reboot/reset), the superseded `get_vm_group` and `get_vm_host_cluster` reads (the cluster-role compounds replaced them), the unreachable `Vhd#optimize`/`optimize_vhd` chain, `Server#public_ip_address(es)`, `Server#build_config_path`, `Vhd#unc_path`, `NetworkAdapter#switch`/`#switch=`, `Server#tpm_enabled=`, `Compute#local?`, `Shared#requires_version` and `Errors::VersionError`, and the `Shared#version` placeholder. `Shared#requires`/`#requires_one` and `Server#tpm_enabled` (reader) are unchanged
 
 ## v0.2.0 2026-06-11
 

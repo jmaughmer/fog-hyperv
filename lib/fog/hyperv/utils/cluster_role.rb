@@ -3,6 +3,7 @@
 # hygiene: size-exempt
 
 require 'fog/json'
+require 'fog/hyperv/utils/cluster_capacity'
 require 'fog/hyperv/utils/ps_quote'
 
 module Fog
@@ -17,7 +18,7 @@ module Fog
         EMPTY_GUID = ('0' * 32).insert(8, '-').insert(13, '-').insert(18, '-').insert(23, '-').freeze
 
         # Canonical GUID shape; no version check.
-        GUID_SHAPE = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+        GUID_SHAPE = ClusterCapacity::GUID_SHAPE
 
         # Chars banned from values interpolated into a quoted PowerShell string.
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/

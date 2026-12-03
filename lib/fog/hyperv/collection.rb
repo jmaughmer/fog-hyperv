@@ -15,11 +15,6 @@ module Fog::Hyperv
       @requires
     end
 
-    # Check if the collection requires a specific attribute
-    def self.requires?(req)
-      requires.include? req
-    end
-
     def initialize(attributes = {})
       @vm = attributes.delete(:vm)
       @computer = attributes.delete(:computer)

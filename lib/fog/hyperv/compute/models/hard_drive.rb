@@ -28,7 +28,7 @@ class Fog::Hyperv::Compute
     # @!attribute disk
     #   @return [Object] the attached physical disk
     attribute :disk
-    # attribute :is_deleted
+
     # @!attribute maximum_iops
     #   @return [Integer] the maximum number of IOPS allocated for this hard drive
     attribute :maximum_iops, type: :integer
@@ -50,7 +50,6 @@ class Fog::Hyperv::Compute
     #     the same underlying disk. nil means the drive was never read through
     #     the property — which destroy treats as unproven, not as absent.
     attribute :support_persistent_reservations, type: :boolean
-    # TODO? VM Snapshots?
 
     attribute :allow_unverified_paths, type: :boolean
 

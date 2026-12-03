@@ -45,13 +45,11 @@ class UnitRequestRegistrationTest < Minitest::Test
     remove_files
   ].freeze
 
-  # Request files deliberately NOT declared. update_vm predates this fork
-  # (upstream commit e6a1410, Real and Mock both) and is out of scope for
-  # the contract; recording the exception HERE is what makes the disk-vs-declared
-  # test a statement of policy rather than an accident — declaring it (or
-  # deleting it) must be a decision, same as joining a capability word on
-  # the plugin's opt-in side.
-  KNOWN_UNDECLARED = %i[update_vm].freeze
+  # Request files deliberately NOT declared. With no undeclared files left,
+  # recording the (empty) exception HERE is what makes the disk-vs-declared
+  # test a statement of policy rather than an accident — adding one must be a
+  # decision, same as joining a capability word on the plugin's opt-in side.
+  KNOWN_UNDECLARED = [].freeze
 
   def request_files_on_disk
     Dir[File.expand_path('../../../lib/fog/hyperv/compute/requests/*.rb', __dir__)]

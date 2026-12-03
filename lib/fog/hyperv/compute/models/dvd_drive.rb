@@ -37,8 +37,6 @@ class Fog::Hyperv::Compute
     # @!attribute [r] dvd_media_type
     #   @return [:None, :ISO, :Passthrough] the current type of media in the DVD drive
     attribute :dvd_media_type, type: :hypervenum, values: %i[None ISO Passthrough]
-    # TODO? VM Snapshots?
-    #
 
     # Should non-verifiable paths be allowed to be set
     attr_accessor :allow_unverified_paths
@@ -94,11 +92,9 @@ class Fog::Hyperv::Compute
       return self unless data
 
       # The request's answer is the fresh re-read that rode the write's own
-      # shell — Set's -Passthru answer is the drive as it was BEFORE the
-      # change (measured), and merging that used to leave the model holding
-      # the pre-change drive as both its attributes and its baseline. This
-      # answer describes the write, and merge_attributes resets @old from
-      # it: the diff baseline a following eject needs.
+      # shell: Set's -Passthru answer is the drive as it was BEFORE the change
+      # (measured). merge_attributes resets @old from this answer, giving the
+      # diff baseline a following eject needs.
       merge_attributes(data)
       self
     end

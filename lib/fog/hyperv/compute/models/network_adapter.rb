@@ -53,7 +53,6 @@ class Fog::Hyperv::Compute
     #   @return [Boolean] if the network adapter is attached to the management OS
     attribute :is_management_os, type: :boolean
 
-    # attribute :acl_list
     # @!attribute [r] connected
     #   @return [Boolean] if the network adapter is connected to the network
     #   @see connect
@@ -66,7 +65,7 @@ class Fog::Hyperv::Compute
     # @!attribute [r] ip_addresses
     #   @return [Array<String>] the IP addresses currently assigned to the network adapter
     attribute :ip_addresses
-    # attribute :is_deleted
+
     # @!attribute [r] is_external_adapter
     #   @return [Boolean] if the network adapter is external to the VM
     attribute :is_external_adapter, type: :boolean
@@ -183,34 +182,6 @@ class Fog::Hyperv::Compute
       old.switch_id = attributes[:switch_id] = nil
       old.switch_name = attributes[:switch_name] = nil
       true
-    end
-
-    # @!attribute switch
-    # @return [Switch,nil] the switch the network adapter is connected to
-    # @see connect
-    # @see disconnect
-    def switch
-      return unless switch_name.any? || switch_id.any?
-
-      service.switches.get(
-        switch_id: switch_id,
-        switch_name: switch_name,
-        computer_name: computer_name
-      )
-    end
-
-    def switch=(new_switch)
-      if new_switch.nil?
-        attributes[:switch_id] = nil
-        attributes[:switch_name] = nil
-
-        return
-      end
-
-      raise 'Not a switch' unless new_switch.is_a? Fog::Hyperv::Compute::Switch
-
-      attributes[:switch_id] = new_switch.id
-      attributes[:switch_name] = new_switch.name
     end
 
     def create

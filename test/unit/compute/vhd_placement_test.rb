@@ -90,15 +90,6 @@ class UnitVhdPlacementTest < Minitest::Test
     assert_match ABSOLUTE, path
   end
 
-  def test_the_config_path_default_is_still_the_host_config_root_under_the_machine_name
-    server = build_server(@service)
-
-    path = server.build_config_path('snapshots')
-
-    assert_equal 'C:\\VMs\\web1\\snapshots', path
-    assert_match ABSOLUTE, path
-  end
-
   # ---- placement_path: the plugin's sentence, finally heard -------------------
 
   def test_placement_path_is_declared_not_swallowed
@@ -183,7 +174,7 @@ class UnitVhdPlacementTest < Minitest::Test
     service = FakeCompute.new(host: host(config_root: nil))
     server = build_server(service)
 
-    error = assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.build_config_path(nil) }
+    error = assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.send(:join_config_root, 'sub\\dir') }
 
     assert_match(/config/i, error.message)
   end
@@ -192,7 +183,7 @@ class UnitVhdPlacementTest < Minitest::Test
     service = FakeCompute.new(host: nil)
     server = build_server(service)
 
-    assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.build_config_path('snapshots') }
+    assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.send(:join_config_root, 'sub\\dir') }
   end
 
   # ---- the create-time config join, same discipline -----------------------------

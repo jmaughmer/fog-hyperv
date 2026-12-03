@@ -75,10 +75,8 @@ module Fog::Hyperv
     request :get_vm_dvd_drive
     request :get_vm_firmware
     request :get_vm_floppy_disk_drive
-    request :get_vm_group
     request :get_vm_hard_disk_drive
     request :get_vm_host
-    request :get_vm_host_cluster
     request :get_vm_host_sbt
     request :get_vm_integration_service
     request :get_vm_key_protector
@@ -89,7 +87,6 @@ module Fog::Hyperv
     request :new_vhd
     request :new_vm
     request :new_vm_switch
-    request :optimize_vhd
     request :remove_cluster_virtual_machine_role
     request :remove_file
     request :remove_files
@@ -104,8 +101,6 @@ module Fog::Hyperv
     request :rename_vm_switch
     request :resize_vhd
     request :restart_vm
-    request :resume_vm
-    request :save_vm
     request :set_cluster_virtual_machine_role_auto_failback
     request :set_cluster_virtual_machine_role_owner_nodes
     request :set_vm
@@ -122,13 +117,8 @@ module Fog::Hyperv
     request :set_vm_switch
     request :start_vm
     request :stop_vm
-    request :suspend_vm
 
     class Shared
-      def version
-        '0.0'
-      end
-
       protected
 
       def requires(opts, *args)
@@ -138,7 +128,7 @@ module Fog::Hyperv
         # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
         method = caller_locations(1, 1).first.base_label
         raise(ArgumentError, "#{missing.first} is required for #{method}") if missing.length == 1
-        raise(ArgumentError, "#{missing[0...-1].join(', ')}, and #{missing[-1]} are required for #{method}") if missing.any?
+        raise(ArgumentError, "#{missing[0...-1].join(', ')}, and #{missing[-1]} are required for #{method}")
       end
 
       def requires_one(opts, *args)
@@ -147,15 +137,6 @@ module Fog::Hyperv
 
         method = caller_locations(1, 1).first.base_label
         raise(ArgumentError, "#{missing[0...-1].join(', ')}, or #{missing[-1]} is required for #{method}")
-      end
-
-      def requires_version(required_version)
-        # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
-        method = caller_locations(1, 1).first.base_label.split('_')
-        method = "#{method[0].capitalize}-#{Fog::Hyperv.camelize(method[1..].join('_'))}"
-
-        raise Fog::Hyperv::Errors::VersionError.new(required_version, version, method) \
-          unless Gem::Version.new(version) >= Gem::Version.new(required_version)
       end
     end
 
@@ -235,20 +216,11 @@ module Fog::Hyperv
         connect
       end
 
-      # Is the provider communicating with a Hyper-V install on the local machine
-      def local?
-        false # @hyperv_endpoint.nil?
-      end
-
       # Is the Hyper-V provider valid - i.e. can it communicate with a Hyper-V install
       # @return [Boolean] is the endpoint running a working Hyper-V setup
       def valid?
-        if local?
-          run_cmd('Get-VMHost', _return_fields: :name) && true
-        else
-          # run_wql already returns the first instance, not the xml_fragment list
-          run_wql('SELECT Name FROM Msvm_ComputerSystem WHERE Caption = "Hosting Computer System"')[:name] && true
-        end
+        # run_wql already returns the first instance, not the xml_fragment list
+        run_wql('SELECT Name FROM Msvm_ComputerSystem WHERE Caption = "Hosting Computer System"')[:name] && true
       rescue StandardError => e
         logger.debug "Validation failed with #{e.class}; #{e.message}"
         false
@@ -347,7 +319,6 @@ module Fog::Hyperv
         path = File.join File.dirname(__FILE__), 'compute', 'requests', 'mock_files', "#{_method}.json"
         raise Fog::Errors::MockNotImplemented, "No mocked data for #{path}" unless File.exist? path
         raise Fog::Errors::MockNotImplemented, 'Not implementing skipping of json' if args[:_skip_json]
-        raise Fog::Errors::MockNotImplemented, 'Not implementing skipping of uncamelize' if args[:_skip_uncamelize]
 
         ret = Fog::JSON.decode(File.read(path))
         ret = Fog::Hyperv.uncamelize(ret)

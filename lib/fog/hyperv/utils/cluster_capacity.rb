@@ -12,7 +12,6 @@ module Fog
         module_function
 
         ONLINE_STATE = 2
-        OFFLINE_STATE = 3
         GUID_SHAPE = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
         def build_read_script

@@ -22,19 +22,6 @@ module Fog
       # A general service error occurred
       class ServiceError < Fog::Errors::Error; end
 
-      # A version constrain was not matched
-      class VersionError < ServiceError
-        attr_reader :version, :required_version, :function
-
-        def initialize(required_version, version, function)
-          @function = function
-          @required_version = required_version
-          @version = version
-
-          super("#{function} requires at least Hyper-V v#{required_version}, you have v#{version}")
-        end
-      end
-
       # A powershell call failed
       class PSError < ServiceError
         attr_reader :stdout, :stderr, :exitcode, :info, :message
@@ -132,7 +119,6 @@ module Fog
     autoload :Model, File.expand_path('hyperv/model', __dir__)
     autoload :ModelExtends, File.expand_path('hyperv/model', __dir__)
     autoload :ModelIncludes, File.expand_path('hyperv/model', __dir__)
-    autoload :VMCollection, File.expand_path('hyperv/collection', __dir__)
 
     # Attributes a model carries for its own bookkeeping and no cmdlet
     # property names: they must never ride a Select projection, where every

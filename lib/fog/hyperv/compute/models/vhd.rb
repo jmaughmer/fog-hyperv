@@ -79,14 +79,6 @@ class Fog::Hyperv::Compute
     #   @return [String] the basename of the VHD file, without extension
     attribute :basename
 
-    # @!attribute [r] unc_path
-    # @return [String] the UNC path to the VHD file in a cluster
-    def unc_path
-      requires :path
-
-      "\\\\#{computer_name || 'localhost'}\\#{path.tr ':', '$'}"
-    end
-
     # Save the VHD to Hyper-V
     def create
       if basename
@@ -214,21 +206,6 @@ class Fog::Hyperv::Compute
       end
       lines.push("  'DELETED'", '}', '}')
       lines.join("\n")
-    end
-
-    # Optimizes the VHD on disk
-    #
-    # @param mode [:full,:pretrimmed,:prezeroed,:quick,:retrim,nil] the optimization mode to use,
-    #   will default to :full/:quick depending on VHD type
-    def optimize(mode: nil)
-      requires :path
-
-      service.optimize_vhd(
-        computer_name: computer_name,
-        path: path,
-        mode: mode
-      )
-      true
     end
 
     private

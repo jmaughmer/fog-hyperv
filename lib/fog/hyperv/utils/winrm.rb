@@ -41,13 +41,6 @@ module Fog::Hyperv::Utils::Winrm
   # Matches a verb-noun cmdlet or a single-variable pipe, so the redirect binds to the last command.
   CMDLET_SOURCE = /\A(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
 
-  # Check if the installed PowerShell version is at least the given one.
-  # @param version [String] a semver version to compare against
-  # @return [Boolean] true when the installed PowerShell version is at least `version`
-  def ps_version?(version)
-    Gem::Version.new("#{ps_version[:major]}.#{ps_version[:minor]}") >= Gem::Version.new(version)
-  end
-
   # Run a command on the Hyper-V system
   # @param cmd [String] the PowerShell command to execute
   # @param _skip_json [Boolean] should the return data be returned as-is, instead of being sent as JSON
@@ -127,13 +120,7 @@ module Fog::Hyperv::Utils::Winrm
     raise ArgumentError, 'run_wql takes a complete query; WHERE arguments are not supported' if where.any?
 
     Fog::Logger.debug "WQL; in #{_namespace} >>> #{query}"
-    data =
-      if local?
-        raise NotImplementedError, 'Not implemented for local connection'
-        # run_cmd('Get-WmiObject', query:, namespace:, _return_fields: options.keys)
-      else
-        @connection.run_wql(query, "#{_namespace}/*")[:xml_fragment].first
-      end
+    data = @connection.run_wql(query, "#{_namespace}/*")[:xml_fragment].first
     Fog::Logger.debug "WQL; <<< #{data}"
 
     data
@@ -179,7 +166,6 @@ module Fog::Hyperv::Utils::Winrm
     @local_host_names
   end
 
-  # Releases every runspace this client opened.
   def close
     keys = shell_registry_mutex.synchronize { (@shells ||= {}).keys }
     keys.each do |key|
@@ -319,7 +305,6 @@ module Fog::Hyperv::Utils::Winrm
     nil
   end
 
-  # The refusal for a name this instance may never speak to.
   def refuse_unknown_host!(host)
     raise Fog::Hyperv::Errors::PSError.new(
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
@@ -357,7 +342,6 @@ module Fog::Hyperv::Utils::Winrm
     if %w[. localhost].include? host
       endpoint = @hyperv_endpoint
     else
-      # An unqualified name on a TLS endpoint is refused outright.
       unless host.include?('.')
         scheme = @hyperv_endpoint.nil? ? 'http' : URI.parse(@hyperv_endpoint).scheme.to_s
         if scheme.casecmp('https').zero?
@@ -382,15 +366,11 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   # Builds the WinRM endpoint another machine answers on.
-  #
-  # @param host [String] the machine to point the endpoint at
-  # @return [String] a WinRM endpoint for that machine
   def endpoint_for(host)
     configured = URI.parse(@hyperv_endpoint)
     "#{configured.scheme}://#{host}:#{configured.port}#{configured.path}"
   end
 
-  # Builds the options WinRM::Connection is created with.
   def winrm_connection_opts(endpoint)
     opts = {
       endpoint: endpoint,
@@ -459,9 +439,7 @@ module Fog::Hyperv::Utils::Winrm
     connection = WinRM::Connection.new opts
     connection.logger.level = :error
     @connections[fqdn] = connection
-    # Identity-keyed, per Lint/HashCompareByIdentity: the endpoint belongs to
-    # this exact object, and a recycled object_id must never hand a new
-    # connection an old endpoint.
+    # Identity-keyed: a recycled object_id must never hand a new connection an old endpoint.
     (@connection_endpoints ||= {}.compare_by_identity)[connection] = endpoint
 
     if endpoint == @hyperv_endpoint
@@ -505,7 +483,6 @@ module Fog::Hyperv::Utils::Winrm
     end
   end
 
-  # Whether this runspace already heard its settings.
   def shell_settings_applied?(key)
     shell_registry_mutex.synchronize { (@shell_settings_applied ||= {})[key] ? true : false }
   end
@@ -525,16 +502,6 @@ module Fog::Hyperv::Utils::Winrm
 
     code = error.respond_to?(:code) ? error.code.to_s : ''
     code == '2150858843' || error.message.to_s.include?('2150858843')
-  end
-
-  # Release one connection's cached runspace, serialized against calls riding it.
-  def close_cached_shell(key)
-    mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] }
-    if mutex
-      mutex.synchronize { close_cached_shell_unlocked(key) }
-    else
-      close_cached_shell_unlocked(key)
-    end
   end
 
   # Release one connection's cached runspace (caller already holds the key's mutex).

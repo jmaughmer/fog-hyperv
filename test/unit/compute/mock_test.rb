@@ -113,31 +113,19 @@ class UnitMockTest < Minitest::Test
                  'the pre-3.4 form the old parse was written against still parses'
   end
 
-  # Shared#requires / #requires_version were the same bug class still sitting
-  # beside the fixed dispatch: on 3.4 a missing option raised NoMethodError on
-  # nil instead of the ArgumentError naming the option, and requires_version
-  # computed its name on EVERY call — so get_vm_group and friends died before
-  # the version check, for everyone. Same stub, same proof: the message names
+  # Shared#requires was the same bug class sitting beside the fixed dispatch:
+  # on 3.4 a missing option raised NoMethodError on nil instead of the
+  # ArgumentError naming the option. Same stub, same proof: the message names
   # the LABEL, not the real frame the old parse would have read.
   def test_missing_arguments_raise_the_argument_error_named_from_the_label
     error = assert_raises ArgumentError do
-      @client.stub(:caller_locations, ->(*_args) { [FakeFrame.new('get_vm_group')] }) do
+      @client.stub(:caller_locations, ->(*_args) { [FakeFrame.new('add_vm_dvd_drive')] }) do
         @client.send(:requires, {}, :id, :vm_id)
       end
     end
 
-    assert_includes error.message, 'get_vm_group'
+    assert_includes error.message, 'add_vm_dvd_drive'
     assert_includes error.message, 'id'
     assert_includes error.message, 'vm_id'
-  end
-
-  def test_requires_version_names_the_request_from_the_label_for_every_caller
-    error = assert_raises Fog::Hyperv::Errors::VersionError do
-      @client.stub(:caller_locations, ->(*_args) { [FakeFrame.new('get_vm_host_cluster')] }) do
-        @client.send(:requires_version, '99.0')
-      end
-    end
-
-    assert_includes error.message, 'Get-VmHostCluster requires at least Hyper-V v99.0'
   end
 end

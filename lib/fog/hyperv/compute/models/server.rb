@@ -17,8 +17,6 @@ class Fog::Hyperv::Compute
 
     # rubocop:disable Layout/HashAlignment
 
-    # VM runtime state
-    #
     # @note Defined by Microsoft.HyperV.PowerShell.VMState
     VM_STATE_ENUM_VALUES = {
       Other:              1,
@@ -52,8 +50,6 @@ class Fog::Hyperv::Compute
       FastSavingCritical: 32_796
     }.freeze
 
-    # VM object status
-    #
     # @note Defined by Microsoft.HyperV.PowerShell.VMOperationalStatus
     VM_STATUS_ENUM_VALUES = {
       Ok:                        2,
@@ -87,7 +83,6 @@ class Fog::Hyperv::Compute
       CriticalIoError:           32_795
     }.freeze
 
-    # VM firmware generation - i.e. BIOS/UEFI
     VM_GENERATION_VALUES = {
       BIOS: 1,
       UEFI: 2
@@ -256,15 +251,6 @@ class Fog::Hyperv::Compute
       security&.tpm_enabled
     end
 
-    def tpm_enabled=(enabled)
-      return unless security
-      return if enabled == tpm_enabled
-
-      security.tpm_enabled = enabled
-      security.save
-      enabled
-    end
-
     # Load the batched display read into the VM show page's associations; fails open.
     # @return [Boolean] whether the batch answered and was loaded
     def load_display_summary!
@@ -284,7 +270,6 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # Start the VM
     def start
       requires :id
 
@@ -292,7 +277,6 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # Stop the VM
     # @param [Boolean] turn_off perform an instant power off instead of an ACPI shutdown
     def stop(turn_off: false)
       requires :id
@@ -303,31 +287,6 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # Suspend VM execution
-    def suspend
-      requires :id
-
-      service.suspend_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Resume suspended VM execution
-    def resume
-      requires :id
-
-      service.resume_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Hibernate the VM, i.e. save VM state to disk and turn it off
-    def hibernate
-      requires :id
-
-      service.save_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Restart the VM
     # @note This method will always cause a hard reset, i.e. power off and on without waiting for OS shutdown
     def restart
       requires :id
@@ -336,14 +295,6 @@ class Fog::Hyperv::Compute
       true
     end
     alias reboot :restart
-
-    # Update the VM object to the latest version
-    def update_version
-      requires :id
-
-      service.update_vm(computer_name: computer_name, id: id)
-      true
-    end
 
     # Remove the VM object from Hyper-V
     # @param [Boolean] underlying remove the underlying configuration directory from disk
@@ -565,17 +516,6 @@ class Fog::Hyperv::Compute
       path
     end
 
-    # Build a path for where to store configuration files
-    # @return [String] the absolute path for the configuration store
-    # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when the host
-    #   answers no configuration root — same rule as #build_vhd_path.
-    def build_config_path(subdir = nil)
-      requires :name
-
-      config_root = config_root!("Refusing to build a config path for '#{name}'")
-      [config_root, name, subdir].compact.join('\\')
-    end
-
     # Get the username of the main system account
     # @return [String] the system account username - usually "Administrator" or "root"
     def username
@@ -595,19 +535,6 @@ class Fog::Hyperv::Compute
     # @return [Array<String>] the IP addresses of all attached network adapters
     def ip_addresses
       network_adapters.map(&:ip_addresses).flatten
-    end
-
-    # @return [Array<String>] the public (not link-local) IP addresses of all attached network adapters
-    def public_ip_addresses
-      ip_addresses
-        .map { |a| IPAddr.new a }
-        .reject(&:link_local?)
-        .map(&:to_s)
-    end
-
-    # @return [String,nil] the first public IP address of the VM - if any
-    def public_ip_address
-      public_ip_addresses.first
     end
 
     private
@@ -669,7 +596,7 @@ class Fog::Hyperv::Compute
     # Whether the live cluster question (#cluster_role) can be asked at all.
     # @return [Boolean]
     def cluster_queriable?
-      !id.nil? && !(service.respond_to?(:supports_clusters?) && !service.supports_clusters?)
+      !id.nil? && service.supports_clusters? ? true : false
     end
 
     # The machine's named placement folder, if the caller named one.
@@ -687,7 +614,6 @@ class Fog::Hyperv::Compute
       placement_path
     end
 
-    # Delegated folder-delete proof via Fog::Hyperv::Utils::FolderProof.
     # @return [Boolean] false only when the folder is already absent
     def verify_underlying_deletable!
       Fog::Hyperv::Utils::FolderProof.verify_deletable!(

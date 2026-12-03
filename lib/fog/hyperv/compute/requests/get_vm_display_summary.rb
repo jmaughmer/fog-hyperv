@@ -3,8 +3,7 @@
 class Fog::Hyperv::Compute
   class Real
     require 'fog/hyperv/utils/display_summary'
-
-    GUID_SHAPE = /\A\h{8}(?:-\h{4}){3}-\h{12}\z/
+    require 'fog/hyperv/utils/cluster_capacity'
 
     #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'node2')
     # Reads firmware, network adapters, hard drives and their VHDs in one shell; a
@@ -12,7 +11,7 @@ class Fog::Hyperv::Compute
     # falls back to the lazy reads.
     def get_vm_display_summary(vm_id:, bios: false, computer_name: nil)
       vm_id = vm_id.to_s
-      raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(GUID_SHAPE)
+      raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
 
       script = Fog::Hyperv::Utils::DisplaySummary.build_script(
         vm_id: vm_id,
