@@ -50,8 +50,7 @@ module Fog
         # undecodable output, a missing or mismatched answering cluster, a nameless
         # row, a non-integer state, multiple SharedVolumeInfo entries, an Online row
         # whose path failed Test-Path. An empty list IS the answer.
-        # rubocop:disable-next Metrics/MethodLength -- one shape table for every
-        # answer the endpoint may give: a good row, a malformed row, a non-integer state
+        # rubocop:disable-next Metrics/MethodLength -- one shape table for every answer the endpoint may give
         def parse_capacity_read(stdout, cluster_id: nil, cluster_name: nil)
           text = stdout.to_s.strip
           if text.empty?

@@ -596,7 +596,7 @@ class Fog::Hyperv::Compute
     # Whether the live cluster question (#cluster_role) can be asked at all.
     # @return [Boolean]
     def cluster_queriable?
-      !id.nil? && service.supports_clusters? ? true : false
+      !id.nil? && (service.supports_clusters? || false)
     end
 
     # The machine's named placement folder, if the caller named one.

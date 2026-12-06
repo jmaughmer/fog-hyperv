@@ -6,8 +6,6 @@ require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
 require 'digest'
 
-# rubocop:disable Metrics/ModuleLength
-
 # WinRM helper methods
 module Fog::Hyperv::Utils::Winrm
   # Struct emulating a WinRM shell return
@@ -647,4 +645,3 @@ module Fog::Hyperv::Utils::Winrm
     end
   end
 end
-# rubocop:enable Metrics/ModuleLength

@@ -128,6 +128,7 @@ module Fog::Hyperv
         # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
         method = caller_locations(1, 1).first.base_label
         raise(ArgumentError, "#{missing.first} is required for #{method}") if missing.length == 1
+
         raise(ArgumentError, "#{missing[0...-1].join(', ')}, and #{missing[-1]} are required for #{method}")
       end
 
@@ -239,8 +240,7 @@ module Fog::Hyperv
           answer = run_wql('SELECT Name FROM MSCluster_ResourceGroup', _namespace: 'root/mscluster')
         rescue StandardError => e
           logger.debug "Cluster support checking failed with #{e.class}: #{e.message}"
-          # Only a refusal the machine itself stated earns a memo; a transport failure re-asks.
-          # The nil is the documented tri-state "could not tell", not a falsy slip.
+          # Only a machine-stated refusal earns a memo; the nil is the documented tri-state, not a falsy slip.
           # rubocop:disable-next Style/ReturnNilInPredicateMethodDefinition
           return nil unless cluster_refusal_permanent?(e)
 
