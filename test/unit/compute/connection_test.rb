@@ -301,6 +301,40 @@ class UnitConnectionTest < Minitest::Test
     assert_includes error.message, 'hyperv_operation_timeout'
   end
 
+  # YAML and hand-typed config carry leading zeros: "08" is eight (base 10,
+  # not an octal failure), and "010" is ten (not eight — the octal read).
+  def test_a_leading_zero_reads_base_ten
+    opts = opts_for 'http://hyperv.example:5985/wsman',
+                    hyperv_operation_timeout: '08',
+                    hyperv_retry_delay: '010'
+
+    assert_equal 8, opts[:operation_timeout]
+    assert_equal 10, opts[:retry_delay]
+  end
+
+  # A zero or negative wait is not a tuning choice: it fails every call it
+  # guards, so the bad option is named rather than passed through.
+  def test_a_zero_or_negative_number_is_refused
+    [{ hyperv_operation_timeout: 0 },
+     { hyperv_retry_delay: -5 }].each do |option|
+      error = assert_raises(ArgumentError) do
+        opts_for('http://hyperv.example:5985/wsman', **option)
+      end
+      assert_includes error.message, 'must be positive'
+      assert_includes error.message, option.keys.first.to_s
+    end
+  end
+
+  # The shell registry's guard is allocated with the client: a lazily
+  # allocated mutex lets two threads sharing a client race on first shell
+  # open and each register their own shells.
+  def test_the_shell_registry_guard_exists_before_the_first_shell
+    client = OfflineClient.new(hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+                               hyperv_username: 'test', hyperv_password: 'test')
+
+    assert_kind_of Mutex, client.instance_variable_get(:@shell_registry_mutex)
+  end
+
   # ---------------------------------------------------------------- discovery
   #
   # A brand new connection asked the machine its own name and its DNS name in

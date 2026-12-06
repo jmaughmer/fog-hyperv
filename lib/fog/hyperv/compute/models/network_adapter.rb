@@ -250,6 +250,7 @@ class Fog::Hyperv::Compute
 
       changes = build_changelist
       if changes.any?
+        # A set that answered nothing merges as an empty answer, not a crash.
         data.merge!(
           service.set_vm_network_adapter(
             computer_name: old.computer_name,
@@ -261,7 +262,7 @@ class Fog::Hyperv::Compute
 
             _always_include: changes.keys,
             _return_fields: self.class.attributes
-          )
+          ) || {}
         )
       end
 
@@ -308,6 +309,10 @@ class Fog::Hyperv::Compute
     protected
 
     def merge_attributes(new_attributes = {})
+      # The caller's hash is the caller's: normalize nil and dup before any
+      # in-place edit below.
+      new_attributes = (new_attributes || {}).dup
+
       new_attributes[:ip_addresses] = [] if new_attributes[:ip_addresses] == ''
       # The node answers an unassigned MAC as empty; an ABSENT key is not an
       # answer — clobbering on absence would invent a MAC reset through

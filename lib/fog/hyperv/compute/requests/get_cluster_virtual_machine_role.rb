@@ -49,14 +49,12 @@ class Fog::Hyperv::Compute
       name = Fog::Hyperv::Utils::ClusterRole.validate_role_name!(options[:name], __method__) unless options[:name].nil?
 
       if vm_id
-        match = data.find { |role| role[:virtual_machine_id].to_s.casecmp(vm_id).zero? }
-        return match ? [match] : []
+        # Real answers nil on a miss and a bare Hash on a hit; find answers
+        # exactly that, so a filtered read has one shape on either side.
+        return data.find { |role| role[:virtual_machine_id].to_s.casecmp(vm_id).zero? }
       end
 
-      if name
-        match = data.find { |role| role[:name].casecmp(name).zero? }
-        return match ? [match] : []
-      end
+      return data.find { |role| role[:name].casecmp(name).zero? } if name
 
       data
     end

@@ -126,12 +126,16 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
   # --- the script's own answers -------------------------------------------------
 
-  def test_an_unanswerable_batch_is_refused_three_ways
+  def test_an_unanswerable_batch_is_refused_for_every_shape
     out = ->(body) { Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(body, '', 0) }
 
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('')) }
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('not json')) }
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('{}')) }
+    # A decoded JSON array or scalar has no sections: the old code indexed it
+    # with a Symbol and crashed with TypeError instead of refusing.
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('[1, 2]')) }
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('42')) }
   end
 
   # --- the model-side hydration --------------------------------------------------

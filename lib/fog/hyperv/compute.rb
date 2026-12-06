@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'fog/json'
+require 'logging'
+
 module Fog::Hyperv
   class Compute < Fog::Service
     requires :hyperv_username
@@ -149,10 +152,11 @@ module Fog::Hyperv
       # fog-core hands the whole provider option bag to this one constructor.
       # rubocop:disable-next Metrics/MethodLength
       def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
-        require 'fog/json'
-        require 'logging'
-
         @connections = {}
+        # The shell registry's guard exists before the first shell opens: a
+        # lazily allocated mutex lets two threads sharing a client race on
+        # first use and each registry their own shells.
+        @shell_registry_mutex = Mutex.new
         # The endpoint's self-reported names, kept from connect (see local_host_names); always a matchable list.
         @local_host_names = [].freeze
         # Peer certificate verification on https is the default; hyperv_ssl_verify: false (or a YAML 0) is the deliberate opt-out.
@@ -205,9 +209,6 @@ module Fog::Hyperv
         @hyperv_retry_limit = integer_option(options, :hyperv_retry_limit)
         @hyperv_retry_delay = integer_option(options, :hyperv_retry_delay)
 
-        # Hide NEGOTIATE logging from WinRM to reduce log spam when debugging
-        Logging.logger['WinRM::HTTP::HttpNegotiate'].level = :error
-
         @logger = Logging.logger[Fog::Hyperv]
         if options[:hyperv_debug]
           logger.level = :debug
@@ -220,8 +221,9 @@ module Fog::Hyperv
       # Is the Hyper-V provider valid - i.e. can it communicate with a Hyper-V install
       # @return [Boolean] is the endpoint running a working Hyper-V setup
       def valid?
-        # run_wql already returns the first instance, not the xml_fragment list
-        run_wql('SELECT Name FROM Msvm_ComputerSystem WHERE Caption = "Hosting Computer System"')[:name] && true
+        # run_wql already returns the first instance, not the xml_fragment list;
+        # a nil or name-less answer is an empty one, and the contract is a Boolean.
+        !run_wql('SELECT Name FROM Msvm_ComputerSystem WHERE Caption = "Hosting Computer System"').to_h[:name].to_s.strip.empty?
       rescue StandardError => e
         logger.debug "Validation failed with #{e.class}; #{e.message}"
         false
@@ -258,21 +260,42 @@ module Fog::Hyperv
         error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010|WSMAN ERROR CODE: 1359|0x8007054f/i)
       end
 
-      # Coerce an option to an Integer, naming the bad option rather than quoting Ruby at the caller.
+      # Coerce an option to a positive Integer, naming the bad option rather
+      # than quoting Ruby at the caller. Base 10 is explicit for the string
+      # form: "08" is eight, not an octal failure, and "010" is ten, not eight.
       def integer_option(options, key)
         value = options[key]
         return if value.nil? || (value.respond_to?(:empty?) && value.empty?)
 
-        Integer(value)
-      rescue ArgumentError, TypeError
-        raise ArgumentError, "#{key} must be a whole number, not #{value.inspect}"
+        number =
+          begin
+            value.is_a?(String) ? Integer(value, 10) : Integer(value)
+          rescue ArgumentError, TypeError
+            raise ArgumentError, "#{key} must be a whole number, not #{value.inspect}"
+          end
+        raise ArgumentError, "#{key} must be positive, not #{value.inspect}" unless number.positive?
+
+        number
       end
     end
 
     # Mocked version of the provider for use in testing
     class Mock < Shared
-      def initialize(_options = {}) # rubocop:disable Lint/MissingSuper -- No super method
-        require 'fog/json'
+      def initialize(_options = {}); end # rubocop:disable Lint/MissingSuper -- No super method
+
+      # The service-lifecycle surface the plugin's model and listing layer
+      # reaches through; the mocked client answers all three without a machine
+      # behind them (a mocked endpoint discovered no names, so it has none).
+      def logger
+        Logging.logger[Fog::Hyperv]
+      end
+
+      def close
+        nil
+      end
+
+      def local_host_names
+        [].freeze
       end
 
       # Mock capability probes: with no machine to ask, these read the fixture the request would have been served from.

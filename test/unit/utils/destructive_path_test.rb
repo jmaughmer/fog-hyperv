@@ -39,6 +39,21 @@ class UnitDestructivePathTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(path) }
   end
 
+  # A share root is a delete scope like a drive root: allow_unc admits the
+  # share, not the emptiness of everything under it.
+  def test_a_unc_share_root_is_refused_even_with_the_opt_in
+    ['\\\\fileserver.example.com', '\\\\fileserver.example.com\\share', '\\\\fileserver.example.com\\share\\'].each do |root|
+      assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(root, allow_unc: true) }
+    end
+
+    assert_equal '\\\\fileserver.example.com\\share\\web1\\web1.vhdx',
+                 validate('\\\\fileserver.example.com\\share\\web1\\web1.vhdx', allow_unc: true),
+                 'a file under the share still rides'
+    assert_equal '\\\\fileserver.example.com\\share',
+                 validate('\\\\fileserver.example.com\\share', root: true, allow_unc: true),
+                 'the containment anchor is not a delete, and the exemption is the same for a share'
+  end
+
   # A root as an ANCHOR (the containment question "what lives under here") is
   # a different question from a root as a delete scope. The anchor admits it.
   def test_a_root_rides_as_a_containment_anchor

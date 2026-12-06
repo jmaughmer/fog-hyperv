@@ -58,6 +58,8 @@ class UnitPowershellAstTest < Minitest::Test
     # so this file names them the way the other unit files do.
     require 'fog/hyperv/utils/nic_convert'
     require 'fog/hyperv/utils/dvd_media'
+    require 'fog/hyperv/utils/display_summary'
+    require 'fog/hyperv/utils/contained_path'
 
     assert_parses 'BootOrder.build_attach_script',
                   Fog::Hyperv::Utils::BootOrder.build_attach_script(
@@ -99,6 +101,34 @@ class UnitPowershellAstTest < Minitest::Test
                   Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node-a node-b]
                   )
+
+    # The wave-35a expansion: every remaining shipped script builder parses
+    # with the real parser — the display page's one-script batch, the two
+    # file-removal builders (the batched one now answers a locked file per
+    # row instead of dying with it), and the role write/guard builders.
+    assert_parses 'DisplaySummary.build_script',
+                  Fog::Hyperv::Utils::DisplaySummary.build_script(
+                    vm_id: '1c51c4ee-df90-4cee-a9f7-218888711248',
+                    firmware_command: 'Get-VMFirmware',
+                    firmware_fields: %i[secure_boot preferred_network_boot_protocol],
+                    adapter_fields: %i[name mac_address vm_id],
+                    drive_fields: %i[name path controller_type],
+                    vhd_fields: %i[disk_identifier size]
+                  )
+    assert_parses 'ContainedPath.build_file_removal_script',
+                  Fog::Hyperv::Utils::ContainedPath.build_file_removal_script('C:\\VMs\\web1\\web1.vhdx')
+    assert_parses 'ContainedPath.build_files_removal_script',
+                  Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(
+                    ['C:\\VMs\\web1\\a.iso', 'C:\\VMs\\web1\\b.iso']
+                  )
+    assert_parses 'ClusterRole.build_removal_script',
+                  Fog::Hyperv::Utils::ClusterRole.build_removal_script('1c51c4ee-df90-4cee-a9f7-218888711248')
+    assert_parses 'ClusterRole.build_failback_script',
+                  Fog::Hyperv::Utils::ClusterRole.build_failback_script(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', enabled: true
+                  )
+    assert_parses 'ClusterRole.build_node_identity_guard',
+                  Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard('hv01.example.com')
 
     # The convert compound and the media dance in their hostile forms: the
     # quote and the $(...) inside the arguments are the point, and the

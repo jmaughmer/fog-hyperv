@@ -7,6 +7,7 @@ require 'fog/hyperv/compute/models/security'
 require 'fog/hyperv/compute/requests/get_vm_security'
 require 'fog/hyperv/compute/requests/enable_vm_tpm'
 require 'fog/hyperv/compute/requests/disable_vm_tpm'
+require 'fog/hyperv/compute/requests/set_vm_key_protector'
 require_relative '../../support/recording_client'
 
 # The Security model's identity, snapshot and wire targeting.
@@ -124,5 +125,39 @@ class UnitSecurityTest < Minitest::Test
                  'a second save must not re-issue the TPM cmdlet'
     assert_equal 1, shells_carrying('Get-VMSecurity').size,
                  'the save must not re-read the security it just wrote'
+  end
+
+  # Set-VMKeyProtector's parameter is <Byte[]>: the protector form that binds
+  # cleanly is the byte array key_protector answers — a binary String dies at
+  # Fog::JSON.encode before any host sees it. The String form is refused with
+  # a clear ArgumentError naming the byte array, before any wire.
+  def test_a_string_protector_is_refused_before_the_wire
+    server = build_server
+    security = server.security
+    before = @client.recorded_shells.size
+
+    error = assert_raises(ArgumentError) { security.change_key_protector("\x00\x01binary") }
+
+    assert_includes error.message, 'byte array'
+    assert_equal before, @client.recorded_shells.size, 'the refusal precedes the wire'
+  end
+
+  # The symbol forms ride — and the write declares itself raw output: the
+  # cmdlet is void without -Passthru, so no JSON tail is composed for it.
+  def test_the_symbol_forms_ride_the_void_write
+    server = build_server
+    security = server.security
+
+    assert security.change_key_protector(:new)
+    assert security.change_key_protector(:last)
+
+    new_shell, last_shell = @client.recorded_shells.last(2)
+    new_commands, new_options = new_shell[1..]
+    last_commands, last_options = last_shell[1..]
+
+    assert new_options[:skip_json], 'the void write composes no JSON tail'
+    assert last_options[:skip_json]
+    assert new_commands.any? { |cmd, opts| cmd.to_s.include?('Set-VMKeyProtector') && opts[:new_local_key_protector] }
+    assert last_commands.any? { |cmd, opts| cmd.to_s.include?('Set-VMKeyProtector') && opts[:restore_last_known_good_key_protector] }
   end
 end

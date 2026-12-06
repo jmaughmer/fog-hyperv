@@ -30,7 +30,7 @@ module Fog
               }
               $fogOut = ConvertTo-Json -Compress -Depth 5 -InputObject ([PSCustomObject]@{ firmware = $fogFw; network_adapters = $fogNic; hard_drives = $fogDsk; vhds = $fogVhd })
             } catch { $fogErr = $_ }
-            if ($fogOut) { $fogOut } else { ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ error = "$($fogErr.Exception.GetType().Name): $($fogErr.ErrorDetails.Message)" }) }
+            if ($fogOut) { $fogOut } else { $fogMsg = if ($fogErr.Exception.Message) { $fogErr.Exception.Message } else { $fogErr.ErrorDetails.Message }; ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ error = "$($fogErr.Exception.GetType().Name): $fogMsg" }) }
           SCRIPT
         end
 
@@ -44,6 +44,9 @@ module Fog
           rescue StandardError
             raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON'
           end
+          # A decoded JSON array or scalar has no sections to read: the error
+          # check below would index it with a Symbol and crash instead.
+          raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON object' unless reply.is_a?(Hash)
           raise Fog::Hyperv::Errors::ServiceError, "the display summary read failed (#{reply[:error]})" if reply[:error]
           unless reply[:hard_drives].is_a?(Array)
             raise Fog::Hyperv::Errors::ServiceError,

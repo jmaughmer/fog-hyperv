@@ -4,10 +4,13 @@
 
 require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
+require 'fog/hyperv/utils/shared_cache'
 require 'digest'
 
 # WinRM helper methods
 module Fog::Hyperv::Utils::Winrm
+  include Fog::Hyperv::Utils::SharedCache
+
   # Struct emulating a WinRM shell return
   LocalExecOutput = Struct.new(:stdout, :stderr, :exitcode)
 
@@ -44,17 +47,20 @@ module Fog::Hyperv::Utils::Winrm
   # @param _skip_json [Boolean] should the return data be returned as-is, instead of being sent as JSON
   # @param _target_computer [String,nil] the computer to execute the command on, in case of clustering
   # @param _operation_timeout [Integer,nil] a per-call WinRM operation window in seconds
+  # @param _retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] the options to call the command with
   # @option options [Integer] _json_depth (1) the depth to limit the JSON object to on return
   # @return [Hash] the returned object from PowerShell
-  def run_cmd(cmd, _skip_json: false, _target_computer: nil, _operation_timeout: nil, **options)
+  def run_cmd(cmd, _skip_json: false, _target_computer: nil, _operation_timeout: nil, _retryable: true, # rubocop:disable Metrics/ParameterLists
+              **options)
     _json_depth = options.delete(:_json_depth) { 1 }
 
     run_cmdlist([[cmd, options.dup]],
                 skip_json: _skip_json,
                 json_depth: _json_depth,
                 target_computer: _target_computer,
-                operation_timeout: _operation_timeout)
+                operation_timeout: _operation_timeout,
+                retryable: _retryable)
   end
 
   # Run a list of commands on the Hyper-V system
@@ -63,19 +69,27 @@ module Fog::Hyperv::Utils::Winrm
   # @param target_computer [String,nil] the computer to execute the command on, in case of clustering
   # @param separate_calls [Boolean] should the commands be run separately
   # @param operation_timeout [Integer,nil] a per-call operation window routed onto a long_operation_connection
+  # @param retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] additional options for the call
   # @option options [Integer] json_depth (1) the depth to limit the JSON object to on return
+  # One call addresses one machine: several target_computers used to answer
+  # with only the LAST machine's output, decoded once — fan out over the
+  # targets yourself, one call each.
   def run_cmdlist(commands, skip_json: false, target_computer: nil, separate_calls: false, # rubocop:disable Metrics/ParameterLists
-                  operation_timeout: nil, **options)
-    target_computer = [target_computer].flatten.compact
-    target_computer << '.' if target_computer.empty?
+                  operation_timeout: nil, retryable: true, **options)
+    raise ArgumentError, 'run_cmdlist needs at least one command' if commands.empty?
+
+    targets = [target_computer].flatten.compact
+    raise ArgumentError, "run_cmdlist addresses one machine; got #{targets.size} targets" if targets.size > 1
+
+    targets << '.' if targets.empty?
 
     json_depth = options.delete(:json_depth) { 1 }
 
     Fog::Logger.debug "run_cmdlist given unknown meta-arguments: #{options.keys.join ', '}" if options.any?
 
     out = nil
-    target_computer.each do |computer|
+    targets.each do |computer|
       conn = connection(computer)
       conn = long_operation_connection(conn, operation_timeout) if operation_timeout
       # Build pscalls before shell claim: the version probe reuses a shell and would deadlock.
@@ -86,7 +100,7 @@ module Fog::Hyperv::Utils::Winrm
       pscalls = [pscalls.join("\n")] unless separate_calls
 
       # One runspace per connection, reused.
-      with_reusable_shell(conn) do |run|
+      with_reusable_shell(conn, retryable: retryable) do |run|
         pscalls.each do |pscall|
           script = Array(pscall).join("\n")
           Fog::Logger.debug "PS; >>> \"#{script.split("\n").join("\n\t")}\""
@@ -118,7 +132,9 @@ module Fog::Hyperv::Utils::Winrm
     raise ArgumentError, 'run_wql takes a complete query; WHERE arguments are not supported' if where.any?
 
     Fog::Logger.debug "WQL; in #{_namespace} >>> #{query}"
-    data = @connection.run_wql(query, "#{_namespace}/*")[:xml_fragment].first
+    # A transport that answers no xml_fragment answers nil: the callers treat a
+    # nil answer as an empty one (an absent row is a confident no, never a crash).
+    data = @connection.run_wql(query, "#{_namespace}/*")&.[](:xml_fragment)&.first
     Fog::Logger.debug "WQL; <<< #{data}"
 
     data
@@ -448,9 +464,13 @@ module Fog::Hyperv::Utils::Winrm
     connection
   end
 
-  # Keeps ONE shell per connection, settings applied on open. Lost runspaces reopen once
-  # per call as long as no statement has completed (no side effect runs twice).
-  def with_reusable_shell(conn)
+  # Keeps ONE shell per connection, settings applied on open. A lost runspace
+  # reopens once per call — but `runs` counts RETURNED round trips, and with
+  # separate_calls: false the whole joined script is ONE round trip, so a
+  # response lost after the host ran the script re-runs it end to end. Only
+  # idempotent calls are safe to repeat blindly; mutating requests pass
+  # retryable: false.
+  def with_reusable_shell(conn, retryable: true)
     key = conn.object_id
     mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] ||= Mutex.new }
     mutex.synchronize do
@@ -471,7 +491,7 @@ module Fog::Hyperv::Utils::Winrm
         end
         yield run
       rescue StandardError => e
-        raise unless runs.zero? && !reopened && shell_lost?(e)
+        raise unless retryable && runs.zero? && !reopened && shell_lost?(e)
 
         reopened = true
         close_cached_shell_unlocked(key)
@@ -555,48 +575,6 @@ module Fog::Hyperv::Utils::Winrm
 
     @ps_version ||= entry[:ps_version]
     entry[:names]
-  end
-
-  # Process-scoped read-sharing: fresh answers ride the store, nil (a failed
-  # read) never enters it, expiry re-asks. Entries are stored with their own
-  # ttl so a write can sweep everything stale, and both the write and the
-  # read hand across deep copies — one consumer mutating a cached row must
-  # not rewrite the store another consumer reads.
-  def shared_endpoint_cache(key, ttl)
-    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    hit = Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-      entry = Fog::Hyperv::Utils::Winrm.host_identity_cache[key]
-      entry && entry[:at] + ttl > now ? [true, deep_dup_cache_value(entry[:value])] : [false, nil]
-    end
-    return hit[1] if hit[0]
-
-    value = yield
-    return value if value.nil?
-
-    store_shared_endpoint_cache(key, value, ttl)
-    deep_dup_cache_value(value)
-  end
-
-  def store_shared_endpoint_cache(key, value, ttl)
-    write_now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-      store = Fog::Hyperv::Utils::Winrm.host_identity_cache
-      store.delete_if { |_k, entry| entry[:at] + entry[:ttl] <= write_now }
-      if store.size >= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_CACHE_MAX && !store.key?(key)
-        oldest_key, = store.min_by { |_k, entry| entry[:at] }
-        store.delete(oldest_key)
-      end
-      store[key] = { value: deep_dup_cache_value(value), at: write_now, ttl: ttl }
-    end
-  end
-
-  def deep_dup_cache_value(obj)
-    case obj
-    when Hash then obj.transform_values { |v| deep_dup_cache_value(v) }
-    when Array then obj.map { |v| deep_dup_cache_value(v) }
-    when String then obj.dup
-    else obj
-    end
   end
 
   # The cache identity of THIS client: scheme://host:port, plus — when asked —

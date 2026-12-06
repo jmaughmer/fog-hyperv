@@ -12,6 +12,8 @@ class Fog::Hyperv::Compute
     requires :vm_id
 
     def get(id, **filters)
+      raise ArgumentError, 'Must provide a GUID' if id.nil? || id.empty?
+
       super(_by_id: id, **filters)
     end
   end

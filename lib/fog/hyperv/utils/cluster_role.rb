@@ -144,11 +144,17 @@ module Fog
         PS
 
         # Unfiltered read's id source: cluster-wide enumeration of Virtual Machine resources by group.
+        # One unhealthy resource's parameter read answers no id for it; it does
+        # not abort the whole listing.
         BULK_VM_ID_MAP = <<~PS
           $fogVmId = @{}
           foreach ($fogRes in @(Get-ClusterResource | Where-Object { $_.ResourceType.Name -eq 'Virtual Machine' })) {
-            $fogParam = Get-ClusterParameter -InputObject $fogRes -Name VMId
-            if ($null -ne $fogParam) { $fogVmId[[string]$fogRes.OwnerGroup.Name] = [string]$fogParam.Value }
+            try {
+              $fogParam = Get-ClusterParameter -InputObject $fogRes -Name VMId
+              if ($null -ne $fogParam) { $fogVmId[[string]$fogRes.OwnerGroup.Name] = [string]$fogParam.Value }
+            } catch {
+              # The resource keeps its place in the listing without a VM id.
+            }
           }
         PS
 

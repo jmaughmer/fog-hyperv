@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Fog::Attributes
-  # Fog attribute type for handling enums from PowelShell,
+  # Fog attribute type for handling enums from PowerShell,
   # where the value might be a number or string depending on the context
   class Hypervenum < Default
     attr_reader :values
@@ -22,13 +22,12 @@ module Fog::Attributes
     def ensure_value_getter
       return if model.private_method_defined?(:"#{name}_values")
 
-      model.class_eval <<-VALUE_GETTER, __FILE__, __LINE__ + 1
-        # private def <name>_values: the frozen values map for this attribute.
-        private
-        def #{name}_values
-          #{values}.freeze
-        end
-      VALUE_GETTER
+      # The frozen map is allocated once at definition time and captured by
+      # the closure: every read of <name>_values answers the same object
+      # instead of allocating and freezing a fresh copy on every call.
+      values = @values.freeze
+      model.define_method(:"#{name}_values") { values }
+      model.send(:private, :"#{name}_values")
     end
 
     def create_setter
@@ -47,7 +46,7 @@ module Fog::Attributes
                 unless new_value >= 0 && new_value < _values.length
               attributes[:#{name}] = _values[new_value]
             elsif _values.class.to_s == 'Hash'
-              raise Fog::Hyperv::Errors::ServiceError, "\#{new_value} is not one of \#{_values.values})" \
+              raise Fog::Hyperv::Errors::ServiceError, "\#{new_value} is not one of \#{_values.values}" \
                 unless _values.values.include? new_value
               attributes[:#{name}] = _values.key(new_value)
             end
@@ -57,7 +56,7 @@ module Fog::Attributes
             new_value = new_value.to_s.to_sym unless new_value.is_a? Symbol
             # Ensure values is the array of enum symbols
             _values = (_values.is_a?(Hash) ? _values.keys : _values)
-            raise Fog::Hyperv::Errors::ServiceError, "\#{new_value.inspect} is not one of \#{_values})" \
+            raise Fog::Hyperv::Errors::ServiceError, "\#{new_value.inspect} is not one of \#{_values}" \
               unless _values.include? new_value
             attributes[:#{name}] = new_value
           end

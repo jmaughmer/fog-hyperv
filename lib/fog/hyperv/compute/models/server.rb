@@ -387,7 +387,9 @@ class Fog::Hyperv::Compute
 
       # Save any associations that have been manually assigned before VM creation
       self.class.associations.each_key do |assoc|
-        next unless associations.key? assoc
+        # A has_one association holds a model, not a collection: there is
+        # nothing to iterate and no row to mirror.
+        next unless associations.key?(assoc) && associations[assoc].respond_to?(:select)
 
         associations[assoc].select do |obj|
           obj.computer_name = computer_name if obj.respond_to?(:computer_name=)

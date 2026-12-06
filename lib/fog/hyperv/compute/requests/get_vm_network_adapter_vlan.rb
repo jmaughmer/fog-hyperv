@@ -26,17 +26,4 @@ class Fog::Hyperv::Compute
       )
     end
   end
-
-  class Mock
-    def get_vm_network_adapter_vlan(**args)
-      data = handle_mock_response(**args)
-      if args[:vm_id]
-        data.find { |i| i[:vm_id].casecmp(args[:vm_id]).zero? }
-      elsif args[:management_os]
-        data.find { |i| i[:is_management_os] }
-      else
-        data
-      end
-    end
-  end
 end

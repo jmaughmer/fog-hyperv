@@ -8,7 +8,8 @@ class Fog::Hyperv::Compute
           ['$VM = Get-VM', { id: vm_id }],
           ['$VM | Add-VMHardDiskDrive', { passthru: true, **options }]
         ],
-        target_computer: computer_name
+        target_computer: computer_name,
+        retryable: false
       )
     end
   end

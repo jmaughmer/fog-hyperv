@@ -29,16 +29,31 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
+    # Real filters on vm_id (requires_one :vm_id, :all, :management_os) and a
+    # VM's adapters are ALL of them — a multi-NIC machine answers an array,
+    # so unfiltered reads select rather than truncate to the first.
     def get_vm_network_adapter(**args)
-      requires_one args, :vm_name, :all, :management_os
+      requires_one args, :vm_id, :all, :management_os
 
       data = handle_mock_response(**args)
-      if args[:all]
-        data
-      elsif args[:vm_name]
-        data.find { |i| i[:vm_name].casecmp(args[:vm_name]).zero? }
-      elsif args[:management_os]
+      return data if args[:all]
+
+      if args[:management_os]
         data.find { |i| i[:is_management_os] }
+      elsif args[:vm_id]
+        wanted = args[:id] || args[:_by_id]
+        rows = data.select do |i|
+          next false unless i[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero?
+
+          wanted.nil? || i[:id].to_s.casecmp(wanted.to_s).zero?
+        end
+        # The host pipeline answers nil, one bare row, or every row — the mock
+        # mirrors all three shapes, and an unfiltered read never truncates a
+        # multi-NIC machine to its first adapter.
+        return nil if rows.empty?
+        return rows.first if rows.size == 1
+
+        rows
       end
     end
   end

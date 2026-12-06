@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fog/core'
+require 'logging'
 
 module Fog
   module Attributes
@@ -13,6 +14,11 @@ module Fog
   module Hyperv
     require 'fog/hyperv/constants'
     require 'fog/hyperv/version'
+
+    # The negotiate transport's HTTP layer logs every successful negotiation
+    # at info level. The node is process-global, so it is silenced once at
+    # load rather than re-silenced by every client construction.
+    Logging.logger['WinRM::HTTP::HttpNegotiate'].level = :error
 
     extend Fog::Provider
 

@@ -12,11 +12,13 @@ require 'fog/hyperv/compute/models/server'
 # explicit shape (an optional day group, fractional seconds, an optional
 # leading sign), and nil answers nil instead of raising NoMethodError.
 #
-# hypervdatetime: the same nil exposure (.include? on nil); nil now answers
-# nil instead of raising. (The long-form shape carries a pre-existing
-# misdiscrimination on Ruby 3.4+, where String#to_i is core and the
-# respond_to?(:to_i) branch swallows it; the epoch-millisecond form — the
-# one the wire actually sends — is unaffected.)
+# hypervdatetime: the wire formats a host actually answers, dispatched by
+# explicit type and shape. The old setter discriminated on
+# respond_to?(:to_i) — which Ruby 3.4+ answers true for EVERY String
+# (String#to_i is core there) — so the PS 7 long form was swallowed into the
+# epoch branch (2026 -> 1970-01-01), and a PS 5.1 nested-object Hash raised.
+# The dispatch now covers the epoch form (signed), the long form, the
+# uncamelized Hash, Numeric, and nil.
 class UnitServerAttributeTypesTest < Minitest::Test
   # ---- hypervtimespan (Server#uptime) ----
 
@@ -48,6 +50,30 @@ class UnitServerAttributeTypesTest < Minitest::Test
 
   def test_the_epoch_millisecond_form_still_parses
     assert_equal Fog::Time.at(123_456.789), created_with('/Date(123456789)/')
+  end
+
+  def test_a_negative_epoch_rides_its_sign
+    created = created_with('/Date(-86400000)/')
+
+    assert_equal [1969, 12, 31], [created.year, created.month, created.day],
+                 'the unsigned regex read a negative epoch as garbage or dropped the sign'
+  end
+
+  def test_the_ps7_long_form_parses_as_a_time_not_an_epoch
+    created = created_with('2026-01-02T10:11:12Z')
+
+    assert_equal [2026, 1, 2, 10, 11, 12], [created.year, created.month, created.day, created.hour, created.min, created.sec],
+                 'String#to_i is core on Ruby 3.4+: the old discriminator answered 2026 and landed in 1970'
+  end
+
+  def test_an_uncamelized_ps_datetime_hash_rides_its_payload
+    assert_equal 2026, created_with(date_time: '2026-01-02T10:11:12Z').year
+    assert_equal 2026, created_with(value: '2026-01-02T10:11:12Z').year
+    assert_nil created_with(other: 1), 'a Hash carrying neither payload answers nil, not a crash'
+  end
+
+  def test_a_numeric_answers_the_epoch_millisecond_form
+    assert_equal Fog::Time.at(123_456.789), created_with(123_456_789)
   end
 
   def test_nil_creation_time_answers_nil

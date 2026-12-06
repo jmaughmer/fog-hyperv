@@ -111,8 +111,9 @@ class Fog::Hyperv::Compute
     def merge_attributes(new_attributes = {})
       # A key the answer did NOT carry is not an empty answer: clobbering on
       # absence would wipe the lists through every rowless merge (an unmodified
-      # object answers nothing, and the caller hands that {} here).
-      new_attributes = new_attributes.dup
+      # object answers nothing, and the caller hands that {} here). The caller's
+      # hash is the caller's: normalize nil and dup before any in-place edit.
+      new_attributes = (new_attributes || {}).dup
       %i[allowed_vlan_id_list secondary_vlan_id_list].each do |key|
         value = new_attributes[key]
         new_attributes[key] = [] if new_attributes.key?(key) && (value.nil? || value == '')

@@ -127,6 +127,22 @@ class UnitRemoveFilesTest < Minitest::Test
     assert_equal 'not a folder', rows.first[:error]
   end
 
+  # One locked file answers its own error row instead of aborting the batch:
+  # under ErrorActionPreference = Stop an unwrapped Remove-Item stops the whole
+  # foreach where it fails, and the files behind it never answer at all.
+  def test_the_batch_answers_one_locked_file_instead_of_dying_with_it
+    @client.remove_files(targets: targets)
+
+    try_at = script.index('try {')
+    remove_at = script.index('Remove-Item')
+    catch_at = script.index('} catch {')
+
+    assert try_at, 'the per-file delete is wrapped'
+    assert_operator try_at, :<, remove_at, 'the delete rides inside the try'
+    assert_operator remove_at, :<, catch_at, 'the catch answers the file that failed'
+    assert_includes script, '$fogError = $_.Exception.Message'
+  end
+
   def test_a_single_row_json_object_is_normalised_to_one_array
     # PowerShell collapses a one-element pipeline result to a bare object.
     @client.verdict = '{"path":"C:\\\\store\\\\a.iso","removed":true,"error":""}'

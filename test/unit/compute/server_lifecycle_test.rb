@@ -3,6 +3,7 @@
 require 'test_helper'
 
 require 'fog/hyperv/compute/models/server'
+require 'fog/hyperv/compute/models/bios'
 
 # The Server lifecycle the WAN budget and the interface contract pin: what
 # create/update project, what they answer, and what the model keeps. The fake
@@ -72,6 +73,21 @@ class UnitServerLifecycleTest < Minitest::Test
                     'the create projection drops the non-wire knobs the reload projection already drops'
     assert_equal PLACEMENT, server.placement_path,
                  'the host is never asked for placement, so its answer cannot erase the local value'
+  end
+
+  # The association-save loop iterates what create was handed — but a has_one
+  # association holds a MODEL, not a collection: calling .select on it raised
+  # NoMethodError, so a BIOS/security assigned before the create crashed the
+  # create. The loop skips what it cannot iterate.
+  def test_create_skips_a_has_one_association_set_before_it
+    service = RecordingServerService.new
+    service.create_row = ROW.dup
+    server = Fog::Hyperv::Compute::Server.new(service: service, name: 'testvm')
+    server.associations[:bios] = Fog::Hyperv::Compute::Bios.new(service: service, vm_id: ROW[:id])
+
+    server.create
+
+    assert service.args_for(:new_vm), 'the create itself still ran'
   end
 
   def test_update_never_projects_the_non_wire_knobs_and_keeps_a_local_placement

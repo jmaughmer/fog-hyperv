@@ -119,6 +119,24 @@ class UnitClusterRoleTest < Minitest::Test
     assert_includes script, '@(Get-ClusterGroup)'
   end
 
+  # One unhealthy VM resource's parameter read used to abort the ENTIRE
+  # unfiltered listing (the map ran outside any try/catch). Each resource's
+  # read now rides inside a try: the resource that cannot answer simply has
+  # no VM id in the map.
+  def test_the_unfiltered_reads_parameter_map_wraps_each_resource_read
+    script = subject.build_read_script(vm_id: nil, name: nil)
+    foreach_at = script.index('foreach ($fogRes in')
+
+    assert foreach_at, 'the unfiltered read still maps VM ids per resource'
+
+    try_at = script.index('try {', foreach_at)
+    param_at = script.index('Get-ClusterParameter', foreach_at)
+    catch_at = script.index('} catch {', foreach_at)
+
+    assert_operator try_at, :<, param_at, 'the parameter read rides inside the try'
+    assert_operator param_at, :<, catch_at, 'and the catch answers the resource that could not'
+  end
+
   # The transport settings the shell already applies (B5) are not restated here,
   # and the one preference the role read does set is scoped inside the
   # script-block call (& { ... }) so it never leaks into the reused runspace's

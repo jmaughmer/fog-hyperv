@@ -36,7 +36,7 @@ class Fog::Hyperv::Compute
     end
 
     # @!attribute [r] key_protector
-    # @return [String, null] the key protector encryption key
+    # @return [Array<Integer>, nil] the key protector encryption key as a byte array
     # @see change_key_protector
     def key_protector
       requires :vm
@@ -56,13 +56,21 @@ class Fog::Hyperv::Compute
     end
 
     # Change the key protector for a VM
-    # @param protector [:new, :local, :last, String] the key protector to set.
+    # @param protector [:new, :local, :last, Array<Integer>] the key protector to set.
     #   +:new+/+:local+ will generate a new host-local encryption key,
-    #   +:last+ will restore the last successfully used encryption key
-    # @return [String] the binary key protector that was set
+    #   +:last+ will restore the last successfully used encryption key, or the
+    #   byte array +key_protector+ answers — Set-VMKeyProtector's parameter is
+    #   +<Byte[]>, and a binary String cannot survive Fog::JSON.encode.
+    # @return [true] when the protector was set
     # @note a VM key protector can not be removed once set, only changed
     def change_key_protector(protector)
       requires :vm
+
+      if protector.is_a?(String)
+        raise ArgumentError,
+              'a String protector cannot survive Fog::JSON.encode: pass the byte array ' \
+              'key_protector returns'
+      end
 
       protector = case protector
                   when :new, :local
@@ -130,6 +138,9 @@ class Fog::Hyperv::Compute
     private
 
     def merge_attributes(attributes = {})
+      # The caller's hash is the caller's: normalize nil and dup before the
+      # association anchor below.
+      attributes = (attributes || {}).dup
       attributes[:vm] ||= @vm
 
       super

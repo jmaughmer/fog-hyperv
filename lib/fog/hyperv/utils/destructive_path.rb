@@ -18,6 +18,7 @@ module Fog
 
         DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
         CSV_ROOT = %r{\A[A-Za-z]:\\(?:ClusterStorage|.*\\ClusterStorage)(?:\\Volume[^\\]+)?[\\/]*\z}i
+        UNC_ROOT = /\A\\\\[^\\]+(?:\\[^\\]+)?\\*\z/
 
         # One exact location on a local drive, returned as given. Refused: a
         # non-string or list, a blank, a wildcard or control character, a relative
@@ -30,7 +31,9 @@ module Fog
           unc = unc_path?(value)
           refuse_foreign_location!(value, request, unc: unc, allow_unc: allow_unc)
           refuse_parent_walk!(value, request)
-          refuse_root_scope!(value, request) if !root && !unc
+          # A share root is a delete scope too: allow_unc admits the share, not
+          # the emptiness of everything under it.
+          refuse_root_scope!(value, request) unless root
           value
         end
 
@@ -94,11 +97,12 @@ module Fog
         end
 
         def refuse_root_scope!(value, request)
-          return unless value.match?(DRIVE_ROOT) || value.match?(CSV_ROOT)
+          root = value.match?(DRIVE_ROOT) || value.match?(CSV_ROOT) || (unc_path?(value) && value.match?(UNC_ROOT))
+          return unless root
 
           raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                "#{request} refuses #{value.inspect}: a drive root or cluster-shared-volume root " \
-                'holds every machine on that volume, not the one being deleted'
+                "#{request} refuses #{value.inspect}: a drive root, cluster-shared-volume root, or " \
+                'share root holds everything under it, not the one being deleted'
         end
       end
     end

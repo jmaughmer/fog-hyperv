@@ -23,6 +23,9 @@ module Fog
               $fogPart = '#{quoted_path}.part'
               $fogSize = #{size}
               $fogDeadline = [DateTime]::UtcNow.AddSeconds(#{deadline})
+              # Older .NET Framework stacks do not negotiate TLS 1.2 unless asked.
+              $fogProto = [Net.ServicePointManager]::SecurityProtocol
+              [Net.ServicePointManager]::SecurityProtocol = $fogProto -bor [Net.SecurityProtocolType]::Tls12
               try {
                 $fogWritten = [long]0
                 $fogAttempt = 0
@@ -84,6 +87,12 @@ module Fog
                       $fogFile.Write($fogBuf, 0, $fogRead)
                       [void]$fogSha.TransformBlock($fogBuf, 0, $fogRead, $null, 0)
                       $fogWritten += $fogRead
+                      # A chunked body with no ContentLength is bounded by the
+                      # deadline alone; the offered size bounds it per read.
+                      if ($fogWritten -gt $fogSize) {
+                        $fogFatal = $true
+                        throw ('fetch_url_to_path: the body exceeds ' + $fogSize + ' bytes')
+                      }
                       if ([DateTime]::UtcNow -gt $fogDeadline) {
                         $fogFatal = $true
                         throw 'fetch_url_to_path: transfer exceeded pull_timeout_seconds deadline'
@@ -99,6 +108,19 @@ module Fog
                     }
                     break
                   } catch {
+                    # A permanent HTTP answer (404/403/401/416...) throws before
+                    # any status check runs; retrying it burns the backoff for
+                    # an answer that will not change. 408/429 do retry.
+                    if (-not $fogFatal) {
+                      $fogEx = $_.Exception
+                      while ($fogEx.InnerException) { $fogEx = $fogEx.InnerException }
+                      if ($fogEx -is [System.Net.WebException] -and $fogEx.Response) {
+                        $fogCode = [int]$fogEx.Response.StatusCode
+                        if ($fogCode -ge 400 -and $fogCode -lt 500 -and $fogCode -ne 408 -and $fogCode -ne 429) {
+                          $fogFatal = $true
+                        }
+                      }
+                    }
                     if ($fogFile) { try { $fogFile.Close() } catch { } }
                     if ($fogNet) { try { $fogNet.Close() } catch { } }
                     if ($fogResp) { try { $fogResp.Close() } catch { } }
@@ -112,13 +134,23 @@ module Fog
                     Start-Sleep -Seconds $fogWait
                   }
                 }
-                $fogFile.Flush()
-                $fogFile.Close()
-                $fogNet.Close()
-                $fogResp.Close()
-                [void]$fogSha.TransformFinalBlock($fogBuf, 0, 0)
-                $fogDigest = [System.BitConverter]::ToString($fogSha.Hash).Replace('-', '')
-                $fogSha.Dispose()
+                # The finalize writes run outside the retry's catch: a throwing
+                # Flush must still close the handles before the outer catch
+                # tries to remove the part (a locked file cannot be removed).
+                try {
+                  $fogFile.Flush()
+                  $fogFile.Close()
+                  $fogNet.Close()
+                  $fogResp.Close()
+                  [void]$fogSha.TransformFinalBlock($fogBuf, 0, 0)
+                  $fogDigest = [System.BitConverter]::ToString($fogSha.Hash).Replace('-', '')
+                  $fogSha.Dispose()
+                } finally {
+                  if ($fogFile) { try { $fogFile.Close() } catch { } }
+                  if ($fogNet) { try { $fogNet.Close() } catch { } }
+                  if ($fogResp) { try { $fogResp.Close() } catch { } }
+                  if ($fogSha) { try { $fogSha.Dispose() } catch { } }
+                }
                 if ($fogDigest -ne '#{sha256.upcase}') {
                   throw ('fetch_url_to_path refuses: the pull''s sha256 is ' + $fogDigest + ', expected #{sha256.upcase}')
                 }

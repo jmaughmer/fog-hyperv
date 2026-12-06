@@ -50,6 +50,10 @@ module Fog::Hyperv
     end
 
     def merge_attributes(attributes = {})
+      # A service that answered nothing hands a nil here: an empty merge, not
+      # a crash inside fog-core's attribute walk.
+      attributes ||= {}
+
       super
       @old = dup
       self
@@ -58,6 +62,12 @@ module Fog::Hyperv
     def dup
       copy = super
       copy.instance_variable_set(:@associations, @associations.dup) if @associations
+      # The snapshot must not share mutable values: an in-place edit (the
+      # documented startup_order.delete pattern) would rewrite @old too, and
+      # dirty? would compare a change against itself.
+      copy.attributes.each_key do |key|
+        copy.attributes[key] = deep_dup_attribute_value(copy.attributes[key])
+      end
       copy
     end
 
@@ -107,6 +117,17 @@ module Fog::Hyperv
 
     def logger
       service.logger
+    end
+
+    # A snapshot's mutable values are the snapshot's own: Hash/Array/String
+    # values are copied, immutable scalars ride as-is.
+    def deep_dup_attribute_value(value)
+      case value
+      when Hash then value.transform_values { |v| deep_dup_attribute_value(v) }
+      when Array then value.map { |v| deep_dup_attribute_value(v) }
+      when String then value.dup
+      else value
+      end
     end
 
     # Has any of the listed attributes been modified

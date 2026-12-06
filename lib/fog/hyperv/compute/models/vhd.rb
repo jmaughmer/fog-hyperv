@@ -249,6 +249,10 @@ class Fog::Hyperv::Compute
     end
 
     def merge_attributes(new_attributes = {})
+      # The caller's hash is the caller's: normalize nil and dup before any
+      # in-place edit below.
+      new_attributes = (new_attributes || {}).dup
+
       new_attributes[:parent_path] = nil if new_attributes[:parent_path] == ''
       new_attributes[:basename] = File.basename(new_attributes[:path].split('\\').last, '.*') if new_attributes[:path]
 

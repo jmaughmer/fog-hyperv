@@ -293,6 +293,60 @@ class UnitFetchUrlToPathTest < Minitest::Test
     assert_includes loop_body, 'transfer exceeded pull_timeout_seconds deadline'
   end
 
+  # --- the four hardenings the pull audit called for ----------------------------
+
+  def test_a_permanent_http_answer_is_fatal_instead_of_retried
+    call_fetch
+
+    # GetResponse THROWS on a 404/403/401/416 before any status check runs;
+    # the catch inspects the response code, and a 4xx that is not 408/429 is
+    # fatal — retrying it burns the backoff for an answer that will not change.
+    webex_at = index_of('$fogEx -is [System.Net.WebException]')
+    status_at = index_of('$fogEx.Response.StatusCode')
+    range_at = index_of('$fogCode -ge 400')
+
+    assert_operator webex_at, :<, status_at
+    assert_operator status_at, :<, range_at
+    assert_includes script, '$fogCode -ne 408 -and $fogCode -ne 429'
+  end
+
+  def test_a_chunked_body_is_bounded_per_read_not_only_by_the_deadline
+    call_fetch
+
+    written_at = index_of('$fogWritten += $fogRead')
+    bound_at = index_of('if ($fogWritten -gt $fogSize)')
+
+    assert_operator written_at, :<, bound_at,
+                    'the size guard rides the increment: a chunked body with no ContentLength ' \
+                    'is bounded by the offered size, not only by the deadline'
+    assert_includes script, 'the body exceeds'
+  end
+
+  def test_tls_1_2_is_enabled_for_older_stacks
+    call_fetch
+
+    assert_includes script, '[Net.SecurityProtocolType]::Tls12',
+                    'older .NET Framework stacks do not negotiate TLS 1.2 unless asked'
+  end
+
+  def test_the_finalize_writes_close_the_handles_before_the_part_is_removed
+    call_fetch
+
+    flush_at = index_of('$fogFile.Flush()')
+    # The seed loop has a finally of its own earlier in the script; the one
+    # under test guards the finalize writes.
+    finally_at = script.index('} finally {', flush_at)
+
+    refute_nil finally_at, 'the finalize writes ride a try/finally'
+
+    # A throwing Flush must not leave a locked file for the outer catch's
+    # Remove-Item: the finally re-closes every handle first.
+    tail = script[finally_at...]
+
+    assert_includes tail, 'if ($fogFile) { try { $fogFile.Close() } catch { } }'
+    assert_includes tail, 'if ($fogSha) { try { $fogSha.Dispose() } catch { } }'
+  end
+
   # --- the wall-clock deadline ----------------------------------------------------
 
   # The script carries its own overall deadline — a byte budget at a ~1 Mbps

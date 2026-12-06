@@ -132,8 +132,14 @@ module Fog
               } elseif ((Get-Item -LiteralPath $p -Force).PSIsContainer) {
                 $fogError = 'remove_files removes files, not folders: a folder''s contents are a scope decision it will not take'
               } else {
-                Remove-Item -LiteralPath $p -Force
-                $fogRemoved = $true
+                # One locked file answers its own error; it does not abort the
+                # batch (ErrorActionPreference is Stop out here).
+                try {
+                  Remove-Item -LiteralPath $p -Force
+                  $fogRemoved = $true
+                } catch {
+                  $fogError = $_.Exception.Message
+                }
               }
               [ordered]@{ path = $p; removed = $fogRemoved; error = $fogError }
             }
