@@ -38,6 +38,29 @@ module Fog::Hyperv
   end
 
   module ModelIncludes
+    # Anchor the @old snapshot wherever attributes merge, so dirty?/changed?
+    # compare against the state the service last answered — including for
+    # models whose base class (Fog::Compute::Server) knows nothing of @old.
+    # Fog::Model#initialize itself merges, so an instance is anchored from
+    # birth; the dup carries its own associations hash, so a later memo
+    # eviction on the original cannot reach into the snapshot.
+    def initialize(new_attributes = {})
+      super
+      @old = dup if persisted?
+    end
+
+    def merge_attributes(attributes = {})
+      super
+      @old = dup
+      self
+    end
+
+    def dup
+      copy = super
+      copy.instance_variable_set(:@associations, @associations.dup) if @associations
+      copy
+    end
+
     # Has the model been modified
     # @return [Boolean] have any attributes changed since the model was retrieved
     def dirty?
@@ -128,15 +151,6 @@ module Fog::Hyperv
       self.attributes[:cluster] = @cluster if self.class.attributes.include? :cluster
 
       super
-
-      @old = dup if persisted?
-    end
-
-    def merge_attributes(attributes = {})
-      super
-
-      @old = dup
-      self
     end
   end
 end

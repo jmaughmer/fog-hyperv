@@ -361,8 +361,8 @@ class Fog::Hyperv::Compute
       if dynamic_memory_enabled
         post_create_attributes.merge!(
           dynamic_memory_enabled: true,
-          memory_minimum_bytes: memory_minimum,
-          memory_maximum_bytes: memory_maximum
+          memory_minimum: memory_minimum,
+          memory_maximum: memory_maximum
         )
       end
       post_create_attributes.compact!
@@ -480,7 +480,6 @@ class Fog::Hyperv::Compute
       return unless data
 
       merge_attributes(data)
-      @old = data
 
       self
     end
