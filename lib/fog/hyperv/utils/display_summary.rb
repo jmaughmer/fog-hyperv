@@ -18,7 +18,7 @@ module Fog
             $fogOut = $null
             $fogErr = $null
             try {
-              $fogVM = Get-VM -VMId #{Fog::Hyperv::Utils::PsQuote.quote(vm_id.to_s)} -ErrorAction Stop
+              $fogVM = Get-VM -Id #{Fog::Hyperv::Utils::PsQuote.quote(vm_id.to_s)} -ErrorAction Stop
               $fogFw = try { @($fogVM | #{firmware_command} -ErrorAction Stop | Select-Object -Property #{fields(firmware_fields)}) } catch { $null }
               $fogNic = try { @($fogVM | Get-VMNetworkAdapter -ErrorAction Stop | Select-Object -Property #{fields(adapter_fields)}) } catch { $null }
               $fogDsk = @($fogVM | Get-VMHardDiskDrive -ErrorAction Stop | Select-Object -Property #{fields(drive_fields)})

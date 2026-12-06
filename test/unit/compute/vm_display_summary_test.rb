@@ -81,7 +81,8 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
     script = commands.first.first
 
-    assert_includes script, "Get-VM -VMId '#{VM_ID}'"
+    assert_includes script, "Get-VM -Id '#{VM_ID}'",
+                    'Get-VM answers to -Id, not -VMId; a typo buys the doomed batch shell plus the lazy reads it exists to avoid'
     assert_includes script, 'Get-VMFirmware'
     assert_includes script, 'Get-VMNetworkAdapter'
     assert_includes script, 'Get-VMHardDiskDrive'
