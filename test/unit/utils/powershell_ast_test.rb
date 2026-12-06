@@ -16,7 +16,7 @@ class UnitPowershellAstTest < Minitest::Test
   PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
 
   def setup
-    skip 'pwsh not installed — PowerShell AST gate skipped (CI installs pwsh)' unless PWSH
+    skip 'pwsh not installed — PowerShell AST gate skipped' unless PWSH
   end
 
   # Returns [parses?, error_report]
@@ -144,9 +144,12 @@ class UnitPowershellAstTest < Minitest::Test
             hyperv_username: 'test',
             hyperv_password: 'test')
 
+    # The offline connection cannot answer the version probe — its connect stub
+    # answers nil, and the probe dials through it — so the version rides the
+    # call explicitly, the way a caller on a live shell's cached probe would.
     assert_parses 'connect_vm_network_adapter by switch_id',
                   connect_offline.send(:build_pscall, '$NIC | Connect-VMNetworkAdapter -VMSwitch $Switch',
-                                       _to_json: false).join("\n")
+                                       _to_json: false, _ps_version: 5).join("\n")
     assert_parses 'DvdMedia.media_dance with media',
                   Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\a[1].iso'", request: 'set_vm_dvd_drive')
                                               .prepend("$VM = $null; $DVD = $null\n")
