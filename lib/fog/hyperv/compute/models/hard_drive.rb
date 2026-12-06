@@ -28,7 +28,7 @@ class Fog::Hyperv::Compute
     # @!attribute disk
     #   @return [Object] the attached physical disk
     attribute :disk
-    # attribute :is_deleted
+
     # @!attribute maximum_iops
     #   @return [Integer] the maximum number of IOPS allocated for this hard drive
     attribute :maximum_iops, type: :integer
@@ -45,10 +45,11 @@ class Fog::Hyperv::Compute
     #   @return [String] the name of the pool storing this hard drive's image
     attribute :pool_name
     # @!attribute support_persistent_reservations
-    #   @return [Boolean] if the underlying hard drive supports SCSI persistent reservations.
-    #     This should be set when multiple VMs share the same underlying disk.
-    attribute :support_persistent_reservations
-    # TODO? VM Snapshots?
+    #   @return [Boolean,nil] if the underlying hard drive supports SCSI
+    #     persistent reservations. This should be set when multiple VMs share
+    #     the same underlying disk. nil means the drive was never read through
+    #     the property — which destroy treats as unproven, not as absent.
+    attribute :support_persistent_reservations, type: :boolean
 
     attribute :allow_unverified_paths, type: :boolean
 
@@ -112,7 +113,7 @@ class Fog::Hyperv::Compute
           ),
           resource_pool_name: pool_name,
 
-          _return_fields: self.class.attributes - %i[allow_unverified_paths vhd]
+          _return_fields: self.class.attributes - %i[allow_unverified_paths]
         )
       )
     end
@@ -130,6 +131,13 @@ class Fog::Hyperv::Compute
         to_controller_type: changed!(:controller_type)
       }.compact
       changes[:path] = path if changed?(:path)
+      # The merge below re-anchors @old, so changed?(:path) is false by the
+      # end of this method — the capture is the only honest signal.
+      path_changed = changed?(:path)
+
+      # An unpersisted Vhd must exist on disk BEFORE Set-VMHardDiskDrive
+      # points the machine at it (create saves the vhd first; update does too).
+      associations[:vhd].save if associations[:vhd] && (!associations[:vhd].persisted? || associations[:vhd].dirty?)
 
       if changes.any?
         merge_attributes(
@@ -142,15 +150,14 @@ class Fog::Hyperv::Compute
             allow_unverified_paths: allow_unverified_paths,
 
             _always_include: changes.keys,
-            _return_fields: self.class.attributes - %i[allow_unverified_paths vhd]
+            _return_fields: self.class.attributes - %i[allow_unverified_paths]
           )
         )
       end
 
-      if associations[:vhd]
-        vhd.save if !vhd.persisted? || vhd.dirty?
-        associations[:vhd] = nil if changed?(:path)
-      end
+      # A path change leaves the old association behind — unless the vhd now
+      # IS the disk the path names.
+      associations[:vhd] = nil if path_changed && associations[:vhd]&.path != path
 
       self
     end
@@ -163,7 +170,7 @@ class Fog::Hyperv::Compute
         vm_id: vm_id,
         id: id,
 
-        _return_fields: self.class.attributes - %i[allow_unverified_paths vhd]
+        _return_fields: self.class.attributes - %i[allow_unverified_paths]
       )
       return unless data
 
@@ -174,6 +181,19 @@ class Fog::Hyperv::Compute
       return unless persisted?
 
       requires :id, :vm_id
+
+      # The refusal precedes every mutation, including the detach below: a
+      # caller who cannot get the file must not find the drive gone from the
+      # machine's configuration either. Detaching without the file destroys
+      # nothing, so it stays open with the flag unread; claiming the file is
+      # unshared is a separate claim, and only exactly false makes it.
+      if underlying && support_persistent_reservations != false
+        raise Fog::Hyperv::Errors::SharedDiskDeleteRefused,
+              'destroy(underlying: true) refuses a drive whose support_persistent_reservations ' \
+              "reads #{support_persistent_reservations.inspect}: true means several machines share this " \
+              'disk and deleting the file destroys a disk another running machine is reading, and nil ' \
+              'means the sharing state was never read, which is not a proof it is absent'
+      end
 
       service.remove_vm_hard_disk_drive computer_name: computer_name, vm_id: vm_id, id: id
       vhd.destroy if underlying && vhd?
