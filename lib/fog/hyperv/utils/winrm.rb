@@ -1,74 +1,108 @@
 # frozen_string_literal: true
 
-# rubocop:disable Metrics/ModuleLength
+require 'fog/json'
+require 'fog/hyperv/utils/ps_quote'
+require 'fog/hyperv/utils/shared_cache'
+require 'fog/hyperv/utils/winrm_connection'
+require 'fog/hyperv/utils/winrm_identity'
+require 'fog/hyperv/utils/winrm_shell'
+require 'digest'
 
 # WinRM helper methods
 module Fog::Hyperv::Utils::Winrm
+  include Fog::Hyperv::Utils::SharedCache
+  include Fog::Hyperv::Utils::WinrmConnection
+  include Fog::Hyperv::Utils::WinrmIdentity
+  include Fog::Hyperv::Utils::WinrmShell
+
   # Struct emulating a WinRM shell return
   LocalExecOutput = Struct.new(:stdout, :stderr, :exitcode)
 
-  # Check if the PowerShell version is newer than the value specified
-  # @param version [String] a semver version to check if powershell matches
-  # @returns [Boolean] is the running PowerShell newer than the given version
-  def ps_version?(version)
-    Gem::Version(version) >= Gem::Version("#{ps_version[:major]}.#{ps_version[:minor]}")
-  end
+  # PS 5.1 rejects `3>&2` as a parse error; these merge into stdout and ADVISORY_ROUTER pulls them out.
+  # PS 5.0+ is the floor — stream 6 and InformationRecord are 5.0 features — and
+  # the redirects are valid on every shell this gem supports.
+  STREAM_REDIRECTS = ' 3>&1 4>&1 5>&1 6>&1'
+
+  # Writes merged records to stderr via $Host.UI.WriteErrorLine; others pass through.
+  ADVISORY_ROUTER_HEAD = 'ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord] ' \
+                         '-or $_ -is [System.Management.Automation.VerboseRecord] ' \
+                         '-or $_ -is [System.Management.Automation.DebugRecord]'
+
+  ADVISORY_ROUTER_TAIL = ') ' \
+                         "{ $Host.UI.WriteErrorLine($_.GetType().Name.Replace('Record', '').ToUpper() + ': ' + $_.ToString()) } " \
+                         'else { $_ } }'
+
+  ADVISORY_ROUTER = "#{ADVISORY_ROUTER_HEAD} -or $_ -is " \
+                    '[System.Management.Automation.InformationRecord]' \
+                    "#{ADVISORY_ROUTER_TAIL}".freeze
+
+  # Matches a verb-noun cmdlet or a single-variable pipe, so the redirect binds to the last command.
+  CMDLET_SOURCE = /\A(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
 
   # Run a command on the Hyper-V system
   # @param cmd [String] the PowerShell command to execute
   # @param _skip_json [Boolean] should the return data be returned as-is, instead of being sent as JSON
   # @param _target_computer [String,nil] the computer to execute the command on, in case of clustering
+  # @param _operation_timeout [Integer,nil] a per-call WinRM operation window in seconds
+  # @param _retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] the options to call the command with
-  # @option options [Integer] _json_depth (1) the depth to limit the JSON object to on return
   # @return [Hash] the returned object from PowerShell
-  def run_cmd(cmd, _skip_json: false, _target_computer: nil, **options)
-    _json_depth = options.delete(:_json_depth) { 1 }
-
-    run_cmdlist([[cmd, options.dup]], skip_json: _skip_json, json_depth: _json_depth, target_computer: _target_computer)
+  def run_cmd(cmd, _skip_json: false, _target_computer: nil, _operation_timeout: nil, _retryable: true, # rubocop:disable Metrics/ParameterLists
+              **options)
+    run_cmdlist([[cmd, options.dup]],
+                skip_json: _skip_json,
+                target_computer: _target_computer,
+                operation_timeout: _operation_timeout,
+                retryable: _retryable)
   end
 
   # Run a list of commands on the Hyper-V system
   # @param commands [Array<Array(String,Hash)>] a list of commands with their arguments to run
   # @param skip_json [Boolean] should the return value be given as-is, instead of being sent as JSON
   # @param target_computer [String,nil] the computer to execute the command on, in case of clustering
-  # @param separate_calls [Boolean] should the commands be run separately
+  # @param operation_timeout [Integer,nil] a per-call operation window routed onto a long_operation_connection
+  # @param retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] additional options for the call
-  # @option options [Integer] json_depth (1) the depth to limit the JSON object to on return
-  def run_cmdlist(commands, skip_json: false, target_computer: nil, separate_calls: false, **options)
-    target_computer = [target_computer].flatten.compact
-    target_computer << '.' if target_computer.empty?
+  # The whole list is ONE joined script on the reused shell — `runs` counts
+  # returned round trips, so a lost response re-runs the joined script.
+  # One call addresses one machine: several target_computers used to answer
+  # with only the LAST machine's output, decoded once — fan out over the
+  # targets yourself, one call each.
+  def run_cmdlist(commands, skip_json: false, target_computer: nil, # rubocop:disable Metrics/ParameterLists
+                  operation_timeout: nil, retryable: true, **options)
+    raise ArgumentError, 'run_cmdlist needs at least one command' if commands.empty?
 
-    json_depth = options.delete(:json_depth) { 1 }
+    targets = [target_computer].flatten.compact
+    raise ArgumentError, "run_cmdlist addresses one machine; got #{targets.size} targets" if targets.size > 1
+
+    targets << '.' if targets.empty?
 
     Fog::Logger.debug "run_cmdlist given unknown meta-arguments: #{options.keys.join ', '}" if options.any?
 
     out = nil
-    target_computer.each do |computer|
-      connection(computer).shell(:powershell) do |shell|
-        # Avoid confirmation questions, abort early on errors
-        setup = [
-          "$ConfirmPreference = 'None'",
-          "$ErrorActionPreference = 'Stop'",
-          '$PSNativeCommandUseErrorActionPreference = $true'
-        ].join('; ')
-        shell.run setup
+    targets.each do |computer|
+      conn = connection(computer)
+      conn = long_operation_connection(conn, operation_timeout) if operation_timeout
+      # Build pscalls before shell claim: the version probe reuses a shell and would deadlock.
+      pscalls = commands.map.with_index do |(command, args), idx|
+        last = idx == commands.size - 1
+        build_pscall(command, _to_json: last && !skip_json, **args)
+      end
+      pscalls = [pscalls.join("\n")]
 
-        pscalls = commands.map.with_index do |(command, args), idx|
-          last = idx == commands.size - 1
-          build_pscall(command, _to_json: last && !skip_json, _json_depth: json_depth, **args)
-        end
-        pscalls = [pscalls.join("\n")] unless separate_calls
+      # One runspace per connection, reused.
+      with_reusable_shell(conn, retryable: retryable) do |run|
+        pscalls.each do |pscall|
+          script = Array(pscall).join("\n")
+          Fog::Logger.debug "PS; >>> \"#{script.split("\n").join("\n\t")}\""
 
-        pscalls.each do |cmd|
-          Fog::Logger.debug "PS; >>> \"#{cmd.split("\n").join("\n\t")}\""
-          out = shell.run cmd
+          out = run.call(script)
           Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
 
-          is_success = true
-          is_success = shell.run('$?').stdout.strip.downcase == 'true' if out.stderr.include? 'FullyQualifiedErrorId'
+          is_success = out.exitcode.zero? &&
+                       (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
 
-          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{cmd}") if
-            out.exitcode != 0 || !is_success
+          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{script}") unless is_success
         end
       end
     end
@@ -81,25 +115,17 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   # Perform a WQL query against the Hyper-V system
-  # @param query [String] the query to perform
+  # @param query [String] a complete WQL query to perform
   # @param _namespace [String] the namespace to perform the call in
-  # @param where [Hash] the WHERE arguments to add to the query
+  # @param where [Hash] rejected: WHERE arguments are no longer supported
   # @return [Hash] the return hash from the WQL query
   def run_wql(query, _namespace: 'root/virtualization/v2', **where)
-    args = Fog::Hyperv.camelize(where).reject { |k, v| v.nil? || v.is_a?(FalseClass) || k.to_s.start_with?('_') }.map do |k, v|
-      "#{k} = #{((v.is_a?(String) || v.to_s =~ /\s/) && v.inspect) || v}"
-    end
-
-    query = "#{query}#{" WHERE #{args.join ' AND '}" unless args.none?}"
+    raise ArgumentError, 'run_wql takes a complete query; WHERE arguments are not supported' if where.any?
 
     Fog::Logger.debug "WQL; in #{_namespace} >>> #{query}"
-    data =
-      if local?
-        raise NotImplementedError, 'Not implemented for local connection'
-        # run_cmd('Get-WmiObject', query:, namespace:, _return_fields: options.keys)
-      else
-        @connection.run_wql(query, "#{_namespace}/*")[:xml_fragment].first
-      end
+    # A transport that answers no xml_fragment answers nil: the callers treat a
+    # nil answer as an empty one (an absent row is a confident no, never a crash).
+    data = @connection.run_wql(query, "#{_namespace}/*")&.[](:xml_fragment)&.first
     Fog::Logger.debug "WQL; <<< #{data}"
 
     data
@@ -107,127 +133,119 @@ module Fog::Hyperv::Utils::Winrm
 
   private
 
-  def version
-    @version ||= begin
-      run_wql('SELECT Version FROM Win32_OperatingSystem', _namespace: 'root/cimv2')[:version]
-    rescue StandardError
-      run_cmd(
-        <<~CMD,
-          $VMMS = if ([environment]::Is64BitProcess) {
-            "$($env:SystemRoot)\\System32\\vmms.exe"
-          } else {
-            "$($env:SystemRoot)\\Sysnative\\vmms.exe"
-          }
-          (Get-Item $VMMS).VersionInfo.ProductVersion"
-        CMD
-        _skip_json: true,
-        _ps_version: 1
-      ).stdout.strip
-    end
-  end
-
   def ps_version
+    return @ps_version if @ps_version
+
+    ensure_host_discovered!
     @ps_version ||= run_cmd('$PSVersionTable.PSVersion', _ps_version: 1)
   end
 
   def build_pscall(command, _by_id: nil, _return_fields: nil, _always_include: [], **options)
     _ps_version = options.delete(:_ps_version) { ps_version[:major] }
     _to_json = options.delete(:_to_json) { true }
-    _json_depth = options.delete(:_json_depth) { 1 }
 
     pipeline = []
-    pipeline << "Where-Object {$_.id -eq '#{_by_id}'}" if _by_id
-    pipeline << "Select #{Fog::Hyperv.camelize([_return_fields].flatten).join ','}" if _return_fields
-    pipeline << "ConvertTo-Json -Compress#{" -Depth #{_json_depth}" if _json_depth}" if _to_json
+    pipeline << "Where-Object {$_.id -eq '#{Fog::Hyperv::Utils::PsQuote.escape(_by_id.to_s)}'}" if _by_id
+    # Fields ride single-quoted literals through PsQuote.
+    if _return_fields
+      fields = Fog::Hyperv.camelize([_return_fields].flatten)
+                          .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }
+                          .join(',')
+      pipeline << "Select #{fields}"
+    end
+    pipeline << 'ConvertTo-Json -Compress -Depth 1' if _to_json
 
     invalid_opts = options.select { |k, _| k.to_s.start_with? '_' }
     Fog::Logger.debug "build_pscall given unexpected meta-arguments: #{invalid_opts.keys.join ', '}" if invalid_opts.any?
 
     options.reject! { |k, _| k.to_s.start_with?('_') }
     options.reject! do |k, v|
-      !_always_include.include?(k) && (v.nil? || v.is_a?(FalseClass) || k.to_s.start_with?('_') || (v.is_a?(String) && v.empty?))
+      !_always_include.include?(k) && (v.nil? || v.is_a?(FalseClass) || (v.is_a?(String) && v.empty?))
     end
-    options = Fog::Hyperv.camelize(options.compact)
+    # Unclaimed nils/false are dropped above; claimed nils ride the JSON
+    # round-trip to bind as $null.
+    options = Fog::Hyperv.camelize(options)
 
     command += ' @Args' unless command.include? '@Args'
+    # Redirect + router ride the cmdlet call; advisory extraction precedes the pipeline.
+    if CMDLET_SOURCE.match?(command.sub(/ @Args\z/, ''))
+      command += STREAM_REDIRECTS
+      pipeline.unshift(ADVISORY_ROUTER)
+    end
     pipeline = [command] + pipeline
     Fog::Hyperv::Utils::Powershell.build_call(pipeline.join(' | '), options, _ps_version: _ps_version)
   end
 
-  def connection(host)
-    existing = @connections.find do |c_host, c_connection|
-      c_host.downcase.start_with?(host.downcase) ||
-        URI(c_connection.instance_variable_get(:@connection_opts)[:endpoint]).host.downcase.start_with?(host.downcase)
-    end
+  # True when a dotless name addresses the machine a registered host is on.
+  def host_matches?(wanted, registered_host)
+    return true if registered_host == wanted
+    return false if %w[. localhost].include?(registered_host) || wanted.include?('.')
 
-    if existing
-      @connections[host] = existing unless @connections.key? host
-      return existing.last
-    end
-
-    if %w[. localhost].include? host
-      endpoint = @hyperv_endpoint
-    else
-      # TODO: Support non-standard endpoints for additional hosts
-      unless host.include? '.'
-        host = run_cmd("[System.Net.Dns]::GetHostByName(#{host.inspect})", _return_fields: :host_name, _ps_version: 1)[:host_name]
-      end
-      endpoint = "http://#{host}:5985/wsman"
-    end
-
-    existing = @connections.find do |_, c_connection|
-      c_connection.instance_variable_get(:@connection_opts)[:endpoint] == endpoint
-    end
-
-    if existing
-      @connections[host] = existing unless @connections.key? host
-      return existing.last
-    end
-
-    connect(endpoint)
+    registered_host.split('.').first == wanted && !Fog::Hyperv::Utils::HostInput.ip_literal?(registered_host)
   end
 
-  def connect(endpoint = nil)
-    endpoint ||= @hyperv_endpoint
-    fqdn = URI.parse(endpoint).host
+  # True only when the machine behind a name is known to answer on it.
+  def endpoint_in_endpoint_set?(name)
+    return false unless name.is_a?(String) && !name.strip.empty?
 
-    require 'winrm'
+    wanted = name.strip.downcase
+    return true if %w[. localhost].include?(wanted)
 
-    opts = {
-      endpoint: endpoint,
-      transport: @hyperv_transport,
-      user: @hyperv_username,
-      password: @hyperv_password,
-      realm: @hyperv_realm,
-      no_ssl_peer_verification: true
-    }
-
-    Fog::Logger.debug "Creating WinRM connection with #{opts.merge password: '<REDACTED>'}"
-    connection = WinRM::Connection.new opts
-    connection.logger.level = :error
-    @connections[fqdn] = connection
-
-    # Add the local host's names to the connection
-    begin
-      hostname = run_cmd('$env:computerName', _target_computer: fqdn, _skip_json: true, _ps_version: 1).stdout.downcase.strip
-      @connections[hostname] ||= connection
-      fqdn = run_cmd(
-        '[System.Net.Dns]::GetHostByName(($env:computerName)).Hostname',
-        _target_computer: fqdn,
-        _skip_json: true,
-        _ps_version: 1
-      ).stdout.downcase.strip
-      @connections[fqdn] ||= connection
+    unless @hyperv_endpoint.nil?
+      endpoint_host = URI.parse(@hyperv_endpoint.to_s).host.to_s.downcase
+      return true if host_matches?(wanted, endpoint_host)
     end
 
-    if endpoint == @hyperv_endpoint
-      @connection = connection
-      @connections['.'] = connection
-      @connections['localhost'] = connection
-      @local_hostname = hostname
-    end
+    @connections.each do |c_host, c_connection|
+      next if c_host.nil?
+      return true if host_matches?(wanted, c_host.to_s.downcase)
 
-    connection
+      pair_host = URI(connection_endpoint(c_connection).to_s).host.to_s.downcase
+      next if pair_host.empty?
+      return true if host_matches?(wanted, pair_host)
+    end
+    allowed_cluster_member?(wanted)
+  rescue URI::Error
+    false
+  end
+
+  # For a clustered endpoint, admits the cluster's own member list (read once).
+  def allowed_cluster_member?(wanted)
+    return false unless supports_clusters?
+
+    names = @cluster_node_names ||= discover_cluster_node_names
+    Array(names).any? do |node|
+      host_matches?(wanted, node) || (!endpoint_domain.nil? && host_matches?(wanted, "#{node}.#{endpoint_domain}"))
+    end
+  end
+
+  def endpoint_domain
+    host = URI.parse(@hyperv_endpoint.to_s).host.to_s
+    suffix = host.include?('.') ? host.split('.', 2).last : nil
+    suffix unless Fog::Hyperv::Utils::HostInput.ip_literal?(host)
+  rescue URI::Error
+    nil
+  end
+
+  # The cluster's node names, read from the already-authorized endpoint.
+  def discover_cluster_node_names
+    nodes = run_cmd('Get-ClusterNode', _return_fields: %i[name])
+    Array(nodes).map { |node| node[:name].to_s.strip.downcase }.reject(&:empty?)
+  rescue StandardError => e
+    Fog::Logger.debug "cluster node admission read failed: #{e.message}"
+    nil
+  end
+
+  def refuse_unknown_host!(host)
+    raise Fog::Hyperv::Errors::PSError.new(
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
+        '',
+        "Refusing to connect to #{host.inspect}: it is neither the configured endpoint, nor one " \
+        'of the names registered for it, nor a node under either. A client connects only to the ' \
+        'endpoint it was configured with and the names discovered for that endpoint.',
+        1
+      ),
+      'When connecting to a host outside the configured endpoint set'
+    )
   end
 end
-# rubocop:enable Metrics/ModuleLength
