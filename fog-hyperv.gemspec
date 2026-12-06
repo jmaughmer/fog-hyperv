@@ -21,13 +21,16 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency 'fog-core', '~> 2'
   spec.add_dependency 'fog-json', '~> 1'
+  spec.add_dependency 'logging', '~> 2'
   spec.add_dependency 'winrm', '~> 2'
 
   spec.add_development_dependency 'minitest'
   spec.add_development_dependency 'minitest-mock'
   spec.add_development_dependency 'minitest-reporters', '>= 1.8.0'
   spec.add_development_dependency 'rake'
-  spec.add_development_dependency 'rubocop'
-  spec.add_development_dependency 'rubocop-minitest'
-  spec.add_development_dependency 'rubocop-rake'
+  # Pinned minor: the `# rubocop:disable-next` directives are statement-scoped
+  # only on rubocop >= 1.90, and NewCops: enable makes the cop set version-sensitive.
+  spec.add_development_dependency 'rubocop', '~> 1.93.0'
+  spec.add_development_dependency 'rubocop-minitest', '~> 0.41.0'
+  spec.add_development_dependency 'rubocop-rake', '~> 0.7.0'
 end
