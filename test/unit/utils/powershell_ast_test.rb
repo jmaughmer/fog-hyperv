@@ -110,6 +110,19 @@ class UnitPowershellAstTest < Minitest::Test
     assert_parses 'NicConvert.build_script with no caller-named switch',
                   Fog::Hyperv::Utils::NicConvert.build_script(id: 'Microsoft:1', switch_name: nil)
                                                 .prepend("$VM = $null\n")
+    # The connect-by-id command rides the variable the script binds, rendered
+    # through the same composer that ships it (skip_json: no JSON tail).
+    connect_offline = Class.new(Fog::Hyperv::Compute::Real) do
+      def connect(_endpoint = nil)
+        nil
+      end
+    end.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+            hyperv_username: 'test',
+            hyperv_password: 'test')
+
+    assert_parses 'connect_vm_network_adapter by switch_id',
+                  connect_offline.send(:build_pscall, '$NIC | Connect-VMNetworkAdapter -VMSwitch $Switch',
+                                       _to_json: false).join("\n")
     assert_parses 'DvdMedia.media_dance with media',
                   Fog::Hyperv::Utils::DvdMedia.media_dance("'C:\\VMs\\a[1].iso'", request: 'set_vm_dvd_drive')
                                               .prepend("$VM = $null; $DVD = $null\n")

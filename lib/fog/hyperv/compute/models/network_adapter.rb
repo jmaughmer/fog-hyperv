@@ -145,7 +145,7 @@ class Fog::Hyperv::Compute
         new_switch_id = switch.id
         new_switch_name = switch.name
       else
-        new_switch_id = switch if switch.is_a?(String) && switch =~ Fog::Hyperv::GUID
+        new_switch_id = switch if switch.is_a?(String) && switch =~ /\A#{Fog::Hyperv::GUID}\z/i
         new_switch_name = switch unless new_switch_id
       end
       options[:management_os] = true if is_management_os
@@ -381,8 +381,17 @@ class Fog::Hyperv::Compute
       selector = attributes.slice(:computer_name, :vm_id, :id).compact
       selector[:management_os] = true if is_management_os
 
-      if switch_name || switch_id
-        service.connect_vm_network_adapter(**selector, switch_name: switch_name, switch_id: switch_id)
+      name = switch_name.to_s
+      if changed?(:switch_name) && !changed?(:switch_id) && !name.empty?
+        # A name-only edit still carries the OLD switch's id: only the changed
+        # name identifies where the NIC should go, and connecting by the stale
+        # id would silently ignore the edit.
+        service.connect_vm_network_adapter(**selector, switch_name: switch_name)
+        self.switch_id = nil
+      elsif switch_id
+        service.connect_vm_network_adapter(**selector, switch_id: switch_id)
+      elsif !name.empty?
+        service.connect_vm_network_adapter(**selector, switch_name: switch_name)
       else
         service.disconnect_vm_network_adapter(**selector)
       end

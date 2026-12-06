@@ -103,5 +103,47 @@ class UnitNetworkAdapterIntentTest < Minitest::Test
     assert_equal 'NEW-1', connect[:id]
     assert_equal 'GUID-C', connect[:switch_id], 'the caller GUID beats the row the convert answered'
   end
+
+  def loaded_on_switch(service, **over)
+    Fog::Hyperv::Compute::NetworkAdapter.new(service: service,
+                                             id: 'NIC-1',
+                                             vm_id: 'VM-1',
+                                             computer_name: 'HOST01.example.com',
+                                             is_management_os: false,
+                                             name: 'Network Adapter',
+                                             is_legacy: false,
+                                             switch_name: 'OldSwitch',
+                                             switch_id: 'GUID-B',
+                                             **over)
+  end
+
+  def test_a_caller_changed_switch_name_connects_by_name_and_drops_the_stale_id
+    service = TestSupport::RecordingNicService.new
+    nic = loaded_on_switch(service)
+    nic.switch_name = 'NewSwitch'
+    nic.update
+
+    connect = args_for(service, :connect)
+
+    refute_nil connect, 'a switch_name edit must still connect'
+    assert_equal 'NewSwitch', connect[:switch_name]
+    refute connect.key?(:switch_id),
+           'the stored id still names the OLD switch; only the changed name identifies the new one'
+    assert_nil nic.switch_id, 'the stale id is cleared once the name connect lands'
+  end
+
+  def test_clearing_both_switch_selectors_disconnects_the_adapter
+    service = TestSupport::RecordingNicService.new
+    nic = loaded_on_switch(service)
+    nic.switch_name = nil
+    nic.switch_id = nil
+    nic.update
+
+    disconnect = args_for(service, :disconnect)
+
+    refute_nil disconnect, 'an adapter cleared of both selectors is disconnected, not reconnected'
+    assert_equal 'NIC-1', disconnect[:id]
+    assert_equal 'VM-1', disconnect[:vm_id]
+  end
   # rubocop:enable Minitest/MultipleAssertions
 end

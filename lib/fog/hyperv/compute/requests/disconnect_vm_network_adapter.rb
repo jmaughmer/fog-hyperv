@@ -19,7 +19,7 @@ class Fog::Hyperv::Compute
       end
       cmdlist << ['$NIC | Disconnect-VMNetworkAdapter', options]
 
-      run_cmdlist(commands, skip_json: true, target_computer: computer_name)
+      run_cmdlist(cmdlist, skip_json: true, target_computer: computer_name)
     end
   end
 

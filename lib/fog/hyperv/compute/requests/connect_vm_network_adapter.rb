@@ -23,7 +23,7 @@ class Fog::Hyperv::Compute
         options.delete :switch_name
         cmdlist += [
           ['$Switch = Get-VMSwitch', { id: switch_id }],
-          ['$NIC | Connect-VMNetworkAdapter -VMSwitch @Switch', options]
+          ['$NIC | Connect-VMNetworkAdapter -VMSwitch $Switch', options]
         ]
       else
         switch_name = options.delete :switch_name
