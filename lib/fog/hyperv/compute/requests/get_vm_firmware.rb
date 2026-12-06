@@ -14,8 +14,13 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
+    # Real requires vm_id and answers one firmware row per VM; the mock
+    # filters on the same key (the fixture rows carry VMId) instead of a
+    # vm_name the models never send.
     def get_vm_firmware(**args)
-      handle_mock_response(args).find { |b| b[:vm_name].casecmp(args[:vm_name]).zero? }
+      requires args, :vm_id
+
+      handle_mock_response(**args).find { |b| b[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero? }
     end
   end
 end
