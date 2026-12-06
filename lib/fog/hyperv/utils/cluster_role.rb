@@ -105,7 +105,18 @@ module Fog
             end
 
             lowered = name.downcase
-            [lowered, lowered[0, NETBIOS_MAX_LENGTH]]
+            # $env:COMPUTERNAME is never an IP: an address candidate is a wrong
+            # kind of name, not a hostname to truncate.
+            if Fog::Hyperv::Utils::HostInput.ip_literal?(lowered)
+              raise ArgumentError,
+                    "expected_node must be a hostname, not an IP address: #{candidate.inspect} " \
+                    'cannot name a cluster node ($env:COMPUTERNAME is never an IP)'
+            end
+
+            # An FQDN matches under its full form AND its short label: a node's
+            # COMPUTERNAME is the label, never the dotted form.
+            short = lowered.split('.').first
+            [lowered, short, short[0, NETBIOS_MAX_LENGTH]]
           end
           candidates = candidates.uniq
 

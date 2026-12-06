@@ -9,6 +9,8 @@ class Fog::Hyperv::Compute
     get_method :get_cluster_shared_volume
 
     def get(name, **filters)
+      raise ArgumentError, 'Must provide a name' if name.nil? || name.to_s.strip.empty?
+
       super(name: name, **filters)
     end
   end

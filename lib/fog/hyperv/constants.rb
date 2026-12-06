@@ -12,6 +12,12 @@ module Fog::Hyperv
   # Canonical whole-string GUID identity shape (anchored, version-free).
   GUID_SHAPE = /\A#{GUID}\z/
 
+  # The VMId a REAL management-OS adapter carries: Hyper-V answers the
+  # management adapter's VMId as the all-zero GUID — truthy and present — so
+  # a request that branches on vm_id alone dials Get-VM with it. Requests
+  # that route VM-vs-management treat it as the management marker.
+  MANAGEMENT_OS_VM_ID = '00000000-0000-0000-0000-000000000000'
+
   # General enum for on/off toggles as used by Hyper-V
   #
   # @note Defined by Microsoft.HyperV.PowerShell.OnOffState

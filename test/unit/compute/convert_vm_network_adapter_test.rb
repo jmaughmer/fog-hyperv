@@ -261,6 +261,27 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
       call
     end
   end
+
+  # The retry loop that works around stale -Passthru objects must clear the
+  # carry error on success: attempt 1 failing and attempt 2 landing used to
+  # leave $fogCarryErr set, and the restore report named a failure that had
+  # already been repaired.
+  def test_a_successful_retry_clears_the_carry_error
+    @client.verdict = ROW_JSON
+    call
+
+    reset_at = script.index('$fogCarryErr = $null')
+
+    assert reset_at, 'the retry loop clears the carry error on success'
+
+    err_set_at = script.index('$fogCarryErr = $_.Exception.Message')
+
+    assert_operator reset_at, :<, err_set_at, 'the reset rides the try, the assignment the catch'
+
+    success_break_at = script.index('break', reset_at)
+
+    assert_operator reset_at, :<, success_break_at, 'the reset precedes the success break'
+  end
   # rubocop:enable Minitest/MultipleAssertions
 end
 

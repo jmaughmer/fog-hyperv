@@ -62,7 +62,7 @@ class UnitNetworkAdapterIntentTest < Minitest::Test
 
     assert_equal 'NEW-1', args_for(service, :set_vlan)[:id],
                  'the caller VLAN describes the new adapter and saves against its id'
-    assert_equal 200, args_for(service, :set_vlan)[:access_vlan_id]
+    assert_equal 200, args_for(service, :set_vlan)[:vlan_id]
   end
 
   def test_a_clean_vlan_association_is_dropped_after_the_convert

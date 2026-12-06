@@ -245,10 +245,9 @@ module Fog::Hyperv::Utils::Winrm
   # True when a dotless name addresses the machine a registered host is on.
   def host_matches?(wanted, registered_host)
     return true if registered_host == wanted
-
     return false if %w[. localhost].include?(registered_host) || wanted.include?('.')
 
-    registered_host.split('.').first == wanted
+    registered_host.split('.').first == wanted && !Fog::Hyperv::Utils::HostInput.ip_literal?(registered_host)
   end
 
   # True only when the machine behind a name is known to answer on it.
@@ -286,10 +285,10 @@ module Fog::Hyperv::Utils::Winrm
     end
   end
 
-  # The domain suffix the configured endpoint carries; nil for IP or unqualified.
   def endpoint_domain
     host = URI.parse(@hyperv_endpoint.to_s).host.to_s
-    host.include?('.') ? host.split('.', 2).last : nil
+    suffix = host.include?('.') ? host.split('.', 2).last : nil
+    suffix unless Fog::Hyperv::Utils::HostInput.ip_literal?(host)
   rescue URI::Error
     nil
   end

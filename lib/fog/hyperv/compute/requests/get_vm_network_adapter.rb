@@ -6,9 +6,14 @@ class Fog::Hyperv::Compute
       requires_one options, :vm_id, :all, :management_os
 
       id = options.delete :id
-      if options[:vm_id]
-        vm_id = options.delete :vm_id
-        options.delete :management_os
+      management_os = options.delete :management_os
+      vm_id = options.delete :vm_id
+
+      # Management routes first: a real management adapter carries the
+      # all-zero VMId truthy, so branching on vm_id alone dials Get-VM with it.
+      if management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
+        run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, management_os: true, **options
+      elsif vm_id
         options.delete :all
         run_cmdlist(
           [
@@ -18,7 +23,6 @@ class Fog::Hyperv::Compute
           target_computer: computer_name
         )
       else
-        options.delete :management_os if options[:all]
         run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, **options
       end
     end

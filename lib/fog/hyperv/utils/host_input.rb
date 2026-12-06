@@ -24,6 +24,16 @@ module Fog
             SAFE_HOST_SHAPE.match?(value)
         end
 
+        # An IP literal — dotted-quad IPv4, or a bracketed IPv6 the way a URI's
+        # host carries it. Domain-suffix or short-name logic against an IP is a
+        # category error: $env:COMPUTERNAME is never an IP, and "51.100.10" is
+        # no one's domain.
+        IP_LITERAL_SHAPE = /\A(?:\[[0-9A-Fa-f:]+\]|[0-9]{1,3}(?:\.[0-9]{1,3}){3})\z/
+
+        def ip_literal?(value)
+          value.is_a?(String) && IP_LITERAL_SHAPE.match?(value)
+        end
+
         # One host name, returned as given; the value is quoted, never interpolated.
         def validate_host_input!(value, request)
           return value if valid_host_input?(value)

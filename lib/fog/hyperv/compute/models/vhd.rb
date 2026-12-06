@@ -88,6 +88,9 @@ class Fog::Hyperv::Compute
       end
 
       requires_one :path, :disk_number
+      # Every New-VHD set needs -Path: a disk_number-only create misses it,
+      # and the source-disk sets refuse -SizeBytes outright.
+      requires :path if disk_number
 
       attrs = {
         source_disk: disk_number,
@@ -98,15 +101,21 @@ class Fog::Hyperv::Compute
       when :Dynamic
         attrs[:dynamic] = true
         requires :size unless disk_number
+        attrs[:size_bytes] = size unless disk_number
       when :Differencing
         requires :parent_path
         attrs[:differencing] = true
         attrs[:parent_path] = parent_path
         attrs.delete :source_disk
         attrs.delete :logical_sector_size_bytes
+        # The Differencing set takes an OPTIONAL -SizeBytes: omit it to
+        # inherit the parent's sizing. The raw hash is the honest signal —
+        # the reader synthesizes the 32 GiB default for unpersisted models.
+        attrs[:size_bytes] = size if attributes[:size]
       when :Fixed
         attrs[:fixed] = true
         requires :size unless disk_number
+        attrs[:size_bytes] = size unless disk_number
       else
         raise "Invalid VHD type #{vhd_type.inspect}, must be :Dynamic, :Fixed, or :Differencing"
       end
@@ -117,7 +126,6 @@ class Fog::Hyperv::Compute
 
           path: path,
           block_size_bytes: block_size,
-          size_bytes: size,
           **attrs,
 
           _return_fields: self.class.attributes - %i[basename]
@@ -248,9 +256,12 @@ class Fog::Hyperv::Compute
     end
 
     def vhd_ext
-      ext = vhd_format&.downcase || 'vhdx'
-      ext = 'vhds' if ext.downcase == 'vhdset'
-      ext = 'vhdx' if ext.downcase == 'unknown'
+      # vhd_format is a hypervenum SYMBOL: downcase alone yields a Symbol,
+      # and Symbol == String is always false — the comparisons only work on
+      # the string form.
+      ext = (vhd_format&.to_s || 'vhdx').downcase
+      ext = 'vhds' if ext == 'vhdset'
+      ext = 'vhdx' if ext == 'unknown'
       ext
     end
   end

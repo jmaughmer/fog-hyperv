@@ -412,6 +412,35 @@ class UnitClusterRoleTest < Minitest::Test
     assert_equal 1, guard.scan("'cluster1'").size, 'a repeated candidate is listed once'
   end
 
+  # An FQDN matches under its short label too: a node's $env:COMPUTERNAME is
+  # the label, never the dotted form — and never the dotted form truncated to
+  # 15 chars, which is what the old candidate list produced.
+  def test_the_node_guard_expands_an_fqdn_to_its_short_label
+    guard = subject.build_node_identity_guard('hv01.example.com')
+
+    assert_includes guard, "'hv01'"
+    assert_includes guard, "'hv01.example.com'"
+    refute_includes guard, "'hv01.example.co'",
+                    'the truncated dotted form names no node'
+  end
+
+  def test_the_node_guard_expands_a_long_fqdn_to_the_truncated_short_label
+    guard = subject.build_node_identity_guard('longhostname1234.example.com')
+
+    assert_includes guard, "'longhostname123'"
+    assert_includes guard, "'longhostname1234'"
+  end
+
+  # $env:COMPUTERNAME is never an IP: an address candidate is the wrong kind
+  # of name, refused rather than truncated into a bogus candidate.
+  def test_the_node_guard_refuses_an_ip_literal
+    ['198.51.100.10', ['cluster1', '192.0.2.5']].each do |bad|
+      assert_raises(ArgumentError, "expected #{bad.inspect} to be refused") do
+        subject.build_node_identity_guard(bad)
+      end
+    end
+  end
+
   def test_the_node_guard_refuses_invalid_or_empty_names
     ['bad;name', '', ' ', ['ok', 'bad name'], []].each do |bad|
       assert_raises(ArgumentError, "expected #{bad.inspect} to be refused") do

@@ -232,6 +232,10 @@ module Fog
                   if ($null -eq $fogFresh) { throw 'the restored legacy adapter could not be re-read by Id' }
                   & $fogApplyVlan $fogFresh
                   & $fogApplyGuards $fogFresh $true
+                  # A retry that succeeds clears the error: the loop's whole
+                  # point is that an earlier attempt's failure is stale the
+                  # moment a later one lands.
+                  $fogCarryErr = $null
                   break
                 } catch {
                   $fogCarryErr = $_.Exception.Message

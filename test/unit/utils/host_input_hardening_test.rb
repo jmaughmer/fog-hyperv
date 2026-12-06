@@ -269,4 +269,18 @@ class UnitHostInputHardeningTest < Minitest::Test
       assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_host: host) }
     end
   end
+
+  # The IP-literal predicate the endpoint's domain logic and the cluster-node
+  # guard share: dotted-quad IPv4 and bracketed IPv6 are addresses — they
+  # carry no domain suffix and answer for no short name.
+  def test_the_ip_literal_predicate_knows_addresses_from_names
+    host_input = Fog::Hyperv::Utils::HostInput
+
+    assert host_input.ip_literal?('198.51.100.10')
+    assert host_input.ip_literal?('[2001:db8::1]')
+    refute host_input.ip_literal?('hv01.example.com')
+    refute host_input.ip_literal?('hv01')
+    refute host_input.ip_literal?('')
+    refute host_input.ip_literal?(nil)
+  end
 end

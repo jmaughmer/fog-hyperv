@@ -131,6 +131,13 @@ class Fog::Hyperv::Compute
         to_controller_type: changed!(:controller_type)
       }.compact
       changes[:path] = path if changed?(:path)
+      # The merge below re-anchors @old, so changed?(:path) is false by the
+      # end of this method — the capture is the only honest signal.
+      path_changed = changed?(:path)
+
+      # An unpersisted Vhd must exist on disk BEFORE Set-VMHardDiskDrive
+      # points the machine at it (create saves the vhd first; update does too).
+      associations[:vhd].save if associations[:vhd] && (!associations[:vhd].persisted? || associations[:vhd].dirty?)
 
       if changes.any?
         merge_attributes(
@@ -148,10 +155,9 @@ class Fog::Hyperv::Compute
         )
       end
 
-      if associations[:vhd]
-        vhd.save if !vhd.persisted? || vhd.dirty?
-        associations[:vhd] = nil if changed?(:path)
-      end
+      # A path change leaves the old association behind — unless the vhd now
+      # IS the disk the path names.
+      associations[:vhd] = nil if path_changed && associations[:vhd]&.path != path
 
       self
     end
