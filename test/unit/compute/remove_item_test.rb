@@ -120,7 +120,7 @@ class UnitRemoveItemTest < Minitest::Test
     assert_equal 'C:\VMs\web[12]\disk.vhdx', opts[:literal_path]
   end
 
-  # N4: the validated path is this request's promise. The old ordering placed
+  # The validated path is this request's promise. The old ordering placed
   # **options last, so a caller splatting literal_path: re-pointed the
   # validated path at anything; now the fixed pair rides last and the caller's
   # extra names never reach the wire.
