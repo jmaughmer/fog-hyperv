@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # A cluster known to Hyper-V
-  #
-  # This model is read-only and strictly informative
+  # A cluster known to Hyper-V. Read-only and strictly informative.
   class Cluster < Fog::Hyperv::Model
     # @!attribute [r] id
     #   @return [String] the GUID of the cluster
@@ -19,32 +17,31 @@ class Fog::Hyperv::Compute
     #   @return [String] the name of the cluster
     attribute :name, type: :string
 
-    # @!attribute [r] hosts
-    #   @return [Array<Host>] the list of hosts in the cluster
-    def hosts
+    # @return [Array<ClusterNode>] the cluster's view of its nodes, down ones included.
+    def nodes
       return [] unless persisted?
 
-      cluster_nodes.map { |n| service.hosts.get(n[:name]) }
+      requires :id
+      service.cluster_nodes.all(id: id)
+    end
+
+    # @return [Array<ClusterSharedVolume>] this cluster's CSVs, where VM disks must live.
+    def shared_volumes
+      return [] unless persisted?
+
+      requires :id
+      service.cluster_shared_volumes.all(id: id)
     end
 
     # Reload the cluster information from Hyper-V
     def reload
       requires :id
 
-      data = service.get_cluster id: id, _return_fields: self.class.attributes
+      data = [service.get_cluster(id: id, _return_fields: self.class.attributes)].flatten.compact
+      data = data.find { |cluster| cluster[:id] == id } || data.first
       return unless data
 
-      merge_attributes(data.attributes)
-    end
-
-    private
-
-    def cluster_nodes
-      return [] unless persisted?
-
-      requires :id
-
-      [service.get_cluster_node(id: id, _return_fields: %i[name])].flatten
+      merge_attributes(data)
     end
   end
 end
