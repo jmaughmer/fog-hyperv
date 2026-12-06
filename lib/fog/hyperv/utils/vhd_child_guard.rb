@@ -16,6 +16,7 @@ module Fog
             $fogKids = @()
             $fogUnread = @()
             $fogFiles = @()
+            $fogTargetNorm = $fogTarget -replace '^\\\\\\\\\\?\\\\', ''
             try {
               $fogExt = @(#{list})
               $fogAll = @(Get-ChildItem -LiteralPath $fogDir -File -ErrorAction Stop)
@@ -24,10 +25,16 @@ module Fog
               $fogUnread += ('folder listing failed: ' + $_.Exception.Message)
             }
             foreach ($fogFile in $fogFiles) {
-              if ($fogFile.FullName -eq $fogTarget) { continue }
+              if ($fogFile.FullName -eq $fogTargetNorm) { continue }
               try {
                 $fogVhd = Get-VHD -Path $fogFile.FullName -ErrorAction Stop
-                if ($fogVhd.ParentPath -eq $fogTarget) { $fogKids += $fogFile.FullName }
+                # A disk with no parent is not a child; one with a parent is
+                # compared after the verbatim prefix both sides may carry is
+                # stripped, so a differently-spelled path cannot fail open.
+                if ($fogVhd.ParentPath) {
+                  $fogParent = $fogVhd.ParentPath -replace '^\\\\\\\\\\?\\\\', ''
+                  if ($fogParent -eq $fogTargetNorm) { $fogKids += $fogFile.FullName }
+                }
               } catch {
                 $fogUnread += $fogFile.FullName
               }

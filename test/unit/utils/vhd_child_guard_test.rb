@@ -34,7 +34,7 @@ class UnitVhdChildGuardTest < Minitest::Test
   end
 
   def test_the_target_never_scans_itself
-    skip = script.index('if ($fogFile.FullName -eq $fogTarget) { continue }')
+    skip = script.index('if ($fogFile.FullName -eq $fogTargetNorm) { continue }')
 
     refute_nil skip, 'the target would otherwise match its own ParentPath on shared-storage shapes'
     assert_operator skip, :<, script.index('Get-VHD'),
@@ -46,6 +46,25 @@ class UnitVhdChildGuardTest < Minitest::Test
     assert_includes script, '$fogUnread = @()'
     assert_includes script, '$fogDir'
     assert_includes script, '$fogTarget'
-    assert_includes script, 'if ($fogVhd.ParentPath -eq $fogTarget) { $fogKids += $fogFile.FullName }'
+    assert_includes script, 'if ($fogParent -eq $fogTargetNorm) { $fogKids += $fogFile.FullName }'
+  end
+
+  # The child test compares spellings, not just paths: a parent reported
+  # with the verbatim prefix, or a target carrying it, must still meet.
+  # A disk that answers no parent is not a child — and never compared.
+  def test_both_sides_are_normalized_before_the_child_comparison
+    # The PS literal the guard normalizes with: the verbatim prefix spelled
+    # as a regex — five backslashes, a question mark, two.
+    prefix_regex = "'^#{'\\' * 5}?#{'\\' * 2}'"
+
+    assert_includes script, "$fogTargetNorm = $fogTarget -replace #{prefix_regex}, ''",
+                    'the target is normalized once, before the walk'
+    assert_includes script, "$fogParent = $fogVhd.ParentPath -replace #{prefix_regex}, ''",
+                    'the reported parent is normalized before it meets the target'
+    assert_includes script, 'if ($fogVhd.ParentPath) {',
+                    'a disk with no parent answers no child'
+    assert_equal 2, script.scan('-replace').size, 'exactly the target and the reported parent are normalized'
+    refute_match(/ParentPath -eq \$fogTarget/, script,
+                 'the raw exact-equality compare is gone: it fails open on a prefixed spelling')
   end
 end
