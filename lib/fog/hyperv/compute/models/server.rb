@@ -1,93 +1,26 @@
 # frozen_string_literal: true
 
 require 'fog/compute/models/server'
+require 'fog/hyperv/compute/models/server_cluster'
+require 'fog/hyperv/compute/models/server_display'
+require 'fog/hyperv/compute/models/server_paths'
+require 'fog/hyperv/compute/models/server_removal'
 
 class Fog::Hyperv::Compute
-  # rubocop:disable Metrics/ClassLength
-
   # A Hyper-V VM
   class Server < Fog::Compute::Server
     extend Fog::Hyperv::ModelExtends
     include Fog::Hyperv::ModelIncludes
+    include Fog::Hyperv::Compute::ServerCluster
+    include Fog::Hyperv::Compute::ServerDisplay
+    include Fog::Hyperv::Compute::ServerPaths
+    include Fog::Hyperv::Compute::ServerRemoval
 
-    # rubocop:disable Layout/HashAlignment
-
-    # VM runtime state
-    #
-    # @note Defined by Microsoft.HyperV.PowerShell.VMState
-    VM_STATE_ENUM_VALUES = {
-      Other:              1,
-      Running:            2,
-      Off:                3,
-      Stopping:           4,
-      Saved:              6,
-      Paused:             9,
-      Starting:           10,
-      Reset:              11,
-      Saving:             32_773,
-      Pausing:            32_776,
-      Resuming:           32_777,
-      FastSaved:          32_779,
-      FastSaving:         32_780,
-      ForceShutdown:      32_781,
-      ForceReboot:        32_782,
-      Hibernated:         32_783,
-      ComponentServicing: 32_784,
-      RunningCritical:    32_785,
-      OffCritical:        32_786,
-      StoppingCritical:   32_787,
-      SavedCritical:      32_788,
-      PausedCritical:     32_789,
-      StartingCritical:   32_790,
-      ResetCritical:      32_791,
-      SavingCritical:     32_792,
-      PausingCritical:    32_793,
-      ResumingCritical:   32_794,
-      FastSavedCritical:  32_795,
-      FastSavingCritical: 32_796
-    }.freeze
-
-    # VM object status
-    #
-    # @note Defined by Microsoft.HyperV.PowerShell.VMOperationalStatus
-    VM_STATUS_ENUM_VALUES = {
-      Ok:                        2,
-      Degraded:                  3,
-      PredictiveFailure:         5,
-      InService:                 11,
-      Dormant:                   15,
-      SupportingEntityInError:   16,
-      CreatingSnapshot:          32_768,
-      ApplyingSnapshot:          23_769,
-      DeletingSnapshot:          32_770,
-      WaitingToStart:            32_771,
-      MergingDisks:              32_772,
-      ExportingVirtualMachine:   32_773,
-      MigratingVirtualMachine:   32_774,
-      BackingUpVirtualMachine:   32_776,
-      ModifyingUpVirtualMachine: 32_777,
-      StorageMigrationPhaseOne:  32_778,
-      StorageMigrationPhaseTwo:  32_779,
-      MigratingPlannedVm:        32_780,
-      CheckingCompatibility:     32_781,
-      ApplicationCriticalState:  32_782,
-      CommunicationTimedOut:     32_783,
-      CommunicationFailed:       32_784,
-      NoIommu:                   32_785,
-      NoIovSupportInNic:         32_786,
-      SwitchNotInIovMode:        32_787,
-      IovBlockedByPolicy:        32_788,
-      IovNoAvailResources:       32_789,
-      IovGuestDriversNeeded:     32_790,
-      CriticalIoError:           32_795
-    }.freeze
-
-    # VM firmware generation - i.e. BIOS/UEFI
-    VM_GENERATION_VALUES = {
-      BIOS: 1,
-      UEFI: 2
-    }.freeze
-    # rubocop:enable Layout/HashAlignment
+    # The wire enums the attribute declarations below read at class-definition
+    # time; the constants live ON Server, so the file is required from inside
+    # the body (it reopens this class — loading it earlier would create Server
+    # without its superclass).
+    require 'fog/hyperv/compute/models/server/values'
 
     # @!attribute [r] id
     #   @return [String] the GUID of the VM
@@ -112,8 +45,8 @@ class Fog::Hyperv::Compute
     #   @return [Symbol] the VM firmware generation
     attribute :generation, type: :hypervenum, values: VM_GENERATION_VALUES, default: :UEFI
     # @!attribute [r] is_clustered
-    #   @return [Boolean] iv the VM is clustered
-    attribute :is_clustered, type: :boolean, default: false
+    #   @return [Boolean,nil] the cluster flag from the payload; nil means the field was absent (unknown).
+    attribute :is_clustered, type: :boolean
     # @!attribute [r] state
     #   @return [Symbol] the state of the VM
     #   @see VM_STATE_ENUM_VALUES
@@ -144,6 +77,9 @@ class Fog::Hyperv::Compute
     # @!attribute path
     #   @return [String] the path on disk where the VM configuration is stored
     attribute :path, type: :string
+    # @!attribute placement_path
+    #   @return [String] the absolute folder this machine's disks are built in; replaces the host disk root.
+    attribute :placement_path, type: :string
     # @!attribute processor_count
     #   @return [Integer] the number of processors in the VM
     attribute :processor_count, type: :integer, default: 1
@@ -222,6 +158,7 @@ class Fog::Hyperv::Compute
 
       requires :generation
       return unless generation == :UEFI
+      return associations[:security] if associations[:security]
 
       security = service.get_vm_security(
         computer_name: computer_name,
@@ -247,16 +184,6 @@ class Fog::Hyperv::Compute
       security&.tpm_enabled
     end
 
-    def tpm_enabled=(enabled)
-      return unless security
-      return if enabled == tpm_enabled
-
-      security.tpm_enabled = enabled
-      security.save
-      enabled # rubocop:disable Lint/Void -- Needs to shadow the result of security.save
-    end
-
-    # Start the VM
     def start
       requires :id
 
@@ -264,40 +191,16 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # Stop the VM
     # @param [Boolean] turn_off perform an instant power off instead of an ACPI shutdown
     def stop(turn_off: false)
       requires :id
 
       service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
+      # Keep state fresh so a following #destroy does not stop it twice.
+      self.state = :Off
       true
     end
 
-    # Suspend VM execution
-    def suspend
-      requires :id
-
-      service.suspend_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Resume suspended VM execution
-    def resume
-      requires :id
-
-      service.resume_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Hibernate the VM, i.e. save VM state to disk and turn it off
-    def hibernate
-      requires :id
-
-      service.save_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Restart the VM
     # @note This method will always cause a hard reset, i.e. power off and on without waiting for OS shutdown
     def restart
       requires :id
@@ -307,31 +210,6 @@ class Fog::Hyperv::Compute
     end
     alias reboot :restart
 
-    # Update the VM object to the latest version
-    def update_version
-      requires :id
-
-      service.update_vm(computer_name: computer_name, id: id)
-      true
-    end
-
-    # Remove the VM object from Hyper-V
-    # @param [Boolean] underlying remove the underlying configuration directory from disk on the Hyper-V host
-    #
-    # @note if the VM has VHDs, make sure to remove them first to not leave the VM data remaining on disk
-    # @note underlying will remove the +full+ path of the VM, make sure this is what you want before using it
-    def destroy(underlying = nil)
-      underlying = true if underlying.nil? && attributes[:path]&.end_with?(attributes[:name])
-
-      requires :id
-      requires :path if underlying
-      stop turn_off: true if ready?
-
-      service.remove_vm(computer_name: computer_name, id: id)
-      service.remove_item(path: path, computer_name: computer_name, recurse: true) if underlying
-      true
-    end
-
     # Create the VM object if it doesn't exist
     # @param [Symbol] boot_device the default boot device to configure the VM with, one of BOOT_DEVICE
     # @param [String] switch_name the name of a Switch to connect the VM to on creation
@@ -339,8 +217,7 @@ class Fog::Hyperv::Compute
     #   a custom path to store the VM configuration under - will use a subdir under the default config path if relative
     def create(boot_device: nil, switch_name: nil, **attrs)
       attrs[:no_vhd] = true unless attrs[:new_vhd_path]
-      attrs[:path] = [computer.virtual_machine_path, attrs[:path]].join('\\') \
-        if attrs[:path] && attrs[:path] !~ %r{^(\w:[\\/]|[\\/]{2}\w+[\\/])}i
+      attrs[:path] = join_config_root(attrs[:path]) if attrs[:path]
 
       # Attributes that can't be set as part of the New-VM call
       post_create_attributes = {
@@ -350,8 +227,8 @@ class Fog::Hyperv::Compute
       if dynamic_memory_enabled
         post_create_attributes.merge!(
           dynamic_memory_enabled: true,
-          memory_minimum_bytes: memory_minimum,
-          memory_maximum_bytes: memory_maximum
+          memory_minimum: memory_minimum,
+          memory_maximum: memory_maximum
         )
       end
       post_create_attributes.compact!
@@ -368,7 +245,7 @@ class Fog::Hyperv::Compute
 
           **attrs,
 
-          _return_fields: self.class.attributes
+          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
         )
       )
       attributes.merge! post_create_attributes if post_create_attributes.any?
@@ -376,16 +253,19 @@ class Fog::Hyperv::Compute
 
       # Save any associations that have been manually assigned before VM creation
       self.class.associations.each_key do |assoc|
-        next unless associations.key? assoc
+        # A has_one association holds a model, not a collection: there is
+        # nothing to iterate and no row to mirror.
+        next unless associations.key?(assoc) && associations[assoc].respond_to?(:select)
 
         associations[assoc].select do |obj|
           obj.computer_name = computer_name if obj.respond_to?(:computer_name=)
           obj.vm_id = id if obj.respond_to?(:vm_id=)
 
           obj.save if obj.dirty? || !obj.persisted?
-          next if assoc != :vhd || hard_drives.none? { |hdd| hdd.path == vhd.path }
+          # Mirror a pre-built VHD into a hard-drive row only when no such row exists yet.
+          next if assoc != :vhds || hard_drives.any? { |hdd| hdd.path == obj.path }
 
-          hard_drives.create(path: vhd.path)
+          hard_drives.create(path: obj.path)
         end
         associations[assoc].clear
       end
@@ -421,75 +301,33 @@ class Fog::Hyperv::Compute
           **changes,
 
           _always_include: changes.keys,
-          _return_fields: self.class.attributes
+          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
         )
       )
     end
 
-    # Reload the VM attributes from the Hyper-V server
+    # Reload the VM attributes from the Hyper-V server, dropping the role and security memos first.
     # @return [self] if model successfully reloaded
-    # @return [nil] if something went wrong or the model was not found
+    # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
       requires :id
 
-      data = service.get_vm computer_name: computer_name, id: id, _return_fields: self.class.attributes
+      # The role memo belongs to the cluster concern (ServerCluster#cluster_role).
+      remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
+      associations.delete(:security)
+
+      projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      data = service.get_vm computer_name: computer_name, id: id, _return_fields: projection
       return unless data
 
       merge_attributes(data)
-      @old = data
 
       self
-    end
-
-    # Build a path for where to store a VHD of a given name
-    # @return [String] the absolute path for the VHD
-    def build_vhd_path(filename = nil)
-      requires :name
-
-      [computer.virtual_hard_disk_path, name, filename].compact.join('\\')
-    end
-
-    # Build a path for where to store configuration files
-    # @return [String] the absolute path for the configuration store
-    def build_config_path(subdir = nil)
-      requires :name
-
-      [computer.virtual_machine_path, name, subdir].compact.join('\\')
-    end
-
-    # Get the username of the main system account
-    # @return [String] the system account username - usually "Administrator" or "root"
-    def username
-      @username || 'Administrator'
     end
 
     # @return [Boolean] if the VM is ready? (i.e. #state is +:Running+)
     def ready?
       state_num == 2
     end
-
-    # @return [Array<String>] the MAC addresses of all attached network adapters
-    def mac_addresses
-      network_adapters.map(&:mac_address)
-    end
-
-    # @return [Array<String>] the IP addresses of all attached network adapters
-    def ip_addresses
-      network_adapters.map(&:ip_addresses).flatten
-    end
-
-    # @return [Array<String>] the public (not link-local) IP addresses of all attached network adapters
-    def public_ip_addresses
-      ip_addresses
-        .map { |a| IPAddr.new a }
-        .reject(&:link_local?)
-        .map(&:to_s)
-    end
-
-    # @return [String,nil] the first public IP address of the VM - if any
-    def public_ip_address
-      public_ip_addresses.first
-    end
   end
-  # rubocop:enable Metrics/ClassLength
 end

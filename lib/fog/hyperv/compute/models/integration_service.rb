@@ -55,7 +55,13 @@ class Fog::Hyperv::Compute
     def reload
       requires :name, :vm_id
 
-      data = service.get_vm_integration_service computer_name: computer_name, vm_id: vm_id, name: name
+      data = service.get_vm_integration_service(
+        computer_name: computer_name,
+        vm_id: vm_id,
+        name: name,
+
+        _return_fields: self.class.attributes
+      )
       return unless data
 
       merge_attributes(data)
@@ -64,6 +70,10 @@ class Fog::Hyperv::Compute
     protected
 
     def merge_attributes(new_attributes = {})
+      # The caller's hash is the caller's: normalize nil and dup before any
+      # in-place edit below.
+      new_attributes = (new_attributes || {}).dup
+
       new_attributes[:operational_status] = [] if new_attributes[:operational_status] == ''
 
       super

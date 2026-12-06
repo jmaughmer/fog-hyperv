@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Configure simplecov for coverage reporting
-if ENV["COVERAGE"]
+if ENV['COVERAGE']
   require 'simplecov'
 
   require 'codecov'
@@ -9,7 +9,7 @@ if ENV["COVERAGE"]
   SimpleCov.skip_token('no-coverage')
 
   SimpleCov.start do
-    add_filter "/test/"
+    add_filter '/test/'
   end
 end
 
@@ -24,3 +24,12 @@ require 'minitest/autorun'
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require 'fog/hyperv'
+
+# The host-identity store is process-scoped on purpose; tests faking the wire
+# must not inherit each other's endpoint answers.
+Minitest::Test.prepend(Module.new do
+  def before_setup
+    super
+    Fog::Hyperv::Utils::WinrmIdentity.clear_host_identity_cache!
+  end
+end)

@@ -2,17 +2,30 @@
 
 class Fog::Hyperv::Compute
   class Real
-    def get_vm(**options)
-      run_cmd('Get-VM', **options)
+    # -ComputerName makes the endpoint machine re-authenticate and hop on to
+    # the target, and that delegated credential does not survive WinRM's
+    # double-hop restriction: a cross-node read answered AccessDenied. Naming
+    # the target to run_cmd dials that machine directly — same caller, same
+    # answer, no second hop.
+    def get_vm(computer_name: nil, **options)
+      run_cmd('Get-VM', _target_computer: computer_name, **options)
     end
   end
 
   class Mock
+    # name and id filter together (a caller may pass both); the old sequential
+    # .find chain turned the first match into a Hash and then called .find on
+    # it, crashing on the second filter. One filtered read still answers the
+    # first matching row — the bare-hash shape Get-VM -Name/-Id answers.
     def get_vm(**args)
       data = handle_mock_response(**args)
-      data = data.find { |v| v[:name].casecmp(args[:name]).zero? } if args[:name]
-      data = data.find { |v| v[:id].casecmp(args[:id]).zero? } if args[:id]
-      data
+      return data unless args[:name] || args[:id]
+
+      rows = data.select do |v|
+        (args[:name].nil? || v[:name].to_s.casecmp(args[:name].to_s).zero?) &&
+          (args[:id].nil? || v[:id].to_s.casecmp(args[:id].to_s).zero?)
+      end
+      rows.first
     end
   end
 end

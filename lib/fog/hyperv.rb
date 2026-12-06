@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fog/core'
+require 'logging'
 
 module Fog
   module Attributes
@@ -12,6 +13,12 @@ module Fog
 
   module Hyperv
     require 'fog/hyperv/constants'
+    require 'fog/hyperv/version'
+
+    # The negotiate transport's HTTP layer logs every successful negotiation
+    # at info level. The node is process-global, so it is silenced once at
+    # load rather than re-silenced by every client construction.
+    Logging.logger['WinRM::HTTP::HttpNegotiate'].level = :error
 
     extend Fog::Provider
 
@@ -20,19 +27,6 @@ module Fog
     module Errors
       # A general service error occurred
       class ServiceError < Fog::Errors::Error; end
-
-      # A version constrain was not matched
-      class VersionError < ServiceError
-        attr_reader :version, :required_version, :function
-
-        def initialize(required_version, version, function)
-          @function = function
-          @required_version = required_version
-          @version = version
-
-          super("#{function} requires at least Hyper-V v#{required_version}, you have v#{version}")
-        end
-      end
 
       # A powershell call failed
       class PSError < ServiceError
@@ -48,25 +42,64 @@ module Fog
           super(@message)
         end
 
-        # def to_s
-        #   ret = [super]
-        #   ret << info unless info.nil? || info.empty?
-        #   ret.join "\n"
-        # end
-
         private
 
-        # rubocop:disable Naming/MemoizedInstanceVariableName -- Extracting message, not reading it
+        # rubocop:disable-next Naming/MemoizedInstanceVariableName -- Extracting message, not reading it
         def extract_message
-          stderr = @stderr.split("\n").map(&:strip)
+          stderr = @stderr.to_s.split("\n").map(&:strip).reject(&:empty?)
 
           # Find a line ending in an error ID
           @message = stderr.find { |line| line =~ /\(0x[0-9a-f]+\)\.?$/ }
           # Find the last line that isn't include error class information
           @message ||= stderr.take_while { |line| !line.start_with? '+' }.last
+          # A cmdlet finding nothing exits 1 with empty stderr, so fall back to
+          # the exit code plus any stdout rather than a nil message.
+          stdout = @stdout.to_s.lines.map(&:strip).reject(&:empty?).first(3)
+          @message ||= [
+            "PowerShell exited with code #{@exitcode} without an error message",
+            ("writing to stdout instead: #{stdout.join ' '}" unless stdout.empty?)
+          ].compact.join ', '
         end
-        # rubocop:enable Naming/MemoizedInstanceVariableName
       end
+
+      # Raised when a clustered-role lookup is handed an identifier that cannot name one role (nil, empty, or the all-zeros GUID).
+      class InvalidRoleIdentifier < ServiceError; end
+
+      # Raised when a clustered-role read comes back in a shape this code refuses to interpret as "no role".
+      class RoleReadUninterpretable < ServiceError; end
+
+      # Raised when a cluster shared volume read comes back in a shape this code refuses to guess about.
+      class ClusterCapacityUninterpretable < ServiceError; end
+
+      # Raised when a path handed to a destructive request cannot name one exact location, client-side before any wire traffic.
+      class InvalidDestructivePath < ServiceError; end
+
+      # Raised when the contained file removal prints a verdict its own script cannot produce.
+      class RemovalVerdictUninterpretable < ServiceError; end
+
+      # Raised when fetch_url_to_path prints a byte-count verdict its own script cannot produce.
+      class PullVerdictUninterpretable < ServiceError; end
+
+      # Raised when host-shaped input carried something outside the host shape, client-side before any wire traffic.
+      class InvalidHostInput < ServiceError; end
+
+      # Raised when a recursive delete is refused before reaching the wire because the path is not safely this machine's own folder.
+      class UnsafeDeletion < ServiceError; end
+
+      # Raised when a disk delete would orphan child disks in a checkpoint (differencing) chain.
+      class CheckpointChainRefused < ServiceError; end
+
+      # Raised when a virtual hard drive's underlying file is deleted while its shared-disk state is not proven absent.
+      class SharedDiskDeleteRefused < ServiceError; end
+
+      # Raised when disk or configuration path parts cannot compose an absolute location, client-side before any wire traffic.
+      class InvalidPlacementPath < ServiceError; end
+
+      # Raised when a clustered-role write is asked about a machine the cluster answered is not clustered.
+      class ClusterRoleNotFound < ServiceError; end
+
+      # Raised when the cluster refuses a role property write, or the proof read-back disagrees with it.
+      class RolePropertyWriteRefused < ServiceError; end
     end
 
     module Associations
@@ -74,7 +107,24 @@ module Fog
     end
 
     module Utils
+      autoload :BootOrder, File.expand_path('hyperv/utils/boot_order', __dir__)
+      autoload :BootOrderAttach, File.expand_path('hyperv/utils/boot_order_attach', __dir__)
+      autoload :ClusterCapacity, File.expand_path('hyperv/utils/cluster_capacity', __dir__)
+      autoload :ClusterRole, File.expand_path('hyperv/utils/cluster_role', __dir__)
+      autoload :ClusterRoleFailback, File.expand_path('hyperv/utils/cluster_role_failback', __dir__)
+      autoload :ClusterRoleOwners, File.expand_path('hyperv/utils/cluster_role_owners', __dir__)
+      autoload :ContainedPath, File.expand_path('hyperv/utils/contained_path', __dir__)
+      autoload :DestructivePath, File.expand_path('hyperv/utils/destructive_path', __dir__)
+      autoload :DisplaySummary, File.expand_path('hyperv/utils/display_summary', __dir__)
+      autoload :DvdMedia, File.expand_path('hyperv/utils/dvd_media', __dir__)
+      autoload :FilePull, File.expand_path('hyperv/utils/file_pull', __dir__)
+      autoload :FolderProof, File.expand_path('hyperv/utils/folder_proof', __dir__)
+      autoload :HostInput, File.expand_path('hyperv/utils/host_input', __dir__)
+      autoload :NicConvert, File.expand_path('hyperv/utils/nic_convert', __dir__)
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
+      autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)
+      autoload :SharedCache, File.expand_path('hyperv/utils/shared_cache', __dir__)
+      autoload :VhdChildGuard, File.expand_path('hyperv/utils/vhd_child_guard', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)
     end
 
@@ -82,7 +132,11 @@ module Fog
     autoload :Model, File.expand_path('hyperv/model', __dir__)
     autoload :ModelExtends, File.expand_path('hyperv/model', __dir__)
     autoload :ModelIncludes, File.expand_path('hyperv/model', __dir__)
-    autoload :VMCollection, File.expand_path('hyperv/collection', __dir__)
+
+    # Attributes a model carries for its own bookkeeping and no cmdlet
+    # property names: they must never ride a Select projection, where every
+    # name asks the host for a property it does not have.
+    NON_WIRE_ATTRIBUTES = %i[placement_path allow_unverified_paths basename].freeze
 
     service(:compute, 'Compute')
 
