@@ -379,7 +379,7 @@ class Fog::Hyperv::Compute
 
           **attrs,
 
-          _return_fields: self.class.attributes
+          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
         )
       )
       attributes.merge! post_create_attributes if post_create_attributes.any?
@@ -433,7 +433,7 @@ class Fog::Hyperv::Compute
           **changes,
 
           _always_include: changes.keys,
-          _return_fields: self.class.attributes
+          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
         )
       )
     end
