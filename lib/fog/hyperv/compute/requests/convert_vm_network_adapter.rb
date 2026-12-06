@@ -24,7 +24,7 @@ class Fog::Hyperv::Compute
         target_computer: computer_name
       )
       row = [row].flatten.compact.first
-      raise Fog::Hyperv::Compute::NotFound, 'convert_vm_network_adapter: the host answered no adapter row' if row.nil?
+      raise Fog::Errors::NotFound, 'convert_vm_network_adapter: the host answered no adapter row' if row.nil?
 
       row
     end

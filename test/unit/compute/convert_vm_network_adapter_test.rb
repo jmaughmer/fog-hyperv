@@ -4,6 +4,7 @@ require 'test_helper'
 
 require 'fog/hyperv/utils/nic_convert'
 require 'fog/hyperv/utils/boot_order'
+require 'fog/hyperv/compute/models/network_adapter'
 require 'fog/hyperv/compute/requests/convert_vm_network_adapter'
 require_relative '../../support/recording_nic_service'
 
@@ -256,7 +257,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   def test_a_host_that_answers_no_row_is_refused_not_silently_nil
     @client.verdict = ''
 
-    assert_raises Fog::Hyperv::Compute::NotFound do
+    assert_raises Fog::Errors::NotFound do
       call
     end
   end
