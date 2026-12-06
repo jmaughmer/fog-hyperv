@@ -507,6 +507,16 @@ class Fog::Hyperv::Compute
           end
           [disk_root, name, filename].compact.join('\\')
         end
+      # Segment-level, not substring: `a..b.vhdx` is a legal Windows filename,
+      # but a `..` segment resolves above every root the join named — outside
+      # the storage the delete sweep is allowed to name, where it becomes an
+      # orphan no later guard can clean up.
+      if path.split(%r{[\\/]}).include?('..')
+        raise Fog::Hyperv::Errors::InvalidPlacementPath,
+              "Refusing the disk path #{path.inspect} built for '#{name}': a '..' segment " \
+              'resolves above the storage root the join named, outside every folder the ' \
+              'delete sweep is allowed to name.'
+      end
       unless path =~ ABSOLUTE_PATH
         raise Fog::Hyperv::Errors::InvalidPlacementPath,
               "Refusing the relative disk path #{path.inspect} built for '#{name}': a relative path " \

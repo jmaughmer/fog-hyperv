@@ -209,4 +209,31 @@ class UnitVhdPlacementTest < Minitest::Test
 
     assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.send(:join_config_root, 'sub\\dir') }
   end
+
+  # ---- refuse, never build a path that escapes its root -------------------------
+
+  def test_a_traversing_basename_is_refused_before_it_reaches_new_vhd
+    server = build_server(@service, placement: CSV_FOLDER)
+
+    error = assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) do
+      server.build_vhd_path('..\\..\\evil.vhdx')
+    end
+
+    assert_includes error.message, 'evil.vhdx', 'the refusal names the path it refused'
+  end
+
+  def test_a_traversal_segment_inside_an_absolute_path_is_refused_too
+    server = build_server(@service, placement: 'C:\\VMs\\..\\..\\Windows\\Temp')
+
+    assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.build_vhd_path('evil.vhdx') }
+  end
+
+  def test_dots_that_are_not_a_whole_segment_are_still_a_legal_filename
+    server = build_server(@service)
+
+    path = server.build_vhd_path('web01.example.com-disk1.vhdx')
+
+    assert_equal 'C:\\VMs\\Disks\\web1\\web01.example.com-disk1.vhdx', path,
+                 'the check is a segment refusal, not a ban on dots: FQDN-named disks stay legal'
+  end
 end
