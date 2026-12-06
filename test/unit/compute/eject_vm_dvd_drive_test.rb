@@ -111,11 +111,12 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
   def test_the_eject_answers_the_ejected_drive_by_a_projected_reread
     call_eject
 
-    assert_equal ['$DVD = $VM | Get-VMDvdDrive',
+    assert_equal ['$VM | Get-VMDvdDrive',
                   { _by_id: DRIVE_ID,
                     _return_fields: %i[id name vmname path controller_number controller_location] }],
                  commands[3],
-                 'the after-state read names the same drive the caller named'
+                 'the after-state read names the same drive the caller named, and EMITS: ' \
+                 'an assigned closing read consumes the pipeline and the request answers nil'
   end
 
   def test_the_always_include_mechanism_still_renders_path_null

@@ -30,7 +30,7 @@ class Fog::Hyperv::Compute
           ['$VM = Get-VM', { id: vm_id }],
           ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
           write,
-          ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id, _return_fields: return_fields }]
+          ['$VM | Get-VMDvdDrive', { _by_id: id, _return_fields: return_fields }]
         ],
         target_computer: computer_name
       )
