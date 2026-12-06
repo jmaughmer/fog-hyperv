@@ -204,65 +204,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     OfflineClient.new(hyperv_endpoint: endpoint, hyperv_username: 'test', hyperv_password: 'test')
   end
 
-  def cluster_reads(client = @client)
-    client.cmd_calls.count { |cmd, _opts| cmd == 'Get-Cluster' }
-  end
-
-  # The whole-cluster listing changes rarely while the consumer builds a client
-  # per web request; a full read is shared across clients of one endpoint.
-  def test_the_full_cluster_listing_is_shared_across_clients_on_one_endpoint
-    @client.get_cluster
-
-    assert_equal 1, cluster_reads
-
-    other = another_client
-    other.get_cluster
-
-    assert_equal 0, cluster_reads(other), 'a fresh client of a known endpoint re-reads nothing'
-  end
-
-  # Sharing rides the FULL listing only: a read filtered by id or name asks the
-  # machine, because the cached page may not hold that member.
-  def test_a_filtered_cluster_read_always_asks_the_machine
-    @client.get_cluster
-
-    other = another_client
-    other.get_cluster(_by_id: '9ed9b1a4-2b40-4f0a-81c1-8f0f9a111111')
-    other.get_cluster(name: 'lab-cluster')
-
-    assert_equal 2, cluster_reads(other), 'filtered reads ride the wire, not the shared page'
-  end
-
-  # Expiry re-reads, and another endpoint was always its own question.
-  def test_the_shared_cluster_listing_expires_and_reasks
-    @client.get_cluster
-
-    match = lambda do
-      Fog::Hyperv::Utils::Winrm.host_identity_cache.find do |key, _val|
-        key.start_with?('http://node1.example.com:5985|') && key.end_with?('|cluster-listing')
-      end
-    end
-    _, entry = match.call
-
-    refute_nil entry, 'the first full read records the endpoint'
-    entry[:at] -= Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL + 60
-
-    other = another_client
-    other.get_cluster
-
-    assert_equal 1, cluster_reads(other), 'an expired page pays one fresh read, not silence'
-    refute_nil match.call, 'the re-read repopulates the shared page'
-  end
-
-  def test_another_endpoint_reads_its_own_cluster_listing
-    @client.get_cluster
-
-    other = another_client('http://node2.example.com:5985/wsman')
-    other.get_cluster
-
-    assert_equal 1, cluster_reads(other), 'each endpoint is read for itself'
-  end
-
   # --- the shared store is keyed by the connection's IDENTITY, not its host --
 
   def isolated_client(**over)
@@ -274,8 +215,8 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # auth/transport ivar the connection is built from must therefore sit in the
   # key: a client rotated to new credentials reading the old client's cached
   # identity is a wrong answer delivered as a fast one.
-  def test_each_auth_or_transport_difference_is_its_own_listing
-    @client.get_cluster
+  def test_each_auth_or_transport_difference_is_its_own_identity
+    @client.send(:ps_version)
 
     [
       { hyperv_endpoint: 'http://node1.example.com:5986/wsman' },
@@ -291,10 +232,10 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       { hyperv_key_pass: 'passphrase' }
     ].each do |difference|
       other = isolated_client(**difference)
-      other.get_cluster
+      other.local_host_names
 
-      assert_equal 1, cluster_reads(other),
-                   "#{difference.inspect} must ask for itself, never read the first client's page"
+      assert_equal 1, probes(other).size,
+                   "#{difference.inspect} must ask for itself, never replay the first client's identity"
     end
   end
 
@@ -307,18 +248,18 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_equal 1, probes(rotated).size, 'a password rotation re-asks; it does not replay'
   end
 
-  # The store hands across deep copies: a consumer that mutates its page —
-  # renaming a row, appending an entry — must corrupt its own copy only.
-  def test_a_mutated_page_cannot_rewrite_the_store
-    page = @client.get_cluster
-    page.first[:name] = 'MUTATED'
-    page << { name: 'injected', id: 'not-a-cluster' }
+  # The store hands across deep copies on BOTH the write and the read: a
+  # consumer that mutates the answer it was handed — renaming a row,
+  # appending an entry — corrupts its own copy only.
+  def test_a_mutated_answer_cannot_rewrite_the_store
+    @client.send(:shared_endpoint_cache, 'test|mutation', 60) { { names: ['node1'] } }
 
-    consumer = another_client
-    fresh = consumer.get_cluster
+    page = @client.send(:shared_endpoint_cache, 'test|mutation', 60) { { names: ['never'] } }
+    page[:names] << 'MUTATED'
 
-    assert_equal 0, cluster_reads(consumer), 'the page is still fresh: the read is shared, not re-asked'
-    assert_equal ['lab-cluster'], fresh.map { |row| row[:name] },
+    fresh = @client.send(:shared_endpoint_cache, 'test|mutation', 60) { { names: ['never'] } }
+
+    assert_equal ['node1'], fresh[:names],
                  "the next consumer gets the store's page, not the mutated one"
   end
 
@@ -344,15 +285,18 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       hyperv_password: 'test'
     )
     unkeyed.instance_variable_set(:@hyperv_endpoint, nil)
-
-    unkeyed.get_cluster
-    unkeyed.get_cluster
-
-    assert_equal 2, cluster_reads(unkeyed), 'no key, no store: both full reads ask the machine'
+    twin = OfflineClient.new(
+      hyperv_endpoint: 'http://node1.example.com:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+    twin.instance_variable_set(:@hyperv_endpoint, nil)
 
     unkeyed.local_host_names
+    twin.local_host_names
 
     assert_equal 1, probes(unkeyed).size
+    assert_equal 1, probes(twin).size, 'no key, no store: the second client asks for itself'
     assert_empty Fog::Hyperv::Utils::Winrm.host_identity_cache,
                  'an unkeyable endpoint never enters the shared store'
   end

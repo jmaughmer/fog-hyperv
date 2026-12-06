@@ -113,7 +113,7 @@ class Fog::Hyperv::Compute
           ),
           resource_pool_name: pool_name,
 
-          _return_fields: self.class.attributes - %i[allow_unverified_paths vhd]
+          _return_fields: self.class.attributes - %i[allow_unverified_paths]
         )
       )
     end
@@ -150,7 +150,7 @@ class Fog::Hyperv::Compute
             allow_unverified_paths: allow_unverified_paths,
 
             _always_include: changes.keys,
-            _return_fields: self.class.attributes - %i[allow_unverified_paths vhd]
+            _return_fields: self.class.attributes - %i[allow_unverified_paths]
           )
         )
       end
@@ -170,7 +170,7 @@ class Fog::Hyperv::Compute
         vm_id: vm_id,
         id: id,
 
-        _return_fields: self.class.attributes - %i[allow_unverified_paths vhd]
+        _return_fields: self.class.attributes - %i[allow_unverified_paths]
       )
       return unless data
 

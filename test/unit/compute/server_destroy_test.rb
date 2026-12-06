@@ -105,9 +105,8 @@ class UnitServerDestroyTest < Minitest::Test
   end
 
   # The node rides the call's routing meta-argument. As a loose cmdlet
-  # argument the name binds to nothing on a raw script, and the measured
-  # node answered that read with an empty stdout — the proof refusing its
-  # own destroy.
+  # argument the name binds to nothing on a raw script, and an empty stdout from
+  # that read means the proof refusing its own destroy.
   def test_the_proof_rides_the_machines_own_computer
     build_server.destroy(underlying: true)
     _kind, _script, options = @service.calls.first
@@ -277,11 +276,11 @@ class UnitServerDestroyTest < Minitest::Test
     assert_equal %i[read remove_vm remove_item], call_kinds
   end
 
-  # The measured shape of a modern Hyper-V config folder: the .vmcx is not in
+  # The shape of a modern Hyper-V config folder: the .vmcx is not in
   # the folder itself but one level down under Virtual Machines\, beside a
   # GUID-named data directory. The read recurses and answers names only, and
   # attribution matches on the base name of every name it found.
-  def test_underlying_attributes_the_nested_config_folder_the_measured_host_writes
+  def test_underlying_attributes_the_nested_config_folder_the_host_writes
     server = build_server
     @service.contents_answer = 'NAMES:Virtual Machines|E8F37F42-1111-2222-3333-444455556666|' \
                                'e8f37f42-1111-2222-3333-444455556666.vmcx|' \

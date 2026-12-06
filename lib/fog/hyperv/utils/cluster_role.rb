@@ -32,7 +32,7 @@ module Fog
         # Lower-cased FullyQualifiedErrorId prefixes meaning "your filter matched nothing".
         NOT_FOUND_PREFIXES = %w[psargument clusterobjectnotfound].freeze
 
-        # True when a FullyQualifiedErrorId names a measured "nothing matched" state; else unknown.
+        # True when a FullyQualifiedErrorId names a recognised "nothing matched" state; else unknown.
         def not_found_fqe?(fully_qualified_error_id)
           fqe = fully_qualified_error_id.to_s.strip
           return false unless fqe.downcase.include?('getclustergroupcommand')
@@ -252,7 +252,7 @@ module Fog
                   $left = $null
                 }
                 if ($null -ne $left) {
-                  if ($left.Count -eq 0) { throw ('the role read-back answered no group without the measured miss error; the removal is not proven') }
+                  if ($left.Count -eq 0) { throw ('the role read-back answered no group without the expected miss error; the removal is not proven') }
                   throw ('the clustered role is still present after the removal was issued')
                 }
               }
@@ -522,11 +522,11 @@ module Fog
 
           miss = payload[:miss].to_s
           unless miss.empty?
-            # Only measured "nothing matched" prefixes may become an empty answer.
+            # Only recognised "nothing matched" prefixes may become an empty answer.
             return [] if not_found_fqe?(miss)
 
             raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the clustered role read caught an error whose state is not in the measured table (#{miss.split(',', 2).first})"
+                  "the clustered role read caught an error whose state is not in the recognised miss table (#{miss.split(',', 2).first})"
           end
 
           validate_role_rows!([payload[:roles]].flatten.compact, vm_id: vm_id, name: name)

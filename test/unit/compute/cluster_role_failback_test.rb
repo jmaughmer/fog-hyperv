@@ -6,14 +6,13 @@ require 'fog/json'
 
 require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_auto_failback'
 
-# the one per-role High Availability setting this cluster build accepts
-# as a WRITE is automatic failback — measured on CLUSTER1 (evidence section 60)
-# by setting $group.AutoFailbackType, reading it back, and restoring it, twice.
+# The one per-role High Availability setting the cluster accepts as a WRITE is
+# automatic failback: the script sets $group.AutoFailbackType, proves it by
+# read-back, and restores it.
 # Priority and the failback window are refused on VM-role groups under the
-# bound identity, so they stay read-only here; preferred owners were recorded
-# here as a silent no-op too, but that was a parameter-binding death on the
-# non-existent -Nodes parameter — with -Owners the write sticks (§76) — and the
-# owner-list contract the contract added reads it without exposing that write.
+# bound identity, so they stay read-only here; preferred owners ride their own
+# write (the -Owners form — the -Nodes form does not bind), and the
+# owner-list contract reads it without exposing that write.
 # Either way this whole contract — script, verdict, errors — exists to make
 # even the one writable knob refuse rather than pretend.
 class UnitClusterRoleFailbackTest < Minitest::Test
@@ -58,7 +57,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def verdict(result:, wanted: 1, actual: nil, error: '', cluster_name: 'CLUSTER1')
+  def verdict(result:, wanted: 1, actual: nil, error: '', cluster_name: 'mock-cluster')
     Fog::JSON.encode(clusterName: cluster_name, result: result, error: error,
                      wanted: wanted, actual: actual)
   end
@@ -67,7 +66,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
 
   # The Registration cell will display failback state, and reading these
   # properties costs one field each in the shell that already enumerates the
-  # groups (measured readable even where the writes are refused).
+  # groups (readable even where the writes are refused).
   def test_the_read_script_carries_the_failback_properties
     script = subject.build_read_script(vm_id: GUID)
 
@@ -79,7 +78,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # The fixture mirrors the real read's answer shape, so the model fields have
   # to arrive through the mocked read exactly as they do through the script.
   def test_a_mocked_role_reports_its_failback_state
-    role = @client.clusters.first.roles.detect do |r|
+    role = @client.cluster_virtual_machine_roles.all.detect do |r|
       r.virtual_machine_id.to_s.casecmp('416e49fd-28dd-413c-9743-aa3e69e4807d').zero?
     end
 
@@ -88,12 +87,12 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     # which is a different claim than the cluster having answered 0.
     # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, role.auto_failback
-    # 4294967295..4294967295 is the measured answer of a cluster with no
-    # failback window; it means "off", not "a window at minute 4.2 billion".
+    # 4294967295..4294967295 is the answer a cluster with no
+    # failback window gives; it means "off", not "a window at minute 4.2 billion".
     assert_nil role.failback_window
   end
 
-  def test_the_model_reads_the_measured_sentinel_and_the_reported_pair
+  def test_the_model_reads_the_sentinel_and_the_reported_pair
     on = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(
       auto_failback_type: 1, failback_window_start: 1500, failback_window_end: 2400
     )
@@ -169,10 +168,10 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_includes script, 'refused'
   end
 
-  # PSArgument from the -VMId leg is the measured "no virtual machine has this
+  # PSArgument from the -VMId leg is the recognised "no virtual machine has this
   # id"; it becomes a named no-role verdict, not an exception shape the parser
   # would have to guess about.
-  def test_the_failback_script_maps_the_measured_miss_to_a_named_verdict
+  def test_the_failback_script_maps_the_recognised_miss_to_a_named_verdict
     script = subject.build_failback_script(id: GUID, enabled: true)
 
     assert_includes script, "'PSArgument*'"
@@ -204,7 +203,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert subject.parse_failback_write(verdict(result: 'applied', wanted: 0, actual: 0), wanted: 0)
   end
 
-  # The measured refusal text rides into the raised error so the plugin can
+  # The recognised refusal text rides into the raised error so the plugin can
   # show what the cluster actually said.
   def test_a_refused_verdict_raises_with_what_the_cluster_said
     error = assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do

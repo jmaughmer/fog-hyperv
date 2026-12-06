@@ -51,7 +51,7 @@ class UnitServerClusterMemoTest < Minitest::Test
   # this fork gives the WQL probe a Real client pays over the wire. The count
   # is of ASKS: on a Real client of this build the first ask per session is
   # the one dial , and on these Mocks every ask
-  # re-reads the fixture, so a model-level memo pin measured here counts the
+  # re-reads the fixture, so a model-level memo pin here counts the
   # model's asks, exactly what this suite has always pinned.
   def probe_counter
     counter = { n: 0 }

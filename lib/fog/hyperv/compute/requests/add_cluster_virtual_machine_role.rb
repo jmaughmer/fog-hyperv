@@ -14,7 +14,7 @@ class Fog::Hyperv::Compute
       # -VMId is documented for this cmdlet, so unlike the read side this does not
       # need the Get-ClusterGroup fallback. The cmdlet answers with the whole
       # cluster group; the add is confirmed by its name, owning node and state,
-      # so only those three ride back (FOG/F6: the unfiltered payload hauled every
+      # so only those three ride back (the unfiltered payload hauled every
       # property of the group across the wire for a caller that reads none of them).
       run_cmd 'Add-ClusterVirtualMachineRole',
               _target_computer: computer_name,

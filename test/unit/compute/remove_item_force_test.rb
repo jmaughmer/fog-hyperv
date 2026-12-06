@@ -4,10 +4,10 @@ require 'test_helper'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
-# Review F8: upstream's remove_item always sent force: true; the the contract
+# Upstream's remove_item always sent force: true; the
 # -LiteralPath rewrite dropped it, and no caller passes it, so the dropped
-# default was never re-added. Consequence measured against the review's
-# scenario: the folder cleanup behind Server#destroy(true) recurses into the
+# default was never re-added. The consequence:
+# the folder cleanup behind Server#destroy(true) recurses into the
 # machine folder after Remove-VM has already succeeded, and one hidden or
 # read-only item (a read-only parent .vhdx, a backup-agent flag) makes
 # Remove-Item error — fog raises PSError with the VM gone and the folder

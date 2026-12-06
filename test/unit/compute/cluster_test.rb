@@ -46,18 +46,6 @@ class UnitClusterTest < Minitest::Test
     assert_raises(Fog::Errors::NotFound) { @client.clusters.get('00000000-0000-0000-0000-000000000000') }
   end
 
-  # Cluster#hosts goes through Get-ClusterNode and then resolves every node name it
-  # gets back as a host, which is why it is worth a test of its own: the cluster
-  # model is only useful to Foreman if the nodes come out as Host models, and there
-  # has to be more than one of them to prove it maps rather than picks.
-  def test_maps_cluster_nodes_onto_hosts
-    hosts = @client.clusters.first.hosts
-
-    assert_equal 2, hosts.count
-    assert(hosts.all?(Fog::Hyperv::Compute::Host))
-    assert_equal %w[MOCK-HOST MOCK-NODE2], hosts.map(&:name)
-  end
-
   # Cluster#reload asks for the cluster by id and only the model's own fields. It
   # used to read data.attributes off what Get-Cluster returns, which is a Hash (or
   # an array), not a model, so the call could not have worked against a real host
@@ -70,8 +58,8 @@ class UnitClusterTest < Minitest::Test
   end
 
   # The Cluster Shared Volumes are what a placement decision picks from, so the path
-  # from the fixture to a model with its flat, measured-shape fields has to hold:
-  # the offline volume (measured shape: state 3, no mount path, no capacity) stays
+  # from the fixture to a model with its flat wire-shape fields has to hold:
+  # the offline volume (state 3, no mount path, no capacity) stays
   # visibly offline rather than becoming a volume with a nil path like its online
   # siblings.
   def test_lists_the_cluster_shared_volumes
@@ -102,7 +90,7 @@ class UnitClusterTest < Minitest::Test
   # The role list is how the plugin finds which node owns a machine, so it has to
   # carry the owner per role and name the machine the way Hyper-V names the role.
   def test_lists_the_clustered_virtual_machines_and_their_owners
-    roles = @client.clusters.first.roles
+    roles = @client.cluster_virtual_machine_roles.all
 
     assert_equal ['Virtual Machine mockvm1', 'Virtual Machine mockvm2'], roles.map(&:name)
     assert_equal %w[mockvm1 mockvm2], roles.map(&:vm_name)
@@ -124,7 +112,7 @@ class UnitClusterTest < Minitest::Test
   # is the lookup that matters. It reads through a ClusterGroup field a real cluster
   # is reported to carry without documenting it, which is why the fixture says so too.
   def test_a_role_can_be_asked_for_by_the_machines_id
-    role = @client.clusters.first.roles.detect do |r|
+    role = @client.cluster_virtual_machine_roles.all.detect do |r|
       r.virtual_machine_id == '20ff7fe3-fd54-425c-aa97-fbf3c2e7a868'
     end
 
@@ -136,7 +124,7 @@ class UnitClusterTest < Minitest::Test
   end
 
   # The all-zero GUID is refused rather than answered. It used to come back empty,
-  # which read as "no role for that machine" — but measured on Server 2025, the
+  # which read as "no role for that machine" — but the
   # cmdlet binds an all-zero [guid] as the filter not being present at all and
   # answers with every group on the cluster, so the empty answer was a coincidence
   # of the fixture and the real behaviour was the dangerous one. A caller that has
@@ -202,7 +190,6 @@ class UnitClusterTest < Minitest::Test
     absent = Fog::Hyperv::Compute::Cluster.new(service: @client)
 
     assert_empty absent.nodes
-    assert_empty absent.roles
     assert_empty absent.shared_volumes
   end
 

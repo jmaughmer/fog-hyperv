@@ -129,7 +129,7 @@ module Fog
           unless row[:state].is_a?(Integer)
             raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
                   "the shared volume row named #{row[:name]} carried state #{row[:state].inspect}; " \
-                  'the projection answers state as an integer (measured 2 = Online, 3 = Offline)'
+                  'the projection answers state as an integer (2 = Online, 3 = Offline)'
           end
 
           count = row[:shared_volume_info_count]
@@ -140,7 +140,7 @@ module Fog
           if count.to_i > 1
             raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
                   "the shared volume row named #{row[:name]} answered #{count} SharedVolumeInfo " \
-                  'entries; only the single-entry shape has been measured, and guessing which ' \
+                  'entries; only the single-entry shape is supported, and guessing which ' \
                   'entry holds the mount path could place disks on the wrong volume'
           end
 

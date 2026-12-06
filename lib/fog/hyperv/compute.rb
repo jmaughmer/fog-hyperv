@@ -80,7 +80,6 @@ module Fog::Hyperv
     request :get_vm_floppy_disk_drive
     request :get_vm_hard_disk_drive
     request :get_vm_host
-    request :get_vm_host_sbt
     request :get_vm_integration_service
     request :get_vm_key_protector
     request :get_vm_network_adapter
@@ -99,7 +98,6 @@ module Fog::Hyperv
     request :remove_vm_hard_disk_drive
     request :remove_vm_network_adapter
     request :remove_vm_switch
-    request :rename_vm
     request :rename_vm_network_adapter
     request :rename_vm_switch
     request :resize_vhd
@@ -249,7 +247,7 @@ module Fog::Hyperv
           return @supports_clusters = false
         end
 
-        # A joined host always has a group: never-joined hosts answer empty (measured live).
+        # A joined host always has a group: never-joined hosts answer empty.
         @supports_clusters = answer.is_a?(Hash) && !answer[:name].to_s.strip.empty?
       end
 

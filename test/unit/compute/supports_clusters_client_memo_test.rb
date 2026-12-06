@@ -2,8 +2,8 @@
 
 require 'test_helper'
 
-# the contract (whole-fork review, supports_clusters? finding): Real#supports_clusters?
-# is a live root/mscluster WQL round trip. The the contract model memos keep it off
+# the contract: Real#supports_clusters?
+# is a live root/mscluster WQL round trip. The model memos keep it off
 # steady-state model calls, but every cold model's FIRST cluster question still
 # paid it — and the cold path paid it twice, because cluster_queriable? probes
 # and then cluster_role's own askable-guard probes again before the role read.
@@ -89,7 +89,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
   # not even exist — the read refuses) is remembered as no too. The plugin's
   # stand-alone destroy path asks on EVERY attempt; each refused probe is a
   # command round trip (~3-5 s of wire time at this fork's established
-  # satellite budget, the whole-fork review's RTT budget) the memo erases
+  # satellite budget) the memo erases
   # after the first.
   def test_a_standalone_host_is_not_asked_twice_either
     @client.wql_answer = :refused
@@ -99,8 +99,8 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_equal 1, mscluster_probes, 'the no answer rides the same memo — the destroy-gate probe count'
   end
 
-  # Measured live on a host with failover-cluster roles installed but never
-  # joined: root/mscluster EXISTS and answers the query with nothing at all.
+  # On a host with failover-cluster roles installed but never joined,
+  # root/mscluster EXISTS and answers the query with nothing at all.
   # A joined host always carries at least one resource group, so an answered-
   # empty is the machine's confident no — it must earn the memo, and the
   # "could not tell" must never be memoised the way an empty once was.
@@ -112,7 +112,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_equal 1, mscluster_probes, 'the confident no is asked once'
   end
 
-  # The refusal this fork's own stand-alone host states (measured live): WSMAN
+  # The refusal this fork's own stand-alone host states: WSMAN
   # 1359, the cluster service's standing "no cluster exists here". The machine
   # itself said it, so it earns the memo exactly like a missing namespace.
   def test_the_no_cluster_exists_refusal_is_a_confident_no_that_rides_the_memo
@@ -123,7 +123,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_equal 1, mscluster_probes, 'the standing refusal is asked once'
   end
 
-  # The double-probe the review measured: a COLD model's first live cluster
+  # The double-probe: a COLD model's first live cluster
   # question (#clustered?) asks cluster_queriable? (probe) and then
   # cluster_role's askable-guard (probe again) before any role read. With the client memo the second ask
   # hits the remembered answer, so the cold path pays ONE mscluster dial —
@@ -189,9 +189,9 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_equal 2, mscluster_probes, 'access denied says nothing about namespace membership'
   end
 
-  # The one call that IS made still asks exactly the measured query in the
-  # measured namespace — the memo must not change what is asked, only how
-  # often. Byte-exact on base and branch.
+  # The one call that IS made still asks exactly the query in the
+  # exact namespace — the memo must not change what is asked, only how
+  # often.
   def test_the_first_cluster_question_asks_the_exact_query_in_the_exact_namespace
     assert_same true, @client.supports_clusters?
 

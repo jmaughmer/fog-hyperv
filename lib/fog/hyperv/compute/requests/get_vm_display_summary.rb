@@ -2,7 +2,6 @@
 
 class Fog::Hyperv::Compute
   class Real
-    require 'fog/hyperv/utils/display_summary'
     require 'fog/hyperv/utils/cluster_capacity'
 
     #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'node2')
@@ -17,7 +16,7 @@ class Fog::Hyperv::Compute
         vm_id: vm_id,
         firmware_command: bios ? 'Get-VMBios' : 'Get-VMFirmware',
         firmware_fields: projection_fields(bios ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware),
-        adapter_fields: projection_fields(Fog::Hyperv::Compute::NetworkAdapter, minus: %i[vlan_setting]),
+        adapter_fields: projection_fields(Fog::Hyperv::Compute::NetworkAdapter),
         drive_fields: projection_fields(Fog::Hyperv::Compute::HardDrive),
         vhd_fields: projection_fields(Fog::Hyperv::Compute::Vhd)
       )
@@ -27,10 +26,10 @@ class Fog::Hyperv::Compute
 
     private
 
-    # Field lists matching the lazy per-attribute reads, minus non-wire knobs and
-    # the adapter's nested VLAN setting.
-    def projection_fields(klass, minus: [])
-      klass.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES - minus
+    # Field lists matching the lazy per-attribute reads, minus the non-wire
+    # knobs — a name that is not a host property must never ride a projection.
+    def projection_fields(klass)
+      klass.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
     end
   end
 end

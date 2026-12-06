@@ -7,17 +7,7 @@ class Fog::Hyperv::Compute
       # so neither shape can collide with the explicit keyword below — the
       # winner of a duplicated keyword is Ruby's merge order, not a contract.
       by_id = options.delete(:id) || options.delete(:_by_id)
-      return run_cmd 'Get-Cluster', _by_id: by_id, **options unless by_id.nil? && options.empty?
-
-      # The shared listing rides the endpoint-AND-credentials key; an endpoint
-      # that cannot be keyed bypasses the store rather than sharing on host
-      # alone. Filtered reads above never consult the store either.
-      key = endpoint_cache_key(include_auth: true)
-      return run_cmd('Get-Cluster') if key.nil?
-
-      shared_endpoint_cache("#{key}|cluster-listing", Fog::Hyperv::Utils::Winrm::CLUSTER_LISTING_CACHE_TTL) do
-        run_cmd 'Get-Cluster'
-      end
+      run_cmd 'Get-Cluster', _by_id: by_id, **options
     end
   end
 

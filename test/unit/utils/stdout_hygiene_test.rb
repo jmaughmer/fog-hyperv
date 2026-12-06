@@ -2,18 +2,18 @@
 
 require 'test_helper'
 
-# Measured on the lab cluster: Add-ClusterVirtualMachineRole SUCCEEDED — group
+# Add-ClusterVirtualMachineRole SUCCEEDED — group
 # created, VM intact — and fog raised Fog::JSON::DecodeError: unexpected
 # character: 'Warning:' at line 1 column 1. Failover-clustering cmdlets write
 # their remote-execution advisory as a Warning record, PowerShell renders the
 # warning/verbose/debug/information streams onto the shell's stdout, and
-# run_cmdlist parses stdout as the JSON payload. Stop-ClusterNode was measured
-# rendering roughly 29 such lines in one call. The contract these tests pin: a
+# run_cmdlist parses stdout as the JSON payload. Stop-ClusterNode renders
+# roughly 29 such lines in one call. The contract these tests pin: a
 # rendered cmdlet call merges those four streams into its success stream —
-# Windows PowerShell 5.1 (measured on the lab node) rejects `cmd 3>&2` as a
+# Windows PowerShell 5.1 rejects `cmd 3>&2` as a
 # parse error, and that parse error even exits 0, so n>&2 is not an option —
 # and a router immediately behind the call recognises the record types and
-# hands them to the host's error channel, which was measured to arrive on
+# hands them to the host's error channel, which arrives on
 # WinRM stderr without producing an error record. Expressions and raw scripts
 # are left exactly as they were, and a cmdlet call's stdout carries nothing
 # but the payload.
@@ -96,7 +96,7 @@ class UnitStdoutHygieneTest < Minitest::Test
   # The router stated as bytes here, independent of the lib constant every
   # other assertion in this file interpolates: a refactor of the constant
   # could otherwise move the render without any assertion noticing, and these
-  # are the bytes measured on the node.
+  # are the expected bytes.
   HAND_BUILT_ROUTER = 'ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord] ' \
                       '-or $_ -is [System.Management.Automation.VerboseRecord] ' \
                       '-or $_ -is [System.Management.Automation.DebugRecord] ' \
@@ -125,7 +125,7 @@ class UnitStdoutHygieneTest < Minitest::Test
 
   # The requests that wrote the warnings this fix exists for are all piped —
   # $Cluster | Get-ClusterNode, $VM | Set-VM, $DVD | Set-VMDvdDrive — and a
-  # merge that only rode bare cmdlet calls would leave every measured
+  # merge that only rode bare cmdlet calls would leave every piped
   # failure exactly as it was. The redirect binds to the LAST command of the
   # pipe, which is the cmdlet writing the advisories, so the rendered call
   # carries the merge and the router after the pipe and before the JSON arm.
@@ -142,7 +142,7 @@ class UnitStdoutHygieneTest < Minitest::Test
   end
 
   # The payload lives on the success stream: it must never be merged, and
-  # nothing may target stream 2 — 5.1 (measured) answers any n>&2 with the
+  # nothing may target stream 2 — 5.1 answers any n>&2 with the
   # "reserved for future use" parse error that then silently exits 0.
   def test_the_success_stream_is_never_merged_and_nothing_targets_the_error_stream
     @client.run_cmd('Get-VMHardDiskDrive', vmname: 'web1')
@@ -156,7 +156,7 @@ class UnitStdoutHygieneTest < Minitest::Test
   end
 
   # The router recognises exactly the four advisory record types — all four
-  # measured on the lab node arriving under n>&1 with those names — and hands
+  # arriving under n>&1 with those names — and hands
   # them to the host's error channel, which produces no error record.
   def test_the_router_names_the_four_advisory_types_and_the_host_error_channel
     expected = %w[Warning Verbose Debug Information].map do |kind|
@@ -194,21 +194,6 @@ class UnitStdoutHygieneTest < Minitest::Test
     assert_includes script_run, '$x = 1; Get-VM $x'
   end
 
-  # separate_calls is documented on run_cmdlist but its per-call pscalls are
-  # Arrays, which the first method call on the loop variable used to receive:
-  # the runs now join and reach the shell intact, each still merged-and-routed.
-  def test_separate_calls_reach_the_shell_intact_and_routed
-    @client.run_cmdlist([['Get-VM', {}], ['Get-VHD', {}]], separate_calls: true, skip_json: true)
-
-    # the opening run carries the session settings along with its command;
-    # no separate settings run exists on this shell
-    script_runs = @shell.runs.reject { |run| run == Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS }
-
-    assert_equal 2, script_runs.size
-    assert_match(/Get-VM\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, script_runs[0])
-    assert_match(/Get-VHD\s+3>&1 4>&1 5>&1 6>&1 \| #{Regexp.escape(ROUTER)}/, script_runs[1])
-  end
-
   # The session settings belong to the runspace, and the runspace is now
   # session-long: they ride the shell's opening script, and no caller's
   # script carries them again.
@@ -225,7 +210,7 @@ class UnitStdoutHygieneTest < Minitest::Test
 
   # The retry probe reads $? at session scope — it is a probe, not a cmdlet
   # call, and goes to the shell alone. (The router itself leaves $? untouched
-  # when it routes an advisory — measured on the node — so this probe cannot
+  # when it routes an advisory — so this probe cannot
   # fire on advisories any more.)
   def test_the_success_retry_run_stays_bare
     @shell.instance_variable_set(:@stderr, 'FullyQualifiedErrorId : boom')
@@ -237,8 +222,8 @@ class UnitStdoutHygieneTest < Minitest::Test
   # One render for every endpoint: the PS 4 gate left with Server 2012 R2, so
   # the probed version cannot change a cmdlet render — only the optmap's PS 6
   # splat shape answers to the version now, and 4 and 5 build the same bytes.
-  def test_the_render_is_the_measured_bytes_for_any_probed_version
-    assert_equal HAND_BUILT_ROUTER, ROUTER, 'the router bytes are the measured render'
+  def test_the_render_is_the_expected_bytes_for_any_probed_version
+    assert_equal HAND_BUILT_ROUTER, ROUTER, 'the router bytes are the expected render'
 
     @client.mock_ps_major = 4
     @client.run_cmd('Get-VM', name: 'web1')

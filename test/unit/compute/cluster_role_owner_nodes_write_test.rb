@@ -6,14 +6,12 @@ require 'fog/json'
 
 require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_owner_nodes'
 
-# preferred owners are WRITABLE on this build. Evidence section 76
-# measured the whole contract on CLUSTER1 before a line of this ran: the cmdlet
-# is Set-ClusterOwnerNode with -Owners (the -Nodes call that made section 60
-# record a "silent no-op" died on parameter binding, not on the cluster); the
+# preferred owners are WRITABLE on this build. The contract: the cmdlet
+# is Set-ClusterOwnerNode with -Owners (the -Nodes form does not bind); the
 # write sticks across shells; -Owners '' restores the unset [] (while
 # -Owners @() and $null are refused outright, so the clear has exactly one
 # spelling); and the read-back source is Get-ClusterOwnerNode -Group →
-# .OwnerNodes → .Name. This request ships that measured surface in the exact
+# .OwnerNodes → .Name. This request ships that surface in the exact
 # image of failback write: identify the group first, write second,
 # believe the write only when a fresh read of the cluster agrees — and refuse
 # with the cluster's own words when it does not.
@@ -58,7 +56,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def verdict(result:, wanted:, actual:, error: '', cluster_name: 'CLUSTER1')
+  def verdict(result:, wanted:, actual:, error: '', cluster_name: 'mock-cluster')
     Fog::JSON.encode(clusterName: cluster_name, result: result, error: error,
                      wanted: wanted, actual: actual)
   end
@@ -67,7 +65,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
 
   # This is a write: nil would have to mean both "leave it alone" and "I asked
   # you to change it". The explicit [] is the caller's way of saying "no
-  # restriction" — the measured unset state — and it is accepted.
+  # restriction" — the unset state — and it is accepted.
   def test_only_an_array_of_names_is_accepted
     assert_raises(ArgumentError) { subject.validate_owner_nodes!(nil, 'req') }
     assert_raises(ArgumentError) { subject.validate_owner_nodes!('node1', 'req') }
@@ -112,20 +110,20 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert_includes script, "-ine '#{GUID}'"
   end
 
-  # -Owners is the ONLY spelling this build binds (measured: the cmdlet has
+  # -Owners is the ONLY spelling this build binds (the cmdlet has
   # Resource/Group/Owners/InputObject/Cluster — no -Nodes), and the names ride
   # as a single-quoted array in the caller's order.
-  def test_the_script_writes_through_the_measured_owners_parameter
+  def test_the_script_writes_through_the_owners_parameter
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1 node2])
 
     assert_includes script, "Set-ClusterOwnerNode -Group $group -Owners @('node1','node2')"
     refute_includes script, '-Nodes'
   end
 
-  # The clear has exactly one measured spelling: -Owners '' restores the unset
+  # The clear has exactly one spelling: -Owners '' restores the unset
   # []. -Owners @() and $null are refused BY THE CMDLET, so the script must
   # never emit them.
-  def test_the_empty_list_clears_through_the_measured_empty_string
+  def test_the_empty_list_clears_through_the_empty_string
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: [])
 
     assert_includes script, "Set-ClusterOwnerNode -Group $group -Owners ''"
@@ -147,9 +145,9 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert_includes script, 'refused'
   end
 
-  # PSArgument from the -VMId leg is the measured "no virtual machine has this
+  # PSArgument from the -VMId leg is the recognised "no virtual machine has this
   # id"; a write on nothing gets the named no-role verdict, unchanged.
-  def test_the_script_maps_the_measured_miss_to_a_named_verdict
+  def test_the_script_maps_the_recognised_miss_to_a_named_verdict
     script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
     assert_includes script, "'PSArgument*'"
@@ -178,7 +176,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # -- the verdict parser ----------------------------------------------------------
 
   # applied is believed only when the fresh read-back EQUALS the wanted set —
-  # order and case being the two things the cluster is measured not to preserve.
+  # order and case being the two things a cluster does not preserve.
   def test_an_applied_verdict_with_an_agreeing_read_back_is_the_only_success
     assert subject.parse_owner_nodes_write(
       verdict(result: 'applied', wanted: %w[node1 node2], actual: %w[node2 node1]),
@@ -220,7 +218,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     end
   end
 
-  # The measured refusal text rides into the raised error so the plugin can
+  # The recognised refusal text rides into the raised error so the plugin can
   # show what the cluster actually said.
   def test_a_refused_verdict_raises_with_what_the_cluster_said
     error = assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
@@ -302,7 +300,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # The mock mirrors the real request's answer shapes: the same guards fire, a
   # fixture machine with a role answers true the way the proven write does (for
   # the clear too), and a fixture machine without one raises the same error the
-  # cluster's measured miss produces.
+  # cluster's recognised miss produces.
   def test_the_mocked_client_answers_the_same_contract
     assert @client.set_cluster_virtual_machine_role_owner_nodes(
       id: '416e49fd-28dd-413c-9743-aa3e69e4807d', owner_nodes: %w[mock-node2]

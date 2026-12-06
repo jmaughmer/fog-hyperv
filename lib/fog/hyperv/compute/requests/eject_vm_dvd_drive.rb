@@ -7,8 +7,6 @@ class Fog::Hyperv::Compute
     # The null write rides the cluster media dance; the closing re-read proves it.
     # Answers a re-read of the drive.
     def eject_vm_dvd_drive(id:, vm_id:, computer_name: nil, **_options)
-      require 'fog/hyperv/utils/dvd_media'
-
       run_cmdlist(
         [
           ['$VM = Get-VM', { id: vm_id }],

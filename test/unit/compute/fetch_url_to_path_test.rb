@@ -6,7 +6,7 @@ require 'fog/hyperv/utils/file_pull'
 require 'fog/hyperv/compute/requests/fetch_url_to_path'
 
 # The Hyper-V host pulls the built ISO over HTTP instead of receiving it
-# base64-pushed through WinRM — spike 0.1 measured the push at 0.54-0.75 MB/s
+# base64-pushed through WinRM — a WinRM push runs at 0.54-0.75 MB/s
 # (5.2-7.2 min per host, with a 16 MB chunk faulting in pwrshplugin.dll) against
 # 148.9 MB/s for the host pulling the same file (1.6 s). Pulling moves the trust
 # problem: the WinRM channel was authenticated, the HTTP pull is anonymous, so
@@ -183,7 +183,7 @@ class UnitFetchUrlToPathTest < Minitest::Test
     # rubocop:enable Minitest/MultipleAssertions
   end
 
-  # The first live-lab pull caught this: the attempt wrote every byte, the
+  # The retry-loop hazard: an attempt wrote every byte, the
   # loop asked again with Range: bytes=<size>-, the server answered 416
   # Requested Range Not Satisfiable, and a pull that had already succeeded
   # died at the attempt cap. A finished attempt must leave the loop.
@@ -200,7 +200,7 @@ class UnitFetchUrlToPathTest < Minitest::Test
                     'the break is the last act of a good attempt, before the retry catch'
   end
 
-  # The same first live-lab run then tried to move a file it still had open:
+  # The next hazard: a move of a file the same script still had open:
   # Windows refuses the move of a handle this very script holds, and the
   # digest check that precedes it reads a file that is not flushed yet. The
   # finished attempt must hand the part back before anything hashes or moves
@@ -483,8 +483,8 @@ class UnitFetchUrlToPathTest < Minitest::Test
     # (and decide the floor for tiny files whose deadline is short).
     assert_equal 601, window_for(245), '301 s default deadline for 245 bytes, plus the 300 s margin'
 
-    # The measured full-host ISO: deadline is 1872 budget-seconds + 300 s,
-    # the window answers 2472 — the review's arithmetic (245 MB against a
+    # The full-host ISO: deadline is 1872 budget-seconds + 300 s,
+    # the window answers 2472 — the arithmetic (245 MB against a
     # fixed 90 s needs ~2.8 MB/s) is not just uncliffed, it is padded past the
     # script's own worst lawful run.
     assert_equal 2472, window_for(245_366_784)

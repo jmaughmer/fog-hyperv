@@ -17,7 +17,7 @@ class UnitClusterRoleTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def envelope(rows: [], miss: '', cluster_name: 'CLUSTER1')
+  def envelope(rows: [], miss: '', cluster_name: 'mock-cluster')
     Fog::JSON.encode(clusterName: cluster_name, miss: miss, roles: rows)
   end
 
@@ -36,7 +36,7 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   # The dangerous ones: each of these would leave the remote enumeration
-  # unfiltered (measured: an unbound -VMId answers with every group), so the
+  # unfiltered (an unbound -VMId answers with every group), so the
   # refusal has to happen client-side.
   def test_identifiers_that_would_unfilter_the_remote_query_are_refused
     [nil, '', '   ', 'not-a-guid', 'e8f37f42-5b1a-4c2d-9e6f', "#{GUID}extra",
@@ -62,8 +62,8 @@ class UnitClusterRoleTest < Minitest::Test
 
   # -- the error classifier ---------------------------------------------------
 
-  # Both prefixes measured against real cluster states (evidence SS34-35).
-  def test_the_measured_not_found_prefixes_classify_as_absent
+  # Both prefixes are the recognised "nothing matched" states.
+  def test_the_recognised_not_found_prefixes_classify_as_absent
     ["PSArgument,#{CLUSTER_GROUP_COMMAND}",
      "ClusterObjectNotFound,#{CLUSTER_GROUP_COMMAND}",
      "psargument,#{CLUSTER_GROUP_COMMAND.downcase}",
@@ -76,7 +76,7 @@ class UnitClusterRoleTest < Minitest::Test
   # captured, so nothing outside this table may read as absent — a down
   # cluster, another cmdlet's failure, or a message that merely quotes the
   # token all stay unknown.
-  def test_everything_outside_the_measured_table_stays_unknown
+  def test_everything_outside_the_recognised_table_stays_unknown
     [nil, '',
      "ClusterObjectNotFound,#{CLUSTER_GROUP_COMMAND}".sub('Cluster', 'Clustr'),
      "SomeOther,#{CLUSTER_GROUP_COMMAND}",
@@ -290,7 +290,7 @@ class UnitClusterRoleTest < Minitest::Test
   # -- the read parser --------------------------------------------------------
 
   # Silence is not absence: the script always prints its envelope, and every
-  # measured miss arrives as a named error, never as an empty success.
+  # recognised miss arrives as a named error, never as an empty success.
   def test_empty_and_unshaped_answers_are_refused_not_read
     [[nil, 'nil stdout'], ['', 'empty stdout'], ['   ', 'blank stdout'], ['not json', 'undecodable'],
      ['[1,2]', 'array instead of object'], ['"text"', 'string instead of object']].each do |value, _why|
@@ -308,23 +308,23 @@ class UnitClusterRoleTest < Minitest::Test
     end
 
     assert_raises(Fog::Hyperv::Errors::RoleReadUninterpretable) do
-      subject.parse_role_read(envelope(cluster_name: 'CLUSTER2'), cluster_name: 'CLUSTER1')
+      subject.parse_role_read(envelope(cluster_name: 'mock-cluster2'), cluster_name: 'mock-cluster')
     end
 
-    rows = subject.parse_role_read(envelope(rows: [row], cluster_name: 'cluster1'), cluster_name: 'CLUSTER1', vm_id: GUID)
+    rows = subject.parse_role_read(envelope(rows: [row], cluster_name: 'Mock-Cluster'), cluster_name: 'mock-cluster', vm_id: GUID)
 
     # same cluster, different case, is the same cluster
     assert_equal 1, rows.size
   end
 
-  def test_a_measured_miss_is_the_only_empty_answer
+  def test_a_recognised_miss_is_the_only_empty_answer
     assert_equal [], subject.parse_role_read(envelope(miss: "PSArgument,#{CLUSTER_GROUP_COMMAND}"), vm_id: GUID)
     assert_equal [], subject.parse_role_read(envelope(miss: "ClusterObjectNotFound,#{CLUSTER_GROUP_COMMAND}"), name: 'gone')
   end
 
   # The VM-exists-no-role state has no captured discriminator; any other caught
   # error stays an error.
-  def test_an_unmeasured_miss_state_raises
+  def test_an_unrecognised_miss_state_raises
     assert_raises(Fog::Hyperv::Errors::RoleReadUninterpretable) do
       subject.parse_role_read(envelope(miss: "ClusterCmdletException,#{CLUSTER_GROUP_COMMAND}"), vm_id: GUID)
     end
@@ -407,9 +407,9 @@ class UnitClusterRoleTest < Minitest::Test
   # whose DNS name exceeds 15 chars reports the truncated form through
   # $env:COMPUTERNAME.
   def test_the_node_guard_accepts_a_single_name_with_its_netbios_truncation
-    guard = subject.build_node_identity_guard('CLUSTER1')
+    guard = subject.build_node_identity_guard('node1')
 
-    assert_includes guard, "'cluster1'"
+    assert_includes guard, "'node1'"
     assert_includes guard, '$env:COMPUTERNAME -notin @('
     assert_includes guard, 'fog_hyperv node identity mismatch'
   end
@@ -423,11 +423,11 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_the_node_guard_accepts_an_array_of_candidates_deduplicated
-    guard = subject.build_node_identity_guard(%w[CLUSTER1 cluster2 cluster1])
+    guard = subject.build_node_identity_guard(%w[node1 node2 NODE1])
 
-    assert_includes guard, "'cluster1'"
-    assert_includes guard, "'cluster2'"
-    assert_equal 1, guard.scan("'cluster1'").size, 'a repeated candidate is listed once'
+    assert_includes guard, "'node1'"
+    assert_includes guard, "'node2'"
+    assert_equal 1, guard.scan("'node1'").size, 'a repeated candidate is listed once'
   end
 
   # An FQDN matches under its short label too: a node's $env:COMPUTERNAME is
@@ -452,7 +452,7 @@ class UnitClusterRoleTest < Minitest::Test
   # $env:COMPUTERNAME is never an IP: an address candidate is the wrong kind
   # of name, refused rather than truncated into a bogus candidate.
   def test_the_node_guard_refuses_an_ip_literal
-    ['198.51.100.10', ['cluster1', '192.0.2.5']].each do |bad|
+    ['198.51.100.10', ['node1', '192.0.2.5']].each do |bad|
       assert_raises(ArgumentError, "expected #{bad.inspect} to be refused") do
         subject.build_node_identity_guard(bad)
       end

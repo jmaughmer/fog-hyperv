@@ -91,7 +91,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
   end
 
   def test_the_media_write_rides_the_cluster_dance_behind_a_read_back_proof
-    # Measured on Windows Server 2025: a clustered machine applies the media while
+    # A clustered machine applies the media while
     # the cmdlet's automatic sync throws, so attach swallows only that message,
     # proves the drive read back the media it was given, and only then runs the
     # documented VMId sync.
@@ -104,7 +104,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                     "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; $true }"
     assert_includes script, "$fogSwallowed = & { $WarningPreference = 'SilentlyContinue'; try { $DVD | Set-VMDvdDrive -Path '",
                     'the write rides the scope the nested cluster sync renders through: a ' \
-                    '-WarningAction on the cmdlet measured back useless against that warning'
+                    '-WarningAction on the cmdlet does not reach that warning'
     refute_includes script, 'if ($fogSwallowed) {',
                     'attach proves the drive unconditionally: its own read-back follows the write'
     assert_includes script, '$fogDriveBack = @($VM | Get-VMDvdDrive) | Where-Object { $_.Id -eq $DVD.Id }'
@@ -163,7 +163,7 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                     'the BIOS write replaces the whole order too, so the restore promise is the same promise'
   end
 
-  # Measured on a live host: the BIOS cmdlet answers -StartupOrder/.StartupOrder
+  # The BIOS cmdlet answers -StartupOrder/.StartupOrder
   # and has no BootOrder at all (reading that phantom property answers empty,
   # which made every attach refuse), and a partial write is rejected — so an
   # empty read must materialize the complete default set, never write back bare.

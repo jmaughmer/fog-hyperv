@@ -11,7 +11,7 @@ require 'fog/hyperv/compute/models/host'
 # build_vhd_path joined [computer.virtual_hard_disk_path, name, filename] and
 # returned whatever came out — including the RELATIVE "web1\web1.vhdx" that
 # happens when the host answers no disk root at all, which the WinRM shell
-# resolves against its own working directory (measured C:\), landing the disk
+# resolves against its own working directory (the service process's C:\), landing the disk
 # at C:\<name>\ no matter where the machine lives. And a machine built by
 # servers.new carries no computer object until something resolves one, so the
 # second shape was a bare NoMethodError on nil.

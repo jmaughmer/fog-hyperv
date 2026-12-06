@@ -13,7 +13,6 @@ class Fog::Hyperv::Compute
     attribute :computer_name
 
     # @!attribute [r] boot_order
-    #   @todo should be mapped to VM models; HDD/NIC/DVD, needs additional work
     #   @return [Array<String>] the boot order of the VM
     attribute :boot_order
     # @!attribute console_mode
@@ -27,11 +26,9 @@ class Fog::Hyperv::Compute
     attribute :secure_boot, type: :hypervenum, values: Fog::Hyperv::ON_OFF_STATE_ENUM_VALUES
     # @!attribute secure_boot_template
     #   @return [String] the template to use for the secure boot configuration
-    #   @see Host#secure_boot_templates
     attribute :secure_boot_template
     # @!attribute [r] secure_boot_template_id
     #   @return [String] the template id to use for the secure boot configuration
-    #   @see Host#secure_boot_templates
     attribute :secure_boot_template_id
     # @!attribute pause_after_boot_failure
     #   @return [:On, :Off] if the VM should pause after failing boot

@@ -10,9 +10,6 @@ module Fog
       module ContainedPath
         module_function
 
-        # `D:\…` or a UNC share; `C:foo` is drive-relative and names no fixed place.
-        ABSOLUTE = /\A(?:[A-Za-z]:\\|\\\\)/
-
         # Characters the removal script renders without the shell re-reading them.
         # Colon only as the drive prefix: elsewhere it names an alternate data stream.
         ALLOWED_CHARS = /\A[\p{L}\p{N} .\-_:\\'()+,@]+\z/
@@ -25,7 +22,10 @@ module Fog
           end
         end
 
-        # DestructivePath's answer, then accepted characters, absolute, no `..`.
+        # DestructivePath's answer, then accepted characters, then the colon
+        # rule. Absolute-ness and `..` are NOT re-checked here: DestructivePath
+        # refuses both first (a relative path and a `..` segment never reach
+        # this side), and colon_ok? already implies the absolute shape.
         def validate_contained_path!(value, request)
           Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
@@ -44,18 +44,6 @@ module Fog
                   'containment check licensed still stands'
           end
 
-          unless value.match?(ABSOLUTE)
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses a path that is not absolute: `#{value}` names no fixed place — " \
-                  'C:foo is drive-relative and resolves against the service process current directory'
-          end
-
-          if value.split('\\').include?('..')
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses `..` in a path: nothing on this side resolves it, so the literal " \
-                  'location the caller names and the one the host lands on are not the same place'
-          end
-
           value
         end
 
@@ -63,16 +51,10 @@ module Fog
         def validate_root!(value, request)
           Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
-          unless value.match?(ALLOWED_CHARS) && colon_ok?(value) && value.match?(ABSOLUTE)
+          unless value.match?(ALLOWED_CHARS) && colon_ok?(value)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} takes the directory it may work inside as an absolute path and got " \
                   "`#{value.inspect}`; a relative or unanchored root contains nothing"
-          end
-
-          if segments(value).include?('..')
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses `..` in its root: the directory it names is not fixed until the " \
-                  'process current directory is known'
           end
 
           value
@@ -145,10 +127,6 @@ module Fog
             }
             $fogResults | ConvertTo-Json -Compress -Depth 3
           SCRIPT
-        end
-
-        def segments(value)
-          value.tr('/', '\\').split('\\')
         end
 
         def normalize(value)

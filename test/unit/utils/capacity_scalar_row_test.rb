@@ -17,7 +17,7 @@ require 'fog/json'
 # undecodable JSON, and every bad row) — never saw it. The guard refuses a
 # scalar row with the class the rest of the read answers in. What is NOT
 # touched: the row-content refusals (name, state, SharedVolumeInfo count,
-# online-without-path) and the measured flat-row happy path, both pinned
+# online-without-path) and the flat-row happy path, both pinned
 # below green on both trees.
 class UnitCapacityScalarRowTest < Minitest::Test
   CLUSTER_ID = 'becc0c8a-6444-4df5-bcd8-585ebab46518'
@@ -27,7 +27,7 @@ class UnitCapacityScalarRowTest < Minitest::Test
   end
 
   def envelope(volumes:)
-    Fog::JSON.encode({ clusterName: 'CLUSTER1', clusterId: CLUSTER_ID, volumes: volumes })
+    Fog::JSON.encode({ clusterName: 'mock-cluster', clusterId: CLUSTER_ID, volumes: volumes })
   end
 
   def row(name: 'Cluster Volume1', state: 2, volume_path: 'C:\\ClusterStorage\\Volume1')
@@ -47,9 +47,8 @@ class UnitCapacityScalarRowTest < Minitest::Test
   # --- the scalar rows (red at base: raw TypeError / NoMethodError) ----------
 
   def test_a_string_where_a_row_belongs_is_refused_as_uninterpretable
-    # The measured collapse shape (fog26's header cites Server 2025's answers
-    # serialising objects as bare strings, §33.1): a whole volume arriving as
-    # text. Base died in String#[] with TypeError.
+    # A whole volume arriving as text — the collapse shape a JSON layer
+    # produces when it serialises objects as bare strings.
     refusal { subject.parse_capacity_read(envelope(volumes: 'Cluster Volume1')) }
   end
 
@@ -74,7 +73,7 @@ class UnitCapacityScalarRowTest < Minitest::Test
     refusal { subject.parse_capacity_read(envelope(volumes: [row(name: '')])) }
   end
 
-  def test_the_measured_row_still_answers_flat_and_untouched
+  def test_the_recognised_row_still_answers_flat_and_untouched
     rows = subject.parse_capacity_read(envelope(volumes: [row]))
 
     assert_equal 1, rows.size

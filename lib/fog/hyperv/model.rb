@@ -81,7 +81,7 @@ module Fog::Hyperv
     # @return [Array<Symbol>] all the attributes that have changed since the model was retrieved
     def dirty
       potential = attributes.slice(*self.class.attributes)
-      return potential unless old
+      return potential.keys unless old
 
       potential.reject { |k, v| old.attributes[k] == v }.keys
     end
@@ -164,12 +164,12 @@ module Fog::Hyperv
     include Fog::Hyperv::ModelIncludes
 
     def initialize(attributes = {})
+      # The associations are deleted here and kept as ivars — ModelIncludes'
+      # readers (vm/computer/cluster) answer them; no model declares them as
+      # attributes, so nothing rides the attributes hash.
       @vm = attributes.delete :vm
-      self.attributes[:vm] = @vm if self.class.attributes.include? :vm
       @computer = attributes.delete :computer
-      self.attributes[:computer] = @computer if self.class.attributes.include? :computer
       @cluster = attributes.delete :cluster
-      self.attributes[:cluster] = @cluster if self.class.attributes.include? :cluster
 
       super
     end

@@ -148,7 +148,7 @@ class UnitServerTest < Minitest::Test
   end
 
   # "Could not tell" is not "no role": a read that fails for a state outside the
-  # measured answers raises through, and neither clustered? nor is_clustered
+  # recognised answers raises through, and neither clustered? nor is_clustered
   # flatten it into an answer. This is the guarantee the plugin's destroy gate is
   # built on.
   def test_a_refused_cluster_read_raises_rather_than_answering

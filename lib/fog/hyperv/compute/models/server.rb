@@ -527,25 +527,9 @@ class Fog::Hyperv::Compute
       path
     end
 
-    # Get the username of the main system account
-    # @return [String] the system account username - usually "Administrator" or "root"
-    def username
-      @username || 'Administrator'
-    end
-
     # @return [Boolean] if the VM is ready? (i.e. #state is +:Running+)
     def ready?
       state_num == 2
-    end
-
-    # @return [Array<String>] the MAC addresses of all attached network adapters
-    def mac_addresses
-      network_adapters.map(&:mac_address)
-    end
-
-    # @return [Array<String>] the IP addresses of all attached network adapters
-    def ip_addresses
-      network_adapters.map(&:ip_addresses).flatten
     end
 
     private

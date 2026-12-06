@@ -166,7 +166,7 @@ class UnitWinrmExactHostTest < Minitest::Test
   end
 
   # The self rung the plan requires to survive: an IP-configured resource
-  # (the lab's shape) still answers for the names its machine registered at
+  # still answers for the names its machine registered at
   # connect time, routing to its own connection.
   def test_an_ip_endpoint_answers_for_a_discovered_name
     client = with_discovery(ip_client)

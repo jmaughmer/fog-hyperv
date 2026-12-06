@@ -8,13 +8,11 @@ require 'fog/json'
 # to run the machine on — make the same trip into the role read as # failback properties did, so the VM detail page can show what Failover
 # Cluster Manager's Owners tab shows without a second round trip.
 #
-# Everything here is pinned to the build the lab's owner-node and failover
-# captures ran on (Server 2025 / FailoverCluster 26100, evidence section
-# 76), which overturned the fixture's story: PreferredNodeNames is NOT a
+# The fixture's story was overturned by the real cmdlet shapes: PreferredNodeNames is NOT a
 # ClusterGroup property (it answers $null); the cmdlet is
 # Get-ClusterOwnerNode -Group, whose objects carry ClusterObject + OwnerNodes
 # (not the documented Group/Owners); the bare unfiltered call answers nothing
-# at all, so every group must be asked individually (measured 16 ms each);
+# at all, so every group must be asked individually;
 # and the UNSET state reads back [] — the cluster's positive "no restricted
 # list, any node may own" answer. A failed per-group owner read therefore
 # stays $null: display must never claim "no restriction" from a read that
@@ -37,7 +35,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def envelope(rows:, cluster_name: 'CLUSTER1')
+  def envelope(rows:, cluster_name: 'mock-cluster')
     Fog::JSON.encode(clusterName: cluster_name, miss: '', roles: rows)
   end
 
@@ -66,7 +64,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
   end
 
-  # Measured shape first: the source is Get-ClusterOwnerNode -Group, per
+  # The source is Get-ClusterOwnerNode -Group, per
   # group, because the bare call answers nothing and the group object carries
   # no PreferredNodeNames to read off. The projected string is the node's
   # .Name — the one member of a ClusterNode that names it as the cluster
@@ -75,7 +73,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     script = subject.build_read_script(vm_id: GUID)
 
     assert_includes script, 'Get-ClusterOwnerNode -Group $group',
-                    'the measured source is the per-group cmdlet, not the null group property'
+                    'the per-group cmdlet is the source, not the null group property'
     assert_includes script, 'OwnerNodes',
                     'this build answers OwnerNodes, not the documented Owners pair'
     assert_includes script, '[string]$_.Name',
@@ -133,7 +131,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   # mockvm1 carries the unset [] and mockvm2 a restricted one-node list, so
   # both real states have a mocked counterpart a plugin test can lean on.
   def test_a_mocked_role_reports_its_owner_list
-    roles = @client.clusters.first.roles
+    roles = @client.cluster_virtual_machine_roles.all
     first = roles.detect { |r| r.virtual_machine_id.to_s.casecmp(MOCKVM1).zero? }
     second = roles.detect { |r| r.virtual_machine_id.to_s.casecmp(MOCKVM2).zero? }
 

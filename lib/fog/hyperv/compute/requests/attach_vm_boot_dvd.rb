@@ -2,8 +2,6 @@
 
 class Fog::Hyperv::Compute
   class Real
-    require 'fog/hyperv/utils/boot_order_attach'
-
     # Mount an ISO as the machine's boot DVD in ONE shell: find (or add) the DVD
     # drive, set its media, optionally switch the UEFI Secure Boot template, and put
     # the drive first in the boot order. Answers the new order as BootOrder's rows.

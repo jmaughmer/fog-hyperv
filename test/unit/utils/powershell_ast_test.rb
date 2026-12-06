@@ -3,15 +3,15 @@
 require 'English'
 require 'test_helper'
 
-# Real PowerShell AST validation for every script fog renders (fix S12).
-# R3.2 exception: this file is the one place tests may reach private script
-# builders through send — the private builders' output IS the contract here.
+# Real PowerShell AST validation for every script fog renders. This file is
+# the one place tests may reach private script builders through send — the
+# private builders' output IS the contract here.
 # Runs ALONGSIDE powershell_if_condition_test.rb (the source scan stays: it
-# covers every script under lib/ and runs where pwsh is absent, e.g. the lab
-# test box). Here scripts are BUILT through the same generators that ship them
-# down the wire, then parsed with System.Management.Automation.Language.Parser —
-# the parser PowerShell itself uses — via pwsh, which catches what a source scan
-# cannot (stray quotes, unterminated strings, the the contract missing-paren class).
+# covers every script under lib/ and runs where pwsh is absent). Here scripts
+# are BUILT through the same generators that ship them down the wire, then
+# parsed with System.Management.Automation.Language.Parser — the parser
+# PowerShell itself uses — via pwsh, which catches what a source scan cannot
+# (stray quotes, unterminated strings, the missing-paren class).
 class UnitPowershellAstTest < Minitest::Test
   PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
 
@@ -54,12 +54,6 @@ class UnitPowershellAstTest < Minitest::Test
   # rubocop:disable-next Metrics/MethodLength
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
-    # Not in the Utils autoload list (their requests require them directly),
-    # so this file names them the way the other unit files do.
-    require 'fog/hyperv/utils/nic_convert'
-    require 'fog/hyperv/utils/dvd_media'
-    require 'fog/hyperv/utils/display_summary'
-    require 'fog/hyperv/utils/contained_path'
 
     assert_parses 'BootOrder.build_attach_script',
                   Fog::Hyperv::Utils::BootOrder.build_attach_script(
@@ -168,7 +162,8 @@ class UnitPowershellAstTest < Minitest::Test
                                                    .prepend("$fogTarget = 'C:\\VMs\\a[1].vhdx'\n$fogDir = 'C:\\VMs'\n")
     # The two deletion builders are pure string work on the models. This AST
     # file is the one place the private-builder reach is permitted; teardown_
-    # script is private, and the reach is noted as the R3.2 exception there.
+    # script is private, and the reach is noted as the private-builder
+    # exception in this file's header.
     assert_parses 'Vhd#build_removal_script with the folder arm',
                   Fog::Hyperv::Compute::Vhd.new.build_removal_script('C:\\VMs\\a[1].vhdx', 'C:\\VMs\\a[1]',
                                                                      clean_folder: true)

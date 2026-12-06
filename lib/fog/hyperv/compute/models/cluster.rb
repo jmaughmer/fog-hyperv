@@ -17,21 +17,6 @@ class Fog::Hyperv::Compute
     #   @return [String] the name of the cluster
     attribute :name, type: :string
 
-    # @return [Array<Host>] the nodes as Hyper-V describes them, via one WinRM shell
-    #   per node; fails on a node that is down. Use #nodes for those.
-    def hosts
-      return [] unless persisted?
-
-      cluster_nodes.map { |n| service.hosts.get(n[:name]) }
-    end
-
-    # @return [Array<ClusterVirtualMachineRole>] the VMs this cluster runs as roles.
-    def roles
-      return [] unless persisted?
-
-      service.cluster_virtual_machine_roles.all
-    end
-
     # @return [Array<ClusterNode>] the cluster's view of its nodes, down ones included.
     def nodes
       return [] unless persisted?
@@ -57,16 +42,6 @@ class Fog::Hyperv::Compute
       return unless data
 
       merge_attributes(data)
-    end
-
-    private
-
-    def cluster_nodes
-      return [] unless persisted?
-
-      requires :id
-
-      [service.get_cluster_node(id: id, _return_fields: %i[name])].flatten
     end
   end
 end

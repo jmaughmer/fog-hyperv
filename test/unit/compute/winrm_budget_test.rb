@@ -6,12 +6,12 @@ require 'fog/hyperv/compute/requests/set_vm_dvd_drive'
 require_relative '../../support/recording_client'
 require_relative '../../support/winrm_budget_helper'
 
-# S13 wired up: the budget helper and its frozen BUDGETS existed, but no test
+# The budget helper and its frozen BUDGETS existed, but no test
 # loaded or called them, so a shell-count regression could still ship green
 # (the exact silence ListingPipeline's ~45 s standalone read and destroy_vm's
 # 1 + 2D CSV reads shipped through). These tests put real request/model code
 # behind the frozen ceilings on the promoted RecordingClient, so widening a
-# budget means changing this file with a measured note, not silently.
+# budget means changing this file with a documented note, not silently.
 class UnitWinRmBudgetTest < Minitest::Test
   include WinRmBudgetHelper
 
@@ -69,7 +69,7 @@ class UnitWinRmBudgetTest < Minitest::Test
   # ---- BUDGETS[:dvd_drive_update] -----------------------------------------
 
   # The write's own shell carries the fresh re-read: Set-VMDvdDrive -Passthru
-  # answers the BEFORE state (measured), and a caller that wanted the after
+  # answers the BEFORE state, and a caller that wanted the after
   # state used to open a second shell for a Get. The request closes its list
   # with that read instead, so one call is the whole update.
   def test_the_dvd_drive_write_costs_exactly_one_shell_carrying_its_own_reread

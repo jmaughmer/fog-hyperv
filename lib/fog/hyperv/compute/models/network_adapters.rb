@@ -25,7 +25,7 @@ class Fog::Hyperv::Compute
 
     def search_attributes
       super.merge(
-        _return_fields: model.attributes - %i[vlan_setting]
+        _return_fields: model.attributes
       )
     end
   end

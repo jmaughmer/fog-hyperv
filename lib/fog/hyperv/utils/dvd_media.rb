@@ -3,8 +3,8 @@
 module Fog
   module Hyperv
     module Utils
-      # The cluster media-write dance, measured on Windows Server 2025: a
-      # Set-VMDvdDrive on a clustered VM APPLIES the media while the cmdlet's
+      # The cluster media-write dance: a Set-VMDvdDrive on a clustered VM
+      # APPLIES the media while the cmdlet's
       # automatic sync throws Update-ClusterVirtualMachineConfiguration; the
       # documented -VMId repair answers OK where -Name refuses an offline
       # machine. Swallow only that message, only on clustered machines, prove
@@ -23,7 +23,7 @@ module Fog
           end
 
           # The scope is what reaches the nested sync's warning: a -WarningAction
-          # on the cmdlet measured back useless against it. $fogSwallowed answers
+          # on the cmdlet does not reach it. $fogSwallowed answers
           # whether the cluster error was the one this dance exists for.
           def media_write_half(path_literal, allow_unverified: false)
             flag = allow_unverified ? ' -AllowUnverifiedPaths' : ''

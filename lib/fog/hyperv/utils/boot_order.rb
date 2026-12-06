@@ -98,7 +98,7 @@ module Fog::Hyperv
 
         # Read the identities back — guarded, a read-back that throws after a good write
         # must still restore — and on mismatch restore best-effort and raise naming both
-        # facts. The write above is deliberately unguarded: its atomicity is unmeasured.
+        # facts. The write above is deliberately unguarded: its atomicity is not assumed.
         def verify_half(label = 'attach_vm_boot_dvd')
           <<~SCRIPT
             $fogBoot = @()

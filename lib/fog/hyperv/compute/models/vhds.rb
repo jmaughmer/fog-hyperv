@@ -16,13 +16,5 @@ class Fog::Hyperv::Compute
 
       super(disk_identifier: id, path: path, **filters)
     end
-
-    protected
-
-    def search_attributes
-      super.merge(
-        _return_fields: model.attributes - %i[basename]
-      )
-    end
   end
 end

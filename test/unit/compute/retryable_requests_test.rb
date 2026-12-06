@@ -13,11 +13,11 @@ require 'fog/hyperv/compute/requests/convert_vm_network_adapter'
 require 'fog/hyperv/compute/requests/get_vm'
 require 'fog/hyperv/compute/models/network_adapter'
 
-# `runs` counts round trips that RETURNED, and with separate_calls: false the
-# whole joined script is ONE round trip — so a response lost after the host
-# executed the script re-ran it end to end, duplicating whatever it mutated.
-# The mutating requests now declare themselves retryable: false, and the shell
-# guard honors the declaration.
+# `runs` counts round trips that RETURNED, and the whole joined script is ONE
+# round trip — so a response lost after the host executed the script re-ran it
+# end to end, duplicating whatever it mutated. The mutating requests now
+# declare themselves retryable: false, and the shell guard honors the
+# declaration.
 class UnitRetryableRequestsTest < Minitest::Test
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
 

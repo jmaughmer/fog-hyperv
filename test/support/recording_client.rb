@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The RecordingClient promoted from the per-file doubles (fix S13's wiring):
+# The RecordingClient promoted from the per-file doubles:
 # boot_order_test.rb, remove_item_test.rb and friends each copy-pasted their
 # own recording subclass of Real, which is how a transport-shape change broke
 # fifteen files at once. This one answers the transport seam — run_cmd,

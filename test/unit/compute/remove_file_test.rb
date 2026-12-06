@@ -5,16 +5,15 @@ require 'test_helper'
 require 'fog/hyperv/utils/contained_path'
 require 'fog/hyperv/compute/requests/remove_file'
 
-# the contract (BD-1 fog PR-1, first commit): the bootdisk store hands fog a path the
+# the contract: the bootdisk store hands fog a path the
 # plugin built from a compute-resource setting plus a VM uuid, and asks for that
 # one file to go away — repeatedly, because iso_delete runs on a built save that
 # may already have been reaped. Two gaps had to close before that was safe.
 #
 # One: remove_item raises when the path is absent. It renders Remove-Item with
 # -LiteralPath and no existence guard, and this transport turns any non-zero
-# exit into Fog::Hyperv::Errors::PSError — measured on the lab host, where
-# `Remove-Item -LiteralPath <missing> -ErrorAction SilentlyContinue` still
-# raised. So "delete my ISO" fails on the second call, and the caller cannot
+# exit into Fog::Hyperv::Errors::PSError — a missing path exits non-zero even
+# under `-ErrorAction SilentlyContinue`. So "delete my ISO" fails on the second call, and the caller cannot
 # tell "already gone" from "could not delete" without parsing text.
 #
 # Two: nothing in fog could say "this path must live inside that root". The

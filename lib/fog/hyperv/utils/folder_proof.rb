@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'English'
 require 'fog/hyperv/utils/destructive_path'
 require 'fog/hyperv/utils/ps_quote'
 

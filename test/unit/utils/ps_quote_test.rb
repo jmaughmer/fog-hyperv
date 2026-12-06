@@ -3,7 +3,7 @@
 require 'test_helper'
 
 # One owner for "this text goes inside a PowerShell single-quoted literal".
-# Two tokenizer facts make the naive escape wrong, and both were measured, not
+# Two tokenizer facts make the naive escape wrong:
 # theorised:
 #
 #   1. PowerShell ends a single-quoted literal at the typographic quotes the

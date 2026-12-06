@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# the contract (whole-fork review, pull-timeout finding): the WinRM operation window is
+# the contract: the WinRM operation window is
 # a per-CONNECTION number — the gem sends whatever operation_timeout the
 # connection was built with in the OperationTimeout header of every message
 # (winrm-2.3.9 wsmv/header.rb shared_headers, merged into all fourteen message
@@ -163,7 +163,7 @@ class UnitLongOperationConnectionTest < Minitest::Test
 
     opts = @client.send(:long_operation_connection, base, 300).instance_variable_get(:@connection_opts)
 
-    # Measured gem fact (winrm-2.3.9 connection_opts.rb:38-41): a receive timeout
+    # A gem fact (winrm connection_opts): a receive timeout
     # below the operation timeout is lifted to operation_timeout + 10 at build,
     # so the widened window carries its receive partner with it.
     assert_operator opts[:receive_timeout], :>=, 310

@@ -145,5 +145,4 @@ class UnitNetworkAdapterIntentTest < Minitest::Test
     assert_equal 'NIC-1', disconnect[:id]
     assert_equal 'VM-1', disconnect[:vm_id]
   end
-  # rubocop:enable Minitest/MultipleAssertions
 end

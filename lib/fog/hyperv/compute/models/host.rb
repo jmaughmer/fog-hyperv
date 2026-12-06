@@ -23,10 +23,10 @@ class Fog::Hyperv::Compute
     #   @return [String] the highest possible MAC address for VMs on this host
     attribute :mac_address_maximum
     # @!attribute [r] maximum_storage_migrations
-    #   @return [String] the maximum number of simulatenous storage migrations on this host
+    #   @return [Integer] the maximum number of simultaneous storage migrations on this host
     attribute :maximum_storage_migrations, type: :integer
     # @!attribute [r] maximum_virtual_machine_migrations
-    #   @return [String] the maximum number of simulatenous VMM migrations on this host
+    #   @return [Integer] the maximum number of simultaneous VMM migrations on this host
     attribute :maximum_virtual_machine_migrations, type: :integer
     # @!attribute [r] virtual_hard_disk_path
     #   @return [String] the path where VHDs will be stored on this host
@@ -44,12 +44,6 @@ class Fog::Hyperv::Compute
     # @!attribute [r] switches
     #   @return [Array<Switch>] the network switches available on this host
     collection :switches
-
-    # @!attribute [r] secure_boot_templates
-    # @return [Array<String>] the available secure boot templates on this host
-    def secure_boot_templates
-      service.get_vm_host_sbt(computer_name: name)
-    end
 
     def reload
       requires :name

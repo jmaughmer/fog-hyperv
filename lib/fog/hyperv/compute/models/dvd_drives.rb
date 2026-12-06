@@ -10,10 +10,10 @@ class Fog::Hyperv::Compute
     get_method :get_vm_dvd_drive
 
     # @!attribute vm_id
-    #   @return [String] the GUID of the VM containing the COM ports
+    #   @return [String] the GUID of the VM containing the DVD drives
     attribute :vm_id
     # @!attribute computer_name
-    #   @return [String] the name of the computer running the VM that these COM ports are attached to
+    #   @return [String] the name of the computer running the VM that these DVD drives are attached to
     attribute :computer_name
 
     requires :vm_id

@@ -101,12 +101,12 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
     assert_includes script, 'Update-ClusterVirtualMachineConfiguration -VMId ([guid]$VM.Id)',
                     'the documented post-change sync runs clustered-only, and only by VMId'
     refute_includes script, 'Passthru',
-                    'the eject answers by re-read; the passthrough object measured back the pre-eject drive'
+                    'the eject answers by re-read; the passthrough object is the pre-eject drive'
   end
 
   # The answer is the drive as it stands AFTER the eject, projected to the
-  # fields the drive model reads — the sibling set's shape. -Passthru measured
-  # back the pre-eject drive (the released file rode in it), so every caller
+  # fields the drive model reads — the sibling set's shape. -Passthru answers
+  # the pre-eject drive (the released file rode in it), so every caller
   # that needed the truth re-read anyway; the re-read now rides the same shell.
   def test_the_eject_answers_the_ejected_drive_by_a_projected_reread
     call_eject
@@ -130,7 +130,7 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
                     'a nil argument the caller asked to always include must survive into the rendered parameters'
     assert_includes rendered, 'Set-VMDvdDrive @'
     refute_includes rendered, 'Passthru',
-                    'the eject answers by re-read; the passthrough object measured back the pre-eject drive'
+                    'the eject answers by re-read; the passthrough object is the pre-eject drive'
   end
 
   def test_the_eject_carries_no_existence_guard_so_a_retry_is_a_no_op

@@ -79,7 +79,7 @@ class UnitMockTest < Minitest::Test
     @client.send(:handle_mock_response)
   end
 
-  # --- N11's owed direct exercise of the caller-derived resolution -----------
+  # --- the direct exercise of the caller-derived resolution --------------------
   #
   # The frame tests above still resolve through whatever caller-string format
   # the HOST Ruby emits, so on a pre-3.4 runner they would also pass against

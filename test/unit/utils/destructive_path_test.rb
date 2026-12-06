@@ -33,7 +33,7 @@ class UnitDestructivePathTest < Minitest::Test
   # claim that the share is this deployment's storage — ContainedPath's
   # contract, for instance, lives entirely on file servers.
   def test_a_unc_path_rides_only_on_the_opt_in
-    path = '\\\\hyperv-n1\\share\\web1\\web1.vhdx'
+    path = '\\\\fileserver.example.com\\share\\web1\\web1.vhdx'
 
     assert_equal path, validate(path, allow_unc: true)
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(path) }

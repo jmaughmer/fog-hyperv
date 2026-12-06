@@ -24,6 +24,8 @@ module Fog::Hyperv::Utils::Winrm
   ].join('; ').freeze
 
   # PS 5.1 rejects `3>&2` as a parse error; these merge into stdout and ADVISORY_ROUTER pulls them out.
+  # PS 5.0+ is the floor — stream 6 and InformationRecord are 5.0 features — and
+  # the redirects are valid on every shell this gem supports.
   STREAM_REDIRECTS = ' 3>&1 4>&1 5>&1 6>&1'
 
   # Writes merged records to stderr via $Host.UI.WriteErrorLine; others pass through.
@@ -49,15 +51,11 @@ module Fog::Hyperv::Utils::Winrm
   # @param _operation_timeout [Integer,nil] a per-call WinRM operation window in seconds
   # @param _retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] the options to call the command with
-  # @option options [Integer] _json_depth (1) the depth to limit the JSON object to on return
   # @return [Hash] the returned object from PowerShell
   def run_cmd(cmd, _skip_json: false, _target_computer: nil, _operation_timeout: nil, _retryable: true, # rubocop:disable Metrics/ParameterLists
               **options)
-    _json_depth = options.delete(:_json_depth) { 1 }
-
     run_cmdlist([[cmd, options.dup]],
                 skip_json: _skip_json,
-                json_depth: _json_depth,
                 target_computer: _target_computer,
                 operation_timeout: _operation_timeout,
                 retryable: _retryable)
@@ -67,15 +65,15 @@ module Fog::Hyperv::Utils::Winrm
   # @param commands [Array<Array(String,Hash)>] a list of commands with their arguments to run
   # @param skip_json [Boolean] should the return value be given as-is, instead of being sent as JSON
   # @param target_computer [String,nil] the computer to execute the command on, in case of clustering
-  # @param separate_calls [Boolean] should the commands be run separately
   # @param operation_timeout [Integer,nil] a per-call operation window routed onto a long_operation_connection
   # @param retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] additional options for the call
-  # @option options [Integer] json_depth (1) the depth to limit the JSON object to on return
+  # The whole list is ONE joined script on the reused shell — `runs` counts
+  # returned round trips, so a lost response re-runs the joined script.
   # One call addresses one machine: several target_computers used to answer
   # with only the LAST machine's output, decoded once — fan out over the
   # targets yourself, one call each.
-  def run_cmdlist(commands, skip_json: false, target_computer: nil, separate_calls: false, # rubocop:disable Metrics/ParameterLists
+  def run_cmdlist(commands, skip_json: false, target_computer: nil, # rubocop:disable Metrics/ParameterLists
                   operation_timeout: nil, retryable: true, **options)
     raise ArgumentError, 'run_cmdlist needs at least one command' if commands.empty?
 
@@ -83,8 +81,6 @@ module Fog::Hyperv::Utils::Winrm
     raise ArgumentError, "run_cmdlist addresses one machine; got #{targets.size} targets" if targets.size > 1
 
     targets << '.' if targets.empty?
-
-    json_depth = options.delete(:json_depth) { 1 }
 
     Fog::Logger.debug "run_cmdlist given unknown meta-arguments: #{options.keys.join ', '}" if options.any?
 
@@ -95,9 +91,9 @@ module Fog::Hyperv::Utils::Winrm
       # Build pscalls before shell claim: the version probe reuses a shell and would deadlock.
       pscalls = commands.map.with_index do |(command, args), idx|
         last = idx == commands.size - 1
-        build_pscall(command, _to_json: last && !skip_json, _json_depth: json_depth, **args)
+        build_pscall(command, _to_json: last && !skip_json, **args)
       end
-      pscalls = [pscalls.join("\n")] unless separate_calls
+      pscalls = [pscalls.join("\n")]
 
       # One runspace per connection, reused.
       with_reusable_shell(conn, retryable: retryable) do |run|
@@ -147,11 +143,6 @@ module Fog::Hyperv::Utils::Winrm
   # Shared per endpoint host for this long; expiry pays one fresh probe.
   HOST_IDENTITY_TTL = 3600
 
-  # The whole-cluster listing changes rarely too, and the cluster_name binding
-  # reads it on every form render; a full read is shared for this long while
-  # filtered reads always ride the wire.
-  CLUSTER_LISTING_CACHE_TTL = 120
-
   # The store below is process-scoped, so every client of one endpoint-and-
   # identity shares it. The key carries a digest of the auth material: a
   # rotated password must never read the old identity, and the cap keeps a
@@ -195,26 +186,6 @@ module Fog::Hyperv::Utils::Winrm
 
   private
 
-  def version
-    @version ||= begin
-      run_wql('SELECT Version FROM Win32_OperatingSystem', _namespace: 'root/cimv2')[:version]
-    rescue StandardError
-      # Fallback via vmms.exe when WQL cannot answer.
-      run_cmd(
-        <<~CMD,
-          $VMMS = if ([environment]::Is64BitProcess) {
-            "$($env:SystemRoot)\\System32\\vmms.exe"
-          } else {
-            "$($env:SystemRoot)\\Sysnative\\vmms.exe"
-          }
-          (Get-Item $VMMS).VersionInfo.ProductVersion
-        CMD
-        _skip_json: true,
-        _ps_version: 1
-      ).stdout.strip
-    end
-  end
-
   def ps_version
     return @ps_version if @ps_version
 
@@ -225,7 +196,6 @@ module Fog::Hyperv::Utils::Winrm
   def build_pscall(command, _by_id: nil, _return_fields: nil, _always_include: [], **options)
     _ps_version = options.delete(:_ps_version) { ps_version[:major] }
     _to_json = options.delete(:_to_json) { true }
-    _json_depth = options.delete(:_json_depth) { 1 }
 
     pipeline = []
     pipeline << "Where-Object {$_.id -eq '#{Fog::Hyperv::Utils::PsQuote.escape(_by_id.to_s)}'}" if _by_id
@@ -236,17 +206,18 @@ module Fog::Hyperv::Utils::Winrm
                           .join(',')
       pipeline << "Select #{fields}"
     end
-    pipeline << "ConvertTo-Json -Compress#{" -Depth #{_json_depth.to_i}" if _json_depth}" if _to_json
+    pipeline << 'ConvertTo-Json -Compress -Depth 1' if _to_json
 
     invalid_opts = options.select { |k, _| k.to_s.start_with? '_' }
     Fog::Logger.debug "build_pscall given unexpected meta-arguments: #{invalid_opts.keys.join ', '}" if invalid_opts.any?
 
     options.reject! { |k, _| k.to_s.start_with?('_') }
     options.reject! do |k, v|
-      !_always_include.include?(k) && (v.nil? || v.is_a?(FalseClass) || k.to_s.start_with?('_') || (v.is_a?(String) && v.empty?))
+      !_always_include.include?(k) && (v.nil? || v.is_a?(FalseClass) || (v.is_a?(String) && v.empty?))
     end
-    # Claimed nils survive for the JSON round-trip to bind as $null.
-    options = Fog::Hyperv.camelize(options.reject { |k, v| v.nil? && !_always_include.include?(k) })
+    # Unclaimed nils/false are dropped above; claimed nils ride the JSON
+    # round-trip to bind as $null.
+    options = Fog::Hyperv.camelize(options)
 
     command += ' @Args' unless command.include? '@Args'
     # Redirect + router ride the cmdlet call; advisory extraction precedes the pipeline.
@@ -465,11 +436,10 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   # Keeps ONE shell per connection, settings applied on open. A lost runspace
-  # reopens once per call — but `runs` counts RETURNED round trips, and with
-  # separate_calls: false the whole joined script is ONE round trip, so a
-  # response lost after the host ran the script re-runs it end to end. Only
-  # idempotent calls are safe to repeat blindly; mutating requests pass
-  # retryable: false.
+  # reopens once per call — but `runs` counts RETURNED round trips, and the
+  # whole joined script is ONE round trip, so a response lost after the host
+  # ran the script re-runs it end to end. Only idempotent calls are safe to
+  # repeat blindly; mutating requests pass retryable: false.
   def with_reusable_shell(conn, retryable: true)
     key = conn.object_id
     mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] ||= Mutex.new }

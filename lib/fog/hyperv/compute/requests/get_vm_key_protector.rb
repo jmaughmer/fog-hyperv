@@ -2,7 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # Retrieve SecureBoot Templates for a VM Host
+    # Retrieve the key protector (TPM) for a VM
     def get_vm_key_protector(vm_id:, computer_name: nil, **options)
       run_cmdlist(
         [
