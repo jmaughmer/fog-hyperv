@@ -165,11 +165,13 @@ class Fog::Hyperv::Compute
       # this side cannot bound, so one literal file goes now — or nothing does.
       exact = Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, __method__)
 
-      # One shell: the script answers one verdict word and only a known verdict decides.
+      # One shell: the script answers one verdict word and only a known verdict
+      # decides. An orphan VHD (no vm bound — the collection path binds none)
+      # never cleans its folder: nothing proves the folder is any VM's.
       components = exact.split('\\')
       vmpath = components[0..-2].join '\\'
       answer = service.run_cmdlist(
-        [[build_removal_script(exact, vmpath, clean_folder: components[-2] == vm.name), {}]],
+        [[build_removal_script(exact, vmpath, clean_folder: vm && components[-2] == vm.name), {}]],
         skip_json: true,
         target_computer: computer_name
       ).stdout.to_s.strip

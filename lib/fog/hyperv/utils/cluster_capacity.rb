@@ -12,7 +12,9 @@ module Fog
         module_function
 
         ONLINE_STATE = 2
-        GUID_SHAPE = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+        # The canonical anchored shape (Fog::Hyperv::GUID_SHAPE), aliased so
+        # the script builders and ClusterRole read one definition.
+        GUID_SHAPE = Fog::Hyperv::GUID_SHAPE
 
         def build_read_script
           <<~SCRIPT

@@ -28,7 +28,12 @@ class Fog::Hyperv::Compute
     #   @return [Server] the VM this security configuration is attached to
     has_one :vm, :servers
 
-    alias identity :hash
+    # A Security is persisted exactly when its VM is. The @old snapshot in
+    # Model#initialize keys off persisted?, and update's old.tpm_enabled
+    # diff compares against that anchor.
+    def identity
+      @vm&.id
+    end
 
     # @!attribute [r] key_protector
     # @return [String, null] the key protector encryption key
@@ -83,7 +88,11 @@ class Fog::Hyperv::Compute
 
       if tpm_enabled != old.tpm_enabled
         meth = tpm_enabled ? :enable_vm_tpm : :disable_vm_tpm
-        service.public_send(meth, vm_id: vm.id)
+        # Name the node the way set_vm_security does — the cmdlets run where
+        # the VM lives, not wherever this client points — and re-anchor the
+        # snapshot so a TPM-only save leaves dirty? false.
+        service.public_send(meth, vm_id: vm.id, computer_name: old.vm.computer_name)
+        old.tpm_enabled = tpm_enabled
       end
 
       changes = {

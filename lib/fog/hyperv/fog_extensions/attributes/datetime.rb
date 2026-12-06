@@ -13,12 +13,16 @@ module Fog::Attributes
       # "2026-01-02T10:11:12Z" - DateTime in long-form parsable format
       model.class_eval <<-SETTER, __FILE__, __LINE__ + 1
         def #{name}=(new_#{name})
-          new_#{name} = new_#{name}.scan(/Date\\((\\d+)\\)/).flatten.first&.to_i if new_#{name}.include?('Date(')
-
-          if new_#{name}.respond_to?(:to_i)
-            attributes[:#{name}] = Fog::Time.at(new_#{name}.to_i / 1000.0)
+          if new_#{name}.nil?
+            attributes[:#{name}] = nil
           else
-            attributes[:#{name}] = Fog::Time.parse(new_#{name}.to_s)
+            new_#{name} = new_#{name}.scan(/Date\\((\\d+)\\)/).flatten.first&.to_i if new_#{name}.include?('Date(')
+
+            if new_#{name}.respond_to?(:to_i)
+              attributes[:#{name}] = Fog::Time.at(new_#{name}.to_i / 1000.0)
+            else
+              attributes[:#{name}] = Fog::Time.parse(new_#{name}.to_s)
+            end
           end
         end
       SETTER

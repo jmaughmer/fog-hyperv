@@ -171,6 +171,25 @@ class UnitVhdDestroyTest < Minitest::Test
     assert_includes script, 'Remove-Item -LiteralPath $fogTarget -Force'
   end
 
+  # An orphan VHD — the collection path binds no vm — destroys without
+  # crashing on a nil vm, and without licensing folder cleanup: nothing
+  # proves the folder is any VM's. The file still deletes, and the verdict
+  # path runs as usual.
+  def test_an_orphan_vhd_deletes_its_file_without_cleaning_any_folder
+    @service = FakeCompute.new
+    vhd = Fog::Hyperv::Compute::Vhd.new(
+      service: @service,
+      path: VHD_PATH,
+      computer_name: 'NODE1'
+    )
+
+    assert vhd.destroy, 'the verdict path must run for a vm-less VHD'
+
+    refute_includes script, '$fogLeft', 'the folder arm must be absent for an orphan disk'
+    refute_includes script, 'Remove-Item -LiteralPath $fogDir'
+    assert_includes script, 'Remove-Item -LiteralPath $fogTarget -Force'
+  end
+
   # A path this side cannot name exactly is a scope this side cannot bound.
   # Brackets are the legal-name case the OLD refusal punished (NTFS permits
   # them and -LiteralPath binds them as themselves); the unprovable shapes are
