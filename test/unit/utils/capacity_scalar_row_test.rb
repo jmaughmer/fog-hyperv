@@ -4,20 +4,20 @@ require 'test_helper'
 
 require 'fog/json'
 
-# A scalar where a volume row's hashtable belongs (FOG-32). The capacity
+# A scalar where a volume row's hashtable belongs . The capacity
 # parser flattens [payload[:volumes]] before validating, which drops nils and
 # unwraps lists but passes any other scalar straight through to
 # validate_capacity_row! — where row[:name] then died outright at base:
 # TypeError from String#[] and Integer#[] ("no implicit conversion of Symbol
-# into Integer"), NoMethodError from true and false (base log 2026-11-26,
-# confirmed by the failure report's own exception classes). The read escaped
+# into Integer"), NoMethodError from true and false,
+# confirmed by the failure report's own exception classes. The read escaped
 # as a raw crash past the util's one refusal class, so a placement caller
 # rescuing ClusterCapacityUninterpretable — the contract every other
 # off-shape answer keeps (fog26's test file pins that class for silence,
 # undecodable JSON, and every bad row) — never saw it. The guard refuses a
 # scalar row with the class the rest of the read answers in. What is NOT
 # touched: the row-content refusals (name, state, SharedVolumeInfo count,
-# online-without-path) and the measured flat-row happy path, both pinned
+# online-without-path) and the flat-row happy path, both pinned
 # below green on both trees.
 class UnitCapacityScalarRowTest < Minitest::Test
   CLUSTER_ID = 'becc0c8a-6444-4df5-bcd8-585ebab46518'
@@ -27,12 +27,12 @@ class UnitCapacityScalarRowTest < Minitest::Test
   end
 
   def envelope(volumes:)
-    Fog::JSON.encode({ clusterName: 'HV-CL01', clusterId: CLUSTER_ID, volumes: volumes })
+    Fog::JSON.encode({ clusterName: 'mock-cluster', clusterId: CLUSTER_ID, volumes: volumes })
   end
 
   def row(name: 'Cluster Volume1', state: 2, volume_path: 'C:\\ClusterStorage\\Volume1')
     {
-      name: name, id: 'a49ab1ad-0f1e-4a2b-9c3d-1e2f3a4b5c6d', state: state, ownerNode: 'hv-node1',
+      name: name, id: 'a49ab1ad-0f1e-4a2b-9c3d-1e2f3a4b5c6d', state: state, ownerNode: 'node1',
       volumePath: volume_path, sharedVolumeInfoCount: state == 2 ? 1 : 0,
       size: state == 2 ? 1_073_741_824_000 : nil, freeSpace: state == 2 ? 703_699_976_192 : nil,
       percentFree: state == 2 ? 65 : nil, faultState: '', maintenanceMode: false,
@@ -47,9 +47,8 @@ class UnitCapacityScalarRowTest < Minitest::Test
   # --- the scalar rows (red at base: raw TypeError / NoMethodError) ----------
 
   def test_a_string_where_a_row_belongs_is_refused_as_uninterpretable
-    # The measured collapse shape (fog26's header cites Server 2025's answers
-    # serialising objects as bare strings, §33.1): a whole volume arriving as
-    # text. Base died in String#[] with TypeError.
+    # A whole volume arriving as text — the collapse shape a JSON layer
+    # produces when it serialises objects as bare strings.
     refusal { subject.parse_capacity_read(envelope(volumes: 'Cluster Volume1')) }
   end
 
@@ -74,7 +73,7 @@ class UnitCapacityScalarRowTest < Minitest::Test
     refusal { subject.parse_capacity_read(envelope(volumes: [row(name: '')])) }
   end
 
-  def test_the_measured_row_still_answers_flat_and_untouched
+  def test_the_recognised_row_still_answers_flat_and_untouched
     rows = subject.parse_capacity_read(envelope(volumes: [row]))
 
     assert_equal 1, rows.size

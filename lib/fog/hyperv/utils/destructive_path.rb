@@ -1,82 +1,108 @@
 # frozen_string_literal: true
 
-require 'fog/hyperv/utils/ps_quote'
-
 module Fog
   module Hyperv
     module Utils
-      # The checks every path handed to a destructive cmdlet has to pass before
-      # it goes on the wire, and the one script that removes a machine folder,
-      # which is the only delete here that has to decide about a directory.
-      #
-      # Why it is strict: Remove-Item's -Path is wildcard semantics, measured —
-      # a machine named web[12] is legal on NTFS, passes any equality check this
-      # side can run, and reaches the host as a character class: -Recurse
-      # -Force then deletes the sibling folders web1 and web2 and leaves
-      # web[12] standing. -LiteralPath binds no wildcard at all, so a path that
-      # contains wildcard characters cannot be honoured even by the fixed
-      # render — it has to be refused, because "delete web[12]" as a literal is
-      # not what the old -Path render did, and quietly narrowing an operator's
-      # request is not this side's call to make either. The same reasoning
-      # covers the folder: Test-Path answers $false for an access-denied or
-      # unreadable folder exactly as it answers for an empty one, so the old
-      # "Test-Path root\* is false, so Remove-Item -Recurse" guard failed open
-      # into a recursive delete. A folder is removed here only on the strength
-      # of an enumeration that ran, succeeded, and found nothing.
+      # The checks every path handed to a destructive cmdlet passes before it goes
+      # on the wire: one exact absolute local-drive location, or nothing deletes.
+      # The render is always -LiteralPath, so * and ? stay refused while a bracketed
+      # name arrives exactly as written. The rest guard scope: relative paths and
+      # .. resolve where the remote shell stands; roots and UNC hold too much.
       module DestructivePath
         module_function
 
-        # PowerShell's wildcard set, the same one -Path expands. NTFS forbids
-        # * and ? in names outright but permits [ and ] — which is exactly why
-        # the realistic shape is a legal machine name like web[12] rather than
-        # anything exotic: brackets are what an operator's VM name list
-        # actually looks like.
-        WILDCARD_CHARS = /[*?\[\]]/
+        WILDCARD_CHARS = /[*?]/
+        CONTROL_CHARS = /[\u0000-\u001f]/
+        DRIVE_ABSOLUTE = /\A[A-Za-z]:\\/
+        SPLIT_SEPARATORS = %r{[/\\]+}
 
-        # One path naming one location, returned as given. Anything else —
-        # blank, a list (the "#{path}.*" sibling glob destroy used to send), a
-        # non-string, or a name carrying * ? [ ] — is refused here, before any
-        # traffic, naming the request that asked.
-        def validate_destructive_path!(value, request)
+        DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
+        CSV_ROOT = %r{\A[A-Za-z]:\\(?:ClusterStorage|.*\\ClusterStorage)(?:\\Volume[^\\]+)?[\\/]*\z}i
+        UNC_ROOT = /\A\\\\[^\\]+(?:\\[^\\]+)?\\*\z/
+
+        # One exact location on a local drive, returned as given. Refused: a
+        # non-string or list, a blank, a wildcard or control character, a relative
+        # path, a .. segment, a root, or UNC unless allow_unc. root: true exempts
+        # the delete-scope root refusal (a containment anchor is not a delete).
+        def validate_destructive_path!(value, request, allow_unc: false, root: false)
+          refuse_no_path!(value, request)
+          refuse_wildcards!(value, request)
+          refuse_control_characters!(value, request)
+          unc = unc_path?(value)
+          refuse_foreign_location!(value, request, unc: unc, allow_unc: allow_unc)
+          refuse_parent_walk!(value, request)
+          # A share root is a delete scope too: allow_unc admits the share, not
+          # the emptiness of everything under it.
+          refuse_root_scope!(value, request) unless root
+          value
+        end
+
+        def unc_path?(value)
+          value.start_with?('//', '\\\\')
+        end
+
+        def refuse_no_path!(value, request)
           unless value.is_a?(String)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} takes one path as a string and got #{value.class}; a list of paths is a " \
                   'deletion scope this method will not take responsibility for'
           end
 
-          if value.strip.empty?
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses an empty path: nothing was named, so nothing may be deleted"
-          end
+          return unless value.strip.empty?
 
-          if value.match?(WILDCARD_CHARS)
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses a path containing the wildcard characters * ? [ ]: -LiteralPath " \
-                  'binds them as no file at all while -Path expanded them into a set — ask for one ' \
-                  'exact location instead'
-          end
-
-          value
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses an empty path: nothing was named, so nothing may be deleted"
         end
 
-        # The machine-folder cleanup, as one raw script: enumerate first, delete
-        # only on a found-nothing answer. No -Recurse: the scope being taken is
-        # exactly "a folder this enumeration just proved empty", and anything
-        # that appears between the count and the delete is then refused by
-        # Remove-Item itself instead of swept up. The shell's Stop preference
-        # (the settings every run carries) turns a failed enumeration — missing,
-        # locked, access denied — into a raised PSError, so "could not look" is
-        # never read as "nothing there". The path is validated here too, so no
-        # caller can reach the quoted literal without passing the checks above;
-        # every character the PowerShell tokenizer ends a single-quoted literal
-        # at — the apostrophe and the four Unicode single quotes — doubles up,
-        # which is the whole of what such a literal needs (backslashes are not
-        # special inside it, and these are Windows paths).
-        def build_empty_folder_removal_script(path)
-          literal = Fog::Hyperv::Utils::PsQuote.escape(validate_destructive_path!(path, 'the folder cleanup'))
+        def refuse_wildcards!(value, request)
+          return unless value.match?(WILDCARD_CHARS)
 
-          "$children = @(Get-ChildItem -LiteralPath '#{literal}' -Force); " \
-            "if ($children.Count -eq 0) { Remove-Item -LiteralPath '#{literal}' -Force }"
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses a path containing the wildcard characters * or ?: -LiteralPath " \
+                'binds them as no file at all while -Path expanded them into a set — ask for one ' \
+                'exact location instead'
+        end
+
+        def refuse_control_characters!(value, request)
+          return unless value.match?(CONTROL_CHARS)
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses a path carrying control characters: a name like that names no " \
+                'file a human meant and is the classic shape of a value that was never a path'
+        end
+
+        def refuse_foreign_location!(value, request, unc:, allow_unc:)
+          if unc
+            return if allow_unc
+
+            raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                  "#{request} refuses the UNC path #{value.inspect}: a share on another machine is " \
+                  'not this host\'s storage to empty — pass allow_unc: true if it is'
+          end
+          return if value.match?(DRIVE_ABSOLUTE)
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses #{value.inspect}: a destructive delete names one absolute " \
+                'location on a local drive (C:\...); a relative path resolves against the remote ' \
+                'shell\'s working directory, which is nobody\'s promise'
+        end
+
+        def refuse_parent_walk!(value, request)
+          return unless value.split(SPLIT_SEPARATORS).include?('..')
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses the .. segment in #{value.inspect}: the parent directory it " \
+                'names exists only after remote resolution, and a delete must name its target ' \
+                'before the wire, not after'
+        end
+
+        def refuse_root_scope!(value, request)
+          root = value.match?(DRIVE_ROOT) || value.match?(CSV_ROOT) || (unc_path?(value) && value.match?(UNC_ROOT))
+          return unless root
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses #{value.inspect}: a drive root, cluster-shared-volume root, or " \
+                'share root holds everything under it, not the one being deleted'
         end
       end
     end

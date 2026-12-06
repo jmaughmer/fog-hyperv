@@ -4,10 +4,10 @@ require 'test_helper'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
-# Review F8: upstream's remove_item always sent force: true; the FOG-14
+# Upstream's remove_item always sent force: true; the
 # -LiteralPath rewrite dropped it, and no caller passes it, so the dropped
-# default was never re-added. Consequence measured against the review's
-# scenario: the folder cleanup behind Server#destroy(true) recurses into the
+# default was never re-added. The consequence:
+# the folder cleanup behind Server#destroy(true) recurses into the
 # machine folder after Remove-VM has already succeeded, and one hidden or
 # read-only item (a read-only parent .vhdx, a backup-agent flag) makes
 # Remove-Item error — fog raises PSError with the VM gone and the folder
@@ -42,7 +42,7 @@ class UnitRemoveItemForceTest < Minitest::Test
   # The default: a plain call carries force — the parameter that survives
   # hidden and read-only items — alongside the literal path.
   def test_the_request_sends_force_by_default
-    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'HV-NODE1')
+    @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'NODE1')
 
     assert_equal 1, @client.cmd_calls.size
 
@@ -54,7 +54,7 @@ class UnitRemoveItemForceTest < Minitest::Test
 
   # destroy(true)'s real call shape — recurse rides and force rides WITH it.
   def test_the_recursive_destroy_cleanup_sends_force_too
-    @client.remove_item(path: 'C:\ClusterStorage\Volume1\web1', computer_name: 'HV-NODE2', recurse: true)
+    @client.remove_item(path: 'C:\ClusterStorage\Volume1\web1', computer_name: 'NODE2', recurse: true)
 
     _cmd, opts = @client.cmd_calls.first
 
@@ -62,14 +62,16 @@ class UnitRemoveItemForceTest < Minitest::Test
     assert opts[:recurse]
   end
 
-  # Upstream's caller-override ordering is kept: force is a default written
-  # BEFORE **options, so an explicit false still wins.
-  def test_a_caller_can_still_turn_force_off
+  # force is not a caller dial: the folder cleanup behind destroy(true) dies
+  # on a read-only item, and a splatted force:false re-opened that failure
+  # AFTER Remove-VM had already succeeded. The fixed pair now rides last, so
+  # the opt-in cannot be talked out of its own safety.
+  def test_a_caller_cannot_turn_force_off
     @client.remove_item(path: 'C:\VMs\web1\web1.vhdx', force: false)
 
     _cmd, opts = @client.cmd_calls.first
 
-    refute opts.fetch(:force), 'force must reach run_cmd as the caller sent it'
+    assert opts[:force], 'the request always removes behind read-only items'
   end
 
   # What PowerShell actually binds: the rendered optmap JSON carries

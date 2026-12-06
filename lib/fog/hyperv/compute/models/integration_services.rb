@@ -10,16 +10,16 @@ class Fog::Hyperv::Compute
     get_method :get_vm_integration_service
 
     # @!attribute vm_id
-    #   @return [String] the GUID of the VM containing the COM ports
+    #   @return [String] the GUID of the VM containing the integration services
     attribute :vm_id
     # @!attribute computer_name
-    #   @return [String] the name of the computer running the VM that these COM ports are attached to
+    #   @return [String] the name of the computer running the VM that these integration services are attached to
     attribute :computer_name
 
     requires :vm_id
 
     # Get an integration service by name
-    # @param id [String] the name of the integration service to retrieve
+    # @param name [String] the name of the integration service to retrieve
     def get(name, **filters)
       raise ArgumentError, 'Must provide a name' if name.nil? || name.empty?
 

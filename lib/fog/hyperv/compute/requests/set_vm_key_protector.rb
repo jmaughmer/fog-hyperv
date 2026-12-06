@@ -8,7 +8,8 @@ class Fog::Hyperv::Compute
           ['$VM = Get-VM', { id: vm_id }],
           ['$VM | Set-VMKeyProtector', options]
         ],
-        target_computer: computer_name
+        target_computer: computer_name,
+        skip_json: true
       )
     end
   end

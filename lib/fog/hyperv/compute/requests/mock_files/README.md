@@ -8,9 +8,9 @@ them. So the shapes here are what the cmdlets answer, not what a model wants.
 Two kinds of fixture live here, and the difference matters while the failover
 cluster work is in progress:
 
-* **captured** — taken from a real Hyper-V host (`JM-WORKSTATION`, Windows 11
+* **captured** — taken from a real Hyper-V host (Windows 11
   build 26300) through the same `ConvertTo-Json` the real requests emit, then
-  trimmed. `get_vm_host.json`, `get_vm.json`, `get_switch.json` and the rest of the
+  trimmed. `get_vm_host.json`, `get_vm.json`, `get_vm_switch.json` and the rest of the
   single-host set are this kind.
 * **captured, and old** — `get_cluster.json` and `get_cluster_node.json` came with
   the gem and carry a real cluster's shape (`BuildNumber` 9600, so Windows Server
@@ -19,15 +19,13 @@ cluster work is in progress:
 * **provisional — re-capture in the lab** — written from Microsoft's documented
   output because no cluster has been reachable while these were written:
   `get_cluster_shared_volume.json`, `get_cluster_virtual_machine_role.json`,
-  `get_cluster_network.json`, `get_cluster_quorum.json`,
-  `get_cluster_available_disk.json`, `get_vm_high_availability.json`, and the
-  `mock-node2` entry in `get_cluster_node.json` with the `MOCK-NODE2` entry in
-  `get_vm_host.json` that lets `Cluster#hosts` resolve it.
+  and the `mock-node2` entry in `get_cluster_node.json` with the `MOCK-NODE2`
+  entry in `get_vm_host.json`.
 
 The provisional set describes one two-node cluster — `mock-cluster` on nodes
 `mock-host` and `mock-node2`, with shared volumes `Volume1` and `Volume2` under
 `C:\ClusterStorage` — and `get_vm_host.json` carries a matching `MOCK-NODE2` so
-`Cluster#hosts` resolves both nodes the way it will resolve real ones. Property
+the host answers look like the two-node cluster they belong to. Property
 names follow the cmdlet documentation; the values are invented. Re-capture every one
 of them against the cluster lab and keep the names, or the unit tests will keep
 passing on a shape a real cluster never produces.

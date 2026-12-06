@@ -1,0 +1,227 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+
+require 'fog/json'
+require 'fog/hyperv'
+
+# The standalone unit run instantiates no service, so fog-core never
+# eager-requires the model files the way Fog::Compute.new would; the classes
+# this suite hands rows to are required the way every other model test does.
+require 'fog/hyperv/compute/models/bios'
+require 'fog/hyperv/compute/models/firmware'
+require 'fog/hyperv/compute/models/network_adapter'
+require 'fog/hyperv/compute/models/network_adapters'
+require 'fog/hyperv/compute/models/hard_drive'
+require 'fog/hyperv/compute/models/hard_drives'
+require 'fog/hyperv/compute/models/vhd'
+require 'fog/hyperv/utils/display_summary'
+require 'fog/hyperv/compute/requests/get_vm_display_summary'
+require 'fog/hyperv/compute/models/server'
+
+# The VM show page used to pay one shell for the firmware, one for the
+# adapters, one for the drives, and one per disk for Get-VHD — six to eight
+# round trips on a WAN link for a page nobody wants to wait on. The batch
+# answers all of it in one script, and its answers hydrate the model's own
+# associations so every later reader finds loaded collections. The contract
+# these tests pin: one call, the model's own field projections per section,
+# a failed section degrading to the lazy read rather than to a hole, and a
+# machine the batch could not read leaving every lazy read live.
+class UnitVmDisplaySummaryTest < Minitest::Test
+  VM_ID = '94f8b7b0-2a1d-4a1d-9f2e-6c0f1d2e3a4b'
+  DISK = 'C:\VMs\web1\disk.vhdx'
+
+  class RecordingClient < Fog::Hyperv::Compute::Real
+    attr_reader :list_calls
+    attr_accessor :verdict
+
+    def initialize(options)
+      @list_calls = []
+      @verdict = '{}'
+      super
+    end
+
+    private
+
+    def connect(_endpoint = nil)
+      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
+    end
+
+    def run_cmdlist(commands, **options)
+      @list_calls << [commands, options]
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
+    end
+  end
+
+  def client
+    @client ||= RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+  end
+
+  def answer
+    Fog::JSON.encode(
+      'firmware' => [{ 'SecureBoot' => 'On' }],
+      'network_adapters' => [{ 'Name' => 'eth0', 'MacAddress' => '00155D000101' }],
+      'hard_drives' => [{ 'Id' => 'SCSI:0:0', 'Path' => DISK }],
+      'vhds' => [{ 'Path' => DISK, 'Size' => 42 }]
+    )
+  end
+
+  # --- the request ------------------------------------------------------------
+
+  def test_the_whole_page_is_one_script_on_the_named_node
+    client.verdict = answer
+    reply = client.get_vm_display_summary(vm_id: VM_ID, computer_name: 'NODE2')
+
+    assert_equal 1, client.list_calls.size, 'one shell, whatever the page shows'
+    commands, options = client.list_calls.first
+
+    assert_equal 1, commands.size, 'the legs joined into a single script'
+    assert options[:skip_json], 'the script renders its own JSON'
+    assert_equal 'NODE2', options[:target_computer]
+
+    script = commands.first.first
+
+    assert_includes script, "Get-VM -Id '#{VM_ID}'",
+                    'Get-VM answers to -Id, not -VMId; a typo buys the doomed batch shell plus the lazy reads it exists to avoid'
+    assert_includes script, 'Get-VMFirmware'
+    assert_includes script, 'Get-VMNetworkAdapter'
+    assert_includes script, 'Get-VMHardDiskDrive'
+    assert_includes script, 'Get-VHD -Path $fogD.Path', 'the disk reads ride the drive paths'
+
+    assert_equal [{ secure_boot: 'On' }], reply[:firmware]
+    assert_equal DISK, reply[:hard_drives].first[:path]
+  end
+
+  def test_a_bios_machine_is_asked_the_bios_question
+    client.verdict = answer
+    client.get_vm_display_summary(vm_id: VM_ID, bios: true)
+
+    script = client.list_calls.first.first.first.first
+
+    assert_includes script, 'Get-VMBios'
+    refute_includes script, 'Get-VMFirmware'
+  end
+
+  def test_the_projections_are_the_models_own_fields
+    client.verdict = answer
+    client.get_vm_display_summary(vm_id: VM_ID)
+
+    script = client.list_calls.first.first.first.first
+
+    assert_includes script, "'SecureBoot'", 'the firmware leg projects what the model holds'
+    assert_includes script, "'MacAddress'"
+    refute_includes script, "'VlanSetting'", 'the nested VLAN row is not serializable in a batch'
+  end
+
+  def test_an_identifier_that_is_not_a_guid_never_reaches_the_host
+    assert_raises(ArgumentError) { client.get_vm_display_summary(vm_id: 'web1') }
+    assert_empty client.list_calls
+  end
+
+  def test_a_failed_batch_raises_instead_of_answering_less
+    client.verdict = Fog::JSON.encode('error' => 'VirtualMachineNotSupportedException')
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) { client.get_vm_display_summary(vm_id: VM_ID) }
+    assert_includes error.message, 'VirtualMachineNotSupportedException'
+  end
+
+  # --- the script's own answers -------------------------------------------------
+
+  def test_an_unanswerable_batch_is_refused_for_every_shape
+    out = ->(body) { Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(body, '', 0) }
+
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('')) }
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('not json')) }
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('{}')) }
+    # A decoded JSON array or scalar has no sections: the old code indexed it
+    # with a Symbol and crashed with TypeError instead of refusing.
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('[1, 2]')) }
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('42')) }
+  end
+
+  # --- the model-side hydration --------------------------------------------------
+
+  class FakeService
+    attr_reader :calls
+    attr_accessor :reply, :batch_error
+
+    def initialize
+      @calls = []
+    end
+
+    def get_vm_display_summary(**options)
+      @calls << [:batch, options]
+      raise @batch_error if @batch_error
+
+      @reply
+    end
+
+    def network_adapters(filters)
+      Fog::Hyperv::Compute::NetworkAdapters.new(filters.merge(service: self))
+    end
+
+    def hard_drives(filters)
+      Fog::Hyperv::Compute::HardDrives.new(filters.merge(service: self))
+    end
+  end
+
+  def build_server(generation: :UEFI)
+    @service = FakeService.new
+    @service.reply = {
+      firmware: [{ secure_boot: 'On' }],
+      network_adapters: [{ name: 'eth0', mac_address: '00155D000101' }],
+      hard_drives: [{ id: 'SCSI:0:0', path: DISK }],
+      vhds: [{ path: DISK.downcase, size: 42 }]
+    }
+    Fog::Hyperv::Compute::Server.new(
+      service: @service, id: VM_ID, name: 'web1', computer_name: 'NODE1',
+      generation: generation, path: 'C:\VMs\web1'
+    )
+  end
+
+  def test_one_read_hydrates_every_section_the_page_walks
+    server = build_server
+
+    assert server.load_display_summary!
+    assert_equal :On, server.firmware.secure_boot, 'the answer rode the model, enums and all'
+    assert_equal ['eth0'], server.network_adapters.map(&:name)
+    assert_equal 42, server.hard_drives.first.vhd.size, 'the VHD rode the path match, case-insensitively'
+    assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'NODE1', bios: false }]], @service.calls,
+                 'and the page never dialed again'
+  end
+
+  def test_a_bios_machine_hydrates_the_bios_model
+    server = build_server(generation: :BIOS)
+    @service.reply[:firmware] = [{ boot_order: %w[CD IDE] }]
+
+    assert server.load_display_summary!
+    assert_kind_of Fog::Hyperv::Compute::Bios, server.firmware
+    assert_equal [true], @service.calls.map { |c| c.last[:bios] }
+  end
+
+  def test_a_section_that_answered_nothing_stays_lazy
+    server = build_server
+    @service.reply[:firmware] = nil
+
+    assert server.load_display_summary!
+    assert_nil server.associations[:bios], 'the lazy firmware read is still the answer'
+    assert_equal ['eth0'], server.network_adapters.map(&:name)
+  end
+
+  def test_a_batch_that_could_not_be_read_leaves_every_lazy_read_live
+    server = build_server
+    @service.batch_error = Fog::Hyperv::Errors::ServiceError.new('the display summary read answered nothing')
+
+    refute server.load_display_summary!
+    assert_nil server.associations[:bios]
+    # The fake answers no lazy request the un-hydrated read would ask, so a
+    # dial past the failed batch is a NoMethodError, not a silent answer.
+    assert_raises(NoMethodError) { server.network_adapters.each { _1 } }
+  end
+
+  def test_a_machine_that_is_not_there_is_not_asked_about
+    server = Fog::Hyperv::Compute::Server.new(service: FakeService.new)
+
+    refute server.load_display_summary!
+    assert_empty server.service.calls
+  end
+end

@@ -1,0 +1,138 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+
+require_relative '../../support/recording_client'
+
+require 'fog/hyperv/compute/requests/new_vm'
+require 'fog/hyperv/compute/requests/new_vhd'
+require 'fog/hyperv/compute/requests/add_vm_network_adapter'
+require 'fog/hyperv/compute/requests/add_vm_hard_disk_drive'
+require 'fog/hyperv/compute/requests/add_vm_dvd_drive'
+require 'fog/hyperv/compute/requests/convert_vm_network_adapter'
+require 'fog/hyperv/compute/requests/get_vm'
+require 'fog/hyperv/compute/models/network_adapter'
+
+# `runs` counts round trips that RETURNED, and the whole joined script is ONE
+# round trip — so a response lost after the host executed the script re-ran it
+# end to end, duplicating whatever it mutated. The mutating requests now
+# declare themselves retryable: false, and the shell guard honors the
+# declaration.
+class UnitRetryableRequestsTest < Minitest::Test
+  VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
+
+  # A shell that fails its first N runs with the error class the guard
+  # recognizes as a lost shell, then answers.
+  class FlakyShell
+    attr_reader :runs
+
+    def initialize(failures:)
+      @failures = failures
+      @runs = 0
+    end
+
+    def run(_script)
+      @runs += 1
+      raise Errno::ECONNRESET if @runs <= @failures
+
+      'OK'
+    end
+
+    def close; end
+  end
+
+  class FakeConn
+    def initialize(shell)
+      @shell = shell
+    end
+
+    def shell(_type)
+      @shell
+    end
+  end
+
+  # connect is stubbed: the guard under test never dials, it drives the shell
+  # registry directly. The guard is a private mixin method with no public seam
+  # that can lose a response mid-call — the send is the test, as the AST file's
+  # private-builder exception is.
+  class GuardClient < Fog::Hyperv::Compute::Real
+    def connect(_endpoint = nil)
+      nil
+    end
+  end
+
+  def setup
+    @client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test',
+      hyperv_password: 'test'
+    )
+  end
+
+  # --- the mutating requests declare themselves unretryable --------------------
+
+  def test_the_mutating_requests_declare_themselves_unretryable
+    @client.new_vm(name: 'vm1')
+    @client.new_vhd(path: 'C:\\VMs\\vm1\\vm1.vhdx', size_bytes: 536_870_912)
+    @client.add_vm_network_adapter(vm_id: VM_ID)
+    @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx')
+    @client.add_vm_dvd_drive(vm_id: VM_ID)
+    # The convert compound raises on a rowless answer; any row rides.
+    @client.answer = { id: 'Microsoft:1' }
+    @client.convert_vm_network_adapter(vm_id: VM_ID, id: 'Microsoft:1')
+
+    mutating = @client.recorded_shells.select do |_kind, _subject, options|
+      options.key?(:_retryable) || options.key?(:retryable)
+    end
+
+    assert_equal 6, mutating.size, 'one call per mutating request (the two-arm NIC add rides its vm arm here)'
+    flags = mutating.map { |_kind, _subject, options| options.fetch(:_retryable) { options[:retryable] } }
+
+    assert_equal Array.new(6, false), flags, 'every mutating call is declared unretryable'
+  end
+
+  def test_the_management_arm_of_the_nic_add_is_unretryable_too
+    @client.add_vm_network_adapter(management_os: true)
+
+    _kind, _cmd, options = @client.recorded_shells.first
+
+    # rubocop:disable-next Minitest/RefuteFalse -- the pin is the explicit false: a
+    # missing key (nil) must not pass, and refute would let it through.
+    assert_equal false, options[:_retryable]
+  end
+
+  # --- a read keeps the retry (it is idempotent) --------------------------------
+
+  def test_a_plain_read_does_not_declare_itself_unretryable
+    @client.get_vm(id: VM_ID)
+
+    _kind, _cmd, options = @client.recorded_shells.first
+
+    refute options.key?(:_retryable), 'a read rides the default: retrying a read is safe'
+  end
+
+  # --- the guard honors the declaration ------------------------------------------
+
+  def test_an_unretryable_call_does_not_repeat_a_lost_shell
+    shell = FlakyShell.new(failures: 1)
+    client = GuardClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+                             hyperv_username: 'test', hyperv_password: 'test')
+
+    assert_raises(Errno::ECONNRESET) do
+      client.send(:with_reusable_shell, FakeConn.new(shell), retryable: false) { |run| run.call('x') }
+    end
+
+    assert_equal 1, shell.runs, 'the lost response was not re-executed'
+  end
+
+  def test_a_retryable_call_reopens_a_lost_shell_once
+    shell = FlakyShell.new(failures: 1)
+    client = GuardClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+                             hyperv_username: 'test', hyperv_password: 'test')
+
+    answer = client.send(:with_reusable_shell, FakeConn.new(shell), retryable: true) { |run| run.call('x') }
+
+    assert_equal 'OK', answer, 'the reopened shell answered the retry'
+    assert_equal 2, shell.runs, 'an idempotent caller may take the one retry'
+  end
+end

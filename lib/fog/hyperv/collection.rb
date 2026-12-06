@@ -15,11 +15,6 @@ module Fog::Hyperv
       @requires
     end
 
-    # Check if the collection requires a specific attribute
-    def self.requires?(req)
-      requires.include? req
-    end
-
     def initialize(attributes = {})
       @vm = attributes.delete(:vm)
       @computer = attributes.delete(:computer)
@@ -72,7 +67,7 @@ module Fog::Hyperv
 
     def search_attributes
       attributes.merge(
-        _return_fields: model.attributes
+        _return_fields: model.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
       )
     end
 

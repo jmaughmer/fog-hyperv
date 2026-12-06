@@ -2,9 +2,8 @@
 
 require 'test_helper'
 
-# Measured on HV-CL01 through the plugin's own WinRM path (production.log
-# 99f1679a): the preferred-owners write exited 0 and printed nothing, and the
-# only thing the shell answered was a PARSE error —
+# The parse-error defect: a preferred-owners write exited 0 and printed
+# nothing, and the only thing the shell answered was a PARSE error —
 #
 #   At line:28 char:110 ... Missing statement block after if ( condition ).
 #
@@ -96,12 +95,12 @@ class UnitPowershellIfConditionTest < Minitest::Test
                             "these leaves a comparison where the block belongs:\n#{offenders.join("\n")}"
   end
 
-  # The measured defect itself, pinned on the script the request sends: the
+  # The defect itself, pinned on the script the request sends: the
   # verdict's comparison rides INSIDE the if parentheses, so the condition
   # closes immediately before the block that assigns it.
   def test_the_owners_verdict_condition_wraps_the_whole_comparison
-    script = Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
-      id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[hv-node2 hv-node3]
+    script = Fog::Hyperv::Utils::ClusterRoleOwners.build_owner_nodes_script(
+      id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node2 node3]
     )
 
     verdict = script.lines.find { |line| line.include?("$answer['result'] = if") }

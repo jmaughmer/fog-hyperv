@@ -46,18 +46,6 @@ class UnitClusterTest < Minitest::Test
     assert_raises(Fog::Errors::NotFound) { @client.clusters.get('00000000-0000-0000-0000-000000000000') }
   end
 
-  # Cluster#hosts goes through Get-ClusterNode and then resolves every node name it
-  # gets back as a host, which is why it is worth a test of its own: the cluster
-  # model is only useful to Foreman if the nodes come out as Host models, and there
-  # has to be more than one of them to prove it maps rather than picks.
-  def test_maps_cluster_nodes_onto_hosts
-    hosts = @client.clusters.first.hosts
-
-    assert_equal 2, hosts.count
-    assert(hosts.all? { |h| h.is_a? Fog::Hyperv::Compute::Host })
-    assert_equal ['MOCK-HOST', 'MOCK-NODE2'], hosts.map(&:name)
-  end
-
   # Cluster#reload asks for the cluster by id and only the model's own fields. It
   # used to read data.attributes off what Get-Cluster returns, which is a Hash (or
   # an array), not a model, so the call could not have worked against a real host
@@ -70,15 +58,15 @@ class UnitClusterTest < Minitest::Test
   end
 
   # The Cluster Shared Volumes are what a placement decision picks from, so the path
-  # from the fixture to a model with its flat, measured-shape fields has to hold:
-  # the offline volume (measured shape: state 3, no mount path, no capacity) stays
+  # from the fixture to a model with its flat wire-shape fields has to hold:
+  # the offline volume (state 3, no mount path, no capacity) stays
   # visibly offline rather than becoming a volume with a nil path like its online
   # siblings.
   def test_lists_the_cluster_shared_volumes
     volumes = @client.clusters.first.shared_volumes
 
     assert_equal ['Cluster Volume1', 'Cluster Volume2', 'Cluster Volume3'], volumes.map(&:name)
-    assert(volumes.all? { |v| v.is_a? Fog::Hyperv::Compute::ClusterSharedVolume })
+    assert(volumes.all?(Fog::Hyperv::Compute::ClusterSharedVolume))
     assert_equal 'C:\\ClusterStorage\\Volume1', volumes.first.volume_path
     assert_equal 2, volumes.first.state
     assert_equal 'mock-host', volumes.first.owner_node
@@ -102,12 +90,12 @@ class UnitClusterTest < Minitest::Test
   # The role list is how the plugin finds which node owns a machine, so it has to
   # carry the owner per role and name the machine the way Hyper-V names the role.
   def test_lists_the_clustered_virtual_machines_and_their_owners
-    roles = @client.clusters.first.roles
+    roles = @client.cluster_virtual_machine_roles.all
 
     assert_equal ['Virtual Machine mockvm1', 'Virtual Machine mockvm2'], roles.map(&:name)
-    assert_equal ['mockvm1', 'mockvm2'], roles.map(&:vm_name)
-    assert_equal ['mock-host', 'mock-node2'], roles.map(&:owner_node)
-    assert(roles.all? { |r| r.is_a? Fog::Hyperv::Compute::ClusterVirtualMachineRole })
+    assert_equal %w[mockvm1 mockvm2], roles.map(&:vm_name)
+    assert_equal %w[mock-host mock-node2], roles.map(&:owner_node)
+    assert(roles.all?(Fog::Hyperv::Compute::ClusterVirtualMachineRole))
     assert_equal 500, roles.last.priority
   end
 
@@ -124,7 +112,7 @@ class UnitClusterTest < Minitest::Test
   # is the lookup that matters. It reads through a ClusterGroup field a real cluster
   # is reported to carry without documenting it, which is why the fixture says so too.
   def test_a_role_can_be_asked_for_by_the_machines_id
-    role = @client.clusters.first.roles.detect do |r|
+    role = @client.cluster_virtual_machine_roles.all.detect do |r|
       r.virtual_machine_id == '20ff7fe3-fd54-425c-aa97-fbf3c2e7a868'
     end
 
@@ -136,7 +124,7 @@ class UnitClusterTest < Minitest::Test
   end
 
   # The all-zero GUID is refused rather than answered. It used to come back empty,
-  # which read as "no role for that machine" — but measured on Server 2025, the
+  # which read as "no role for that machine" — but the
   # cmdlet binds an all-zero [guid] as the filter not being present at all and
   # answers with every group on the cluster, so the empty answer was a coincidence
   # of the fixture and the real behaviour was the dangerous one. A caller that has
@@ -170,10 +158,10 @@ class UnitClusterTest < Minitest::Test
   # the plugin's create and destroy paths are built around: they take the machine by
   # id and run against the node that owns it.
   def test_a_machine_can_be_made_highly_available_and_taken_back_out
-    assert_equal true, @client.add_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
-                                                                computer_name: 'MOCK-HOST')
-    assert_equal true, @client.remove_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
-                                                                   computer_name: 'MOCK-HOST')
+    assert @client.add_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
+                                                    computer_name: 'MOCK-HOST')
+    assert @client.remove_cluster_virtual_machine_role(id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
+                                                       computer_name: 'MOCK-HOST')
   end
 
   # The cluster's own view of its nodes: state and votes, one call for all of them,
@@ -181,10 +169,10 @@ class UnitClusterTest < Minitest::Test
   def test_lists_the_cluster_nodes
     nodes = @client.clusters.first.nodes
 
-    assert_equal ['mock-host', 'mock-node2'], nodes.map(&:name)
-    assert(nodes.all? { |n| n.is_a? Fog::Hyperv::Compute::ClusterNode })
+    assert_equal %w[mock-host mock-node2], nodes.map(&:name)
+    assert(nodes.all?(Fog::Hyperv::Compute::ClusterNode))
     assert_equal [0, 0], nodes.map(&:state)
-    assert_equal ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'],
+    assert_equal %w[00000000-0000-0000-0000-000000000001 00000000-0000-0000-0000-000000000002],
                  nodes.map(&:node_instance_id)
     assert_equal 9600, nodes.first.build_number
     assert_equal 'MOCK-NODE2', nodes.last.host.name
@@ -197,51 +185,12 @@ class UnitClusterTest < Minitest::Test
     assert_raises(Fog::Errors::NotFound) { @client.cluster_nodes.get('MOCK-NODE3') }
   end
 
-  # The cluster's own networks are not the switches a machine connects to, but a
-  # validation report says so with them: a node with no cluster network cannot take
-  # part in a failover.
-  def test_lists_the_cluster_networks
-    networks = @client.clusters.first.networks
-
-    assert_equal ['Cluster Network 1', 'Cluster Network 2'], networks.map(&:name)
-    assert(networks.all? { |n| n.is_a? Fog::Hyperv::Compute::ClusterNetwork })
-    assert_equal ['mock-host', 'mock-node2'], networks.first.nodes
-    assert_equal '10.10.10.0', networks.first.infrastructure_address
-    assert_equal 100, @client.cluster_networks.get('Cluster Network 2').metric
-  end
-
-  # Quorum is one thing per cluster and nothing about it is addressable, so it comes
-  # back as the hash the cmdlet gives. The numbers are the cmdlet's own: what they
-  # mean is a lab capture, not something to branch on yet.
-  def test_reports_the_quorum
-    quorum = @client.clusters.first.quorum
-
-    assert_equal 0, quorum[:quorum_type]
-    assert_nil quorum[:quorum_resource]
-    assert_equal 'mock-cluster', quorum[:cluster][:name]
-  end
-
   # A cluster that is not there has nothing to report, and must not raise on the way
   def test_a_cluster_that_is_not_there_has_nothing_to_report
     absent = Fog::Hyperv::Compute::Cluster.new(service: @client)
 
-    assert_empty absent.networks
     assert_empty absent.nodes
-    assert_empty absent.roles
     assert_empty absent.shared_volumes
-    assert_empty absent.available_disks
-    assert_empty absent.quorum
-  end
-
-  # Free disks are reported as the raw hashes the cmdlet answers with: a caller shows
-  # them, it never acts on one.
-  def test_reports_the_disks_that_are_not_in_a_volume_yet
-    disks = @client.clusters.first.available_disks
-
-    assert_equal 1, disks.count
-    assert_equal 3, disks.first[:number]
-    assert_equal 536_870_912_000, disks.first[:raw_disk_size]
-    assert_nil disks.first[:friendly_volume_name]
   end
 
   def test_a_cluster_that_is_not_there_anymore_does_not_reload

@@ -55,6 +55,7 @@ class Fog::Hyperv::Compute
         service.set_vm_network_adapter_vlan(
           computer_name: parent_adapter.computer_name,
           vm_id: parent_adapter.vm_id,
+          management_os: parent_adapter.is_management_os,
           id: parent_adapter.id,
 
           **changes,
@@ -71,6 +72,7 @@ class Fog::Hyperv::Compute
       data = service.get_vm_network_adapter_vlan(
         computer_name: parent_adapter.computer_name,
         vm_id: parent_adapter.vm_id,
+        management_os: parent_adapter.is_management_os,
         id: parent_adapter.id,
 
         _return_fields: self.class.attributes
@@ -107,10 +109,15 @@ class Fog::Hyperv::Compute
     private
 
     def merge_attributes(new_attributes = {})
-      new_attributes[:allowed_vlan_id_list] = [] \
-        if new_attributes[:allowed_vlan_id_list].nil? || new_attributes[:allowed_vlan_id_list] == ''
-      new_attributes[:secondary_vlan_id_list] = [] \
-        if new_attributes[:secondary_vlan_id_list].nil? || new_attributes[:secondary_vlan_id_list] == ''
+      # A key the answer did NOT carry is not an empty answer: clobbering on
+      # absence would wipe the lists through every rowless merge (an unmodified
+      # object answers nothing, and the caller hands that {} here). The caller's
+      # hash is the caller's: normalize nil and dup before any in-place edit.
+      new_attributes = (new_attributes || {}).dup
+      %i[allowed_vlan_id_list secondary_vlan_id_list].each do |key|
+        value = new_attributes[key]
+        new_attributes[key] = [] if new_attributes.key?(key) && (value.nil? || value == '')
+      end
 
       super
     end
@@ -128,13 +135,15 @@ class Fog::Hyperv::Compute
         return changes unless changed?(:operation_mode, :access_vlan_id)
 
         changes[:access] = true
-        changes[:access_vlan_id] = access_vlan_id
+        # The canonical parameter name, the spelling nic_convert already rides:
+        # -AccessVlanId is only an alias, and two spellings of one write drift.
+        changes[:vlan_id] = access_vlan_id
       when :Trunk
         requires :allowed_vlan_id_list, :native_vlan_id
         return changes unless changed?(:operation_mode, :allowed_vlan_id_list, :native_vlan_id)
 
         changes[:trunk] = true
-        changes[:allowed_vlan_id_list] = render_vlan_list(allowed_vlan_id_list)
+        changes[:allowed_vlan_id_list] = self.class.render_vlan_list(allowed_vlan_id_list)
         changes[:native_vlan_id] = native_vlan_id
       when :Private
         requires :private_vlan_mode, :primary_vlan_id
@@ -159,14 +168,10 @@ class Fog::Hyperv::Compute
 
           changes[:promiscuous] = true
           changes[:primary_vlan_id] = primary_vlan_id
-          changes[:secondary_vlan_id_list] = render_vlan_list(secondary_vlan_id_list)
+          changes[:secondary_vlan_id_list] = self.class.render_vlan_list(secondary_vlan_id_list)
         end
       end
       changes
-    end
-
-    def render_vlan_list(list)
-      self.class.render_vlan_list list
     end
   end
 end

@@ -5,6 +5,7 @@ require 'test_helper'
 require 'fog/json'
 
 require 'fog/hyperv/utils/boot_order'
+require 'fog/hyperv/utils/boot_order_attach'
 require 'fog/hyperv/utils/cluster_role'
 require 'fog/hyperv/utils/destructive_path'
 require 'fog/hyperv/utils/file_pull'
@@ -38,7 +39,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
       @runs << script
       return Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('True', '', 0) if script == '$?'
 
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{"Name":"HV-NODE1"}', '', 0)
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{"Name":"NODE1"}', '', 0)
     end
   end
 
@@ -48,8 +49,10 @@ class UnitPsQuoteSitesTest < Minitest::Test
       @connection_opts = { endpoint: endpoint }
     end
 
+    # Persistent runspace reuse: the connection hands out one shell object
+    # and the client keeps it — the block-less shape is the real API.
     def shell(_kind)
-      yield @shell
+      @shell
     end
   end
 
@@ -102,10 +105,10 @@ class UnitPsQuoteSitesTest < Minitest::Test
   def test_the_pull_script_doubles_typographic_quotes_in_the_url
     url = "http://x/a#{CURLY}; Remove-Item C:\\VMs -Recurse; #{CURLY}"
     script = Fog::Hyperv::Utils::FilePull.build_script(
-      url: url, path: 'C:\bootdisk\x.iso', sha256: 'AB12', size: 7
+      url: url, path: 'C:\bootdisk\x.iso', sha256: 'AB12', size: 7, deadline: 60
     )
 
-    assert_includes script, "-Uri '#{doubled(url)}'"
+    assert_includes script, "::Create('#{doubled(url)}')"
   end
 
   def test_the_pull_script_doubles_typographic_quotes_in_the_path
@@ -115,7 +118,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
     # fetch_url_to_path (the url test above is the live F7 surface).
     path = "C:\\VMs\\web#{CURLY}1\\x.iso"
     script = Fog::Hyperv::Utils::FilePull.build_script(
-      url: 'http://x/a.iso', path: path, sha256: 'AB12', size: 7
+      url: 'http://x/a.iso', path: path, sha256: 'AB12', size: 7, deadline: 60
     )
 
     assert_includes script, "$fogPart = '#{doubled(path)}.part'"
@@ -124,37 +127,27 @@ class UnitPsQuoteSitesTest < Minitest::Test
 
   def test_the_pull_script_still_doubles_the_ascii_apostrophe
     script = Fog::Hyperv::Utils::FilePull.build_script(
-      url: "http://x/O'Brien.iso", path: "C:\\a\\O'Brien.iso", sha256: 'AB12', size: 7
+      url: "http://x/O'Brien.iso", path: "C:\\a\\O'Brien.iso", sha256: 'AB12', size: 7, deadline: 60
     )
 
-    assert_includes script, "-Uri 'http://x/O''Brien.iso'"
+    assert_includes script, "::Create('http://x/O''Brien.iso')"
   end
 
-  # --- the boot-order request JSON ------------------------------------------
+  # --- the attach compound (path and template literals) ----------------------
 
-  def test_the_boot_order_json_escapes_quotes_in_device_names
-    requests = [
-      { 'Class' => 'DvdDrive', 'Id' => "IDE (0,0)#{CURLY}" },
-      { 'Class' => 'HardDiskDrive', 'Id' => "O'Brien" }
-    ]
-    script = Fog::Hyperv::Utils::BootOrder.build_set_script(requests)
+  def test_the_attach_media_path_escapes_quotes
+    path = "C:\\VMs\\it#{CURLY}s.iso"
+    script = Fog::Hyperv::Utils::BootOrder.build_attach_script(path: path)
 
-    json = Fog::JSON.encode(requests)
-
-    assert_includes script, "$fogReq = ConvertFrom-Json -InputObject '#{doubled(json)}'"
+    assert_includes script, "$DVD | Set-VMDvdDrive -Path '#{doubled(path)}'"
   end
 
-  def test_the_boot_order_json_passes_backslashes_through_exactly_once
-    # The JSON encoder's own doubling for a literal backslash in a device
-    # path must survive as the encoder wrote it: single-quoted literals do not
-    # process backslashes, so a second doubling would corrupt what
-    # ConvertFrom-Json parses.
-    requests = [{ 'Class' => 'HardDiskDrive', 'Id' => 'SCSI (0,0)\Disk1' }]
-    script = Fog::Hyperv::Utils::BootOrder.build_set_script(requests)
+  def test_the_attach_secure_boot_template_escapes_quotes
+    template = "Custom#{CURLY}Template"
+    script = Fog::Hyperv::Utils::BootOrder.build_attach_script(path: 'C:\\VMs\\x.iso',
+                                                               secure_boot_template: template)
 
-    json = Fog::JSON.encode(requests)
-
-    assert_includes script, "$fogReq = ConvertFrom-Json -InputObject '#{json}'"
+    assert_includes script, "Set-VMFirmware -SecureBootTemplate '#{doubled(template)}'"
   end
 
   # --- the cmdlet option map (every run_cmd call rides this) ----------------
@@ -189,25 +182,17 @@ class UnitPsQuoteSitesTest < Minitest::Test
     assert_includes carrier, "$FogJsonObject = '#{json}'"
   end
 
-  def test_the_non_json_option_map_renders_unchanged
-    # The _from_json: false branch quotes values with shell_quote, a different
-    # (double-quoted, backtick-escaped) scheme this change deliberately does
-    # not touch; this pins that the fork did not move it. Running it at all is
-    # new: the branch's Fog::Hyperv.shell_quote call never resolved (a
-    # pre-utils-split leftover), so this test is the first execution of the
-    # line and the PR ships the one-word qualification fix with it.
-    lines = Fog::Hyperv::Utils::Powershell.build_call('Get-VM', { name: 'web1', _from_json: false }, _ps_version: 5)
-
-    assert_match(/= @\{'Name'="web1"\}/, lines.join(' '))
-  end
-
   # --- the _by_id pipeline filter --------------------------------------------
 
   def test_the_by_id_filter_doubles_quotes_before_embedding
     @client.run_cmd('Get-VMHardDiskDrive', vmid: 'x', _by_id: "a#{CURLY}b'O")
 
-    assert_equal 1, @shell.runs.size
-    assert_includes @shell.runs.first, "Where-Object {$_.id -eq 'a#{CURLY}#{CURLY}b''O'}"
+    # the shell's opening (the settings run) is the one extra run W1 adds;
+    # the command itself still costs exactly one
+    script_runs = @shell.runs.reject { |run| run == Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS }
+
+    assert_equal 1, script_runs.size
+    assert_includes script_runs.first, "Where-Object {$_.id -eq 'a#{CURLY}#{CURLY}b''O'}"
   end
 
   # --- the cluster-role name gate and filter ---------------------------------
@@ -235,15 +220,5 @@ class UnitPsQuoteSitesTest < Minitest::Test
     script = Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: nil, name: 'Virtual Machine web 01')
 
     assert_includes script, "-Name 'Virtual Machine web 01'"
-  end
-
-  # --- the machine-folder cleanup script --------------------------------------
-
-  def test_the_folder_cleanup_script_doubles_typographic_quotes_in_the_path
-    script = Fog::Hyperv::Utils::DestructivePath.build_empty_folder_removal_script("C:\\VMs\\web#{CURLY}1")
-
-    # The path is embedded twice (enumerate, then delete): both must be safe.
-    assert_equal 2, script.scan("'C:\\VMs\\web#{CURLY}#{CURLY}1'").size,
-                 'both embeddings must carry the doubled quote'
   end
 end

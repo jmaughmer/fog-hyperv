@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-35 (whole-fork review, pull-timeout finding): the WinRM operation window is
+# the contract: the WinRM operation window is
 # a per-CONNECTION number — the gem sends whatever operation_timeout the
 # connection was built with in the OperationTimeout header of every message
 # (winrm-2.3.9 wsmv/header.rb shared_headers, merged into all fourteen message
@@ -29,10 +29,15 @@ class UnitLongOperationConnectionTest < Minitest::Test
       @run_scripts = []
     end
 
+    # The client keeps ONE shell per connection open (persistent runspace
+    # reuse); the block-less shape is the real ruby-winrm API, so the
+    # connection itself stands as the shell and counts its opens.
     def shell(_type)
       @shell_opens += 1
-      yield self
+      self
     end
+
+    def close; end
 
     def run(script)
       @run_scripts << script
@@ -89,7 +94,8 @@ class UnitLongOperationConnectionTest < Minitest::Test
   ENDPOINT = 'http://recorded.invalid:5985/wsman'
 
   def setup
-    @client = OfflineClient.new(hyperv_endpoint: ENDPOINT, hyperv_operation_timeout: 90)
+    @client = OfflineClient.new(hyperv_endpoint: ENDPOINT, hyperv_username: 'u', hyperv_password: 'p',
+                                hyperv_operation_timeout: 90)
   end
 
   # --- the routing: run_cmd's meta-argument reaches the builder, once -------------
@@ -118,8 +124,14 @@ class UnitLongOperationConnectionTest < Minitest::Test
     @client.stub_the_variant = true
     @client.run_cmd('Get-Foo', _skip_json: true, _operation_timeout: 300)
 
-    assert_includes @client.variant.run_scripts.first, 'Get-Foo'
-    refute_includes @client.variant.run_scripts.first.to_s, '300',
+    # the shell's first run is its own opening (session settings); the
+    # command rides the run after it
+    script_runs = @client.variant.run_scripts.reject do |script|
+      script == Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS
+    end
+
+    assert_includes script_runs.first, 'Get-Foo'
+    refute_includes script_runs.first.to_s, '300',
                     'the number is a connection option; nothing about it belongs in the script text'
   end
 
@@ -151,7 +163,7 @@ class UnitLongOperationConnectionTest < Minitest::Test
 
     opts = @client.send(:long_operation_connection, base, 300).instance_variable_get(:@connection_opts)
 
-    # Measured gem fact (winrm-2.3.9 connection_opts.rb:38-41): a receive timeout
+    # A gem fact (winrm connection_opts): a receive timeout
     # below the operation timeout is lifted to operation_timeout + 10 at build,
     # so the widened window carries its receive partner with it.
     assert_operator opts[:receive_timeout], :>=, 310

@@ -26,6 +26,7 @@ class UnitPSErrorTest < Minitest::Test
   # worth quoting
   def test_message_reads_stdout_when_the_error_stream_stayed_empty
     message = perror(stdout: "curl: (22) The requested URL returned error: 404\r\n").message
+
     assert_includes message, 'writing to stdout instead: curl: (22) The requested URL returned error: 404'
   end
 
@@ -36,6 +37,7 @@ class UnitPSErrorTest < Minitest::Test
       stderr: "Get-VM : Hyper-V was unable to find a virtual machine with name \"x\". (0x80070002)\r\n" \
               "+ CategoryInfo : ObjectNotFound: (x:String) [Get-VM], VirtualMachineException\r\n"
     ).message
+
     assert_equal 'Get-VM : Hyper-V was unable to find a virtual machine with name "x". (0x80070002)', message
   end
 
@@ -45,6 +47,7 @@ class UnitPSErrorTest < Minitest::Test
     message = perror(
       stderr: "Get-VM : Cannot bind argument to parameter 'Name' because it is an empty string.\r\n"
     ).message
+
     assert_equal "Get-VM : Cannot bind argument to parameter 'Name' because it is an empty string.", message
   end
 end

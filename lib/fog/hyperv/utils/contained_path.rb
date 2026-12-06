@@ -5,111 +5,62 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # The checks a path has to pass before it is honoured as ONE location
-      # inside a directory the caller names as its root, and the script that
-      # removes exactly such a file.
-      #
-      # Why this sits beside DestructivePath rather than inside it:
-      # DestructivePath answers "does this name one exact location", which every
-      # destructive request already asks. Containment answers a different
-      # question — "is that location inside the scope the caller is allowed to
-      # touch" — and only the requests whose root arrives as a string from a
-      # caller's configuration can ask it. The realistic failure is not an
-      # attacker but an operator setting: a bootdisk store that reaches fog as
-      # `C:\` widens "delete this machine's ISO" to a delete on the volume root,
-      # and a path built by concatenating a GUID or a name into that setting can
-      # step outside its root without anyone typing `..`.
-      #
-      # The accepted characters are the Foreman side's SAFE_PATH set
-      # (foreman_hyperv/lib/foreman_hyperv/input_validation.rb: letters, digits,
-      # space, dot, dash, underscore, colon, backslash) plus the single quote,
-      # which NTFS allows in a name and which the removal script escapes by
-      # doubling. Matching that set is not decoration. Everything else outside it
-      # is either something PowerShell re-expands before the cmdlet sees it —
-      # `$` inside a double-quoted string, a backtick as the escape character,
-      # `;` and `|` as statement separators, `<` and `>` as redirection — or
-      # something that makes a containment answer unreliable: `/` is a real NTFS
-      # separator, so a comparison that looked only at `\` would let `C:/Windows`
-      # satisfy a prefix match on `C:\Windows`. Wildcards are refused by
-      # DestructivePath, which is re-run here so no caller can reach a script
-      # with a half-checked path.
+      # The checks a path must pass to be honoured as ONE location inside a
+      # caller-named root, and the scripts that remove exactly such files.
       module ContainedPath
         module_function
 
-        # An absolute Windows location: `D:\…`, or a UNC share `\\server\share\…`.
-        # `C:foo` is NOT absolute — it is drive-relative and resolves against the
-        # virtual-machine service process's current directory, so it names no
-        # fixed place and cannot be compared against a root.
-        ABSOLUTE = /\A(?:[A-Za-z]:\\|\\\\)/
+        # Characters the removal script renders without the shell re-reading them.
+        # Colon only as the drive prefix: elsewhere it names an alternate data stream.
+        ALLOWED_CHARS = /\A[\p{L}\p{N} .\-_:\\'()+,@]+\z/
 
-        # The path characters the removal script can render without the shell
-        # re-reading them, plus the doubled single quote (see above).
-        ALLOWED_CHARS = /\A[\p{L}\p{N} .\-_:\\']+\z/
+        def colon_ok?(value)
+          if value.start_with?('\\\\')
+            value.index(':').nil?
+          else
+            value.match?(/\A[A-Za-z]:\\/) && value.index(':', 2).nil?
+          end
+        end
 
-        # One path naming one location, returned as given: DestructivePath's
-        # whole answer (blank, non-string, list, wildcard), then the three things
-        # only containment cares about — the location is absolute, it carries no
-        # unresolved `..`, and no separator arrives in a form the root
-        # comparison would not see.
+        # DestructivePath's answer, then accepted characters, then the colon
+        # rule. Absolute-ness and `..` are NOT re-checked here: DestructivePath
+        # refuses both first (a relative path and a `..` segment never reach
+        # this side), and colon_ok? already implies the absolute shape.
         def validate_contained_path!(value, request)
-          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request)
+          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
           unless value.match?(ALLOWED_CHARS)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} refuses a path outside the accepted characters " \
-                  "(letters, digits, space, . - _ : \\ and '): $ and a backtick are expanded by the " \
-                  'shell, ; | < > would end the statement, and / is a real NTFS separator a containment ' \
-                  'comparison on \\ alone would not see'
+                  "(letters, digits, space, . - _ : \\ ' ( ) + , @): $ and a backtick are expanded by " \
+                  'the shell, ; | < > would end the statement, and / is a real NTFS separator a ' \
+                  'containment comparison on \\ alone would not see'
           end
 
-          unless value.match?(ABSOLUTE)
+          unless colon_ok?(value)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses a path that is not absolute: `#{value}` names no fixed place — " \
-                  'C:foo is drive-relative and resolves against the service process current directory'
-          end
-
-          # Same reason the root refuses it, and the caller-side reason is
-          # sharper: the literal string IS the name a caller will mount or
-          # delete next, and an unresolved `..` means the host resolves that
-          # name somewhere else than the string says.
-          if value.split('\\').include?('..')
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses `..` in a path: nothing on this side resolves it, so the literal " \
-                  'location the caller names and the one the host lands on are not the same place'
+                  "#{request} refuses a colon outside the drive prefix: `#{value}` names an NTFS " \
+                  'alternate data stream, and deleting a stream answers success while the file the ' \
+                  'containment check licensed still stands'
           end
 
           value
         end
 
-        # The same refusal for the root, which is the operator-supplied half and
-        # therefore the likelier of the two to arrive blank, relative, or with a
-        # stray wildcard. `..` is refused here rather than resolved: nothing on
-        # this side knows the host's file system, and a root whose own position
-        # depends on the process's current directory anchors nothing.
+        # The same refusal for the operator-supplied root, which must be absolute.
         def validate_root!(value, request)
-          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request)
+          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
 
-          unless value.match?(ALLOWED_CHARS) && value.match?(ABSOLUTE)
+          unless value.match?(ALLOWED_CHARS) && colon_ok?(value)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} takes the directory it may work inside as an absolute path and got " \
                   "`#{value.inspect}`; a relative or unanchored root contains nothing"
           end
 
-          if segments(value).include?('..')
-            raise Fog::Hyperv::Errors::InvalidDestructivePath,
-                  "#{request} refuses `..` in its root: the directory it names is not fixed until the " \
-                  'process current directory is known'
-          end
-
           value
         end
 
-        # True when path is root or lives beneath it, compared the way NTFS
-        # compares names — case- and separator-insensitive — and requiring a
-        # separator boundary, because `C:\store-old\a.iso` starts with `C:\store`
-        # as a string and is not inside it. Neither side may carry a `..`
-        # segment: neither is resolved, so an unresolved `..` is a location this
-        # comparison cannot trust and the answer is simply "not contained".
+        # NTFS-style containment: case/separator-insensitive, separator boundary required.
         def contained?(path, root)
           path = normalize(path)
           root = normalize(root)
@@ -131,24 +82,10 @@ module Fog
           path
         end
 
-        # Remove one file inside a root, as ONE raw script: the existence test
-        # and the deletion share a run, so there is no round trip and no window
-        # between them. Absent answers REMOVED=false and no error — the caller
-        # asks for a file to be gone, and a file that is already gone satisfies
-        # that, which is what a retried or repeated cleanup needs. A folder is
-        # REFUSED, not deleted: whether a directory's contents go with it is the
-        # scope decision DestructivePath exists to make explicitly, and a request
-        # named remove_file must not take it silently. The shell's Stop
-        # preference (SHELL_SETTINGS on every run) turns anything Remove-Item
-        # still fails on — access denied, a file the guest holds open — into a
-        # raised PSError, so no -ErrorAction is needed and none is used. The path
-        # is validated by the caller before it gets here; single quotes inside a
-        # name double up, the only escape a single-quoted literal needs.
+        # One script: absent answers REMOVED=false, a folder is refused, a file goes.
         def build_file_removal_script(path)
           quoted = Fog::Hyperv::Utils::PsQuote.quote(validate_contained_path!(path, 'the file cleanup'))
 
-          # One assignment so the name is quoted once and the three cmdlets below
-          # cannot disagree about which file they were talking about.
           <<~SCRIPT
             $fogPath = #{quoted}
             if (-not (Test-Path -LiteralPath $fogPath)) {
@@ -162,8 +99,34 @@ module Fog
           SCRIPT
         end
 
-        def segments(value)
-          value.tr('/', '\\').split('\\')
+        # One script answering per file; absence answers removed=false, so retry is safe.
+        def build_files_removal_script(paths)
+          quoted = paths.map do |path|
+            Fog::Hyperv::Utils::PsQuote.quote(validate_contained_path!(path, 'the batched file cleanup'))
+          end
+
+          <<~SCRIPT
+            $fogPaths = @(#{quoted.join(', ')})
+            $fogResults = foreach ($p in $fogPaths) {
+              $fogRemoved = $false
+              $fogError = ''
+              if (-not (Test-Path -LiteralPath $p)) {
+              } elseif ((Get-Item -LiteralPath $p -Force).PSIsContainer) {
+                $fogError = 'remove_files removes files, not folders: a folder''s contents are a scope decision it will not take'
+              } else {
+                # One locked file answers its own error; it does not abort the
+                # batch (ErrorActionPreference is Stop out here).
+                try {
+                  Remove-Item -LiteralPath $p -Force
+                  $fogRemoved = $true
+                } catch {
+                  $fogError = $_.Exception.Message
+                }
+              }
+              [ordered]@{ path = $p; removed = $fogRemoved; error = $fogError }
+            }
+            $fogResults | ConvertTo-Json -Compress -Depth 3
+          SCRIPT
         end
 
         def normalize(value)

@@ -28,10 +28,15 @@ class Fog::Hyperv::Compute
     #   @return [Server] the VM this security configuration is attached to
     has_one :vm, :servers
 
-    alias identity :hash
+    # A Security is persisted exactly when its VM is. The @old snapshot in
+    # Model#initialize keys off persisted?, and update's old.tpm_enabled
+    # diff compares against that anchor.
+    def identity
+      @vm&.id
+    end
 
     # @!attribute [r] key_protector
-    # @return [String, null] the key protector encryption key
+    # @return [Array<Integer>, nil] the key protector encryption key as a byte array
     # @see change_key_protector
     def key_protector
       requires :vm
@@ -40,20 +45,32 @@ class Fog::Hyperv::Compute
         value = service.get_vm_key_protector(
           computer_name: vm.computer_name,
           vm_id: vm.id
-        )[:value]
+        )
+        # Get-VMKeyProtector answers the protector bytes DIRECTLY (a bare byte
+        # array, not a {Value:...} object); indexing [:value] blindly crashed on
+        # the raw form. Keep the hash form only as a fallback for a wrapping host.
+        value = value[:value] if value.is_a?(Hash)
         value = nil if value == [0, 0, 0, 4]
         value
       end
     end
 
     # Change the key protector for a VM
-    # @param protector [:new, :local, :last, String] the key protector to set.
+    # @param protector [:new, :local, :last, Array<Integer>] the key protector to set.
     #   +:new+/+:local+ will generate a new host-local encryption key,
-    #   +:last+ will restore the last successfully used encryption key
-    # @return [String] the binary key protector that was set
+    #   +:last+ will restore the last successfully used encryption key, or the
+    #   byte array +key_protector+ answers — Set-VMKeyProtector's parameter is
+    #   +<Byte[]>, and a binary String cannot survive Fog::JSON.encode.
+    # @return [true] when the protector was set
     # @note a VM key protector can not be removed once set, only changed
     def change_key_protector(protector)
       requires :vm
+
+      if protector.is_a?(String)
+        raise ArgumentError,
+              'a String protector cannot survive Fog::JSON.encode: pass the byte array ' \
+              'key_protector returns'
+      end
 
       protector = case protector
                   when :new, :local
@@ -79,7 +96,11 @@ class Fog::Hyperv::Compute
 
       if tpm_enabled != old.tpm_enabled
         meth = tpm_enabled ? :enable_vm_tpm : :disable_vm_tpm
-        service.public_send(meth, vm_id: vm.id)
+        # Name the node the way set_vm_security does — the cmdlets run where
+        # the VM lives, not wherever this client points — and re-anchor the
+        # snapshot so a TPM-only save leaves dirty? false.
+        service.public_send(meth, vm_id: vm.id, computer_name: old.vm.computer_name)
+        old.tpm_enabled = tpm_enabled
       end
 
       changes = {
@@ -117,6 +138,9 @@ class Fog::Hyperv::Compute
     private
 
     def merge_attributes(attributes = {})
+      # The caller's hash is the caller's: normalize nil and dup before the
+      # association anchor below.
+      attributes = (attributes || {}).dup
       attributes[:vm] ||= @vm
 
       super

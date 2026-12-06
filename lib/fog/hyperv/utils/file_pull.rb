@@ -1,65 +1,174 @@
 # frozen_string_literal: true
 
+# rubocop:disable Metrics/MethodLength
+
 require 'fog/hyperv/utils/ps_quote'
 
-module Fog::Hyperv
-  module Utils
-    # The pull script behind fetch_url_to_path (:file_pull).
-    #
-    # Spike 0.1 measured why the pull exists: base64-pushing the built ISO
-    # through WinRM runs 0.54-0.75 MB/s (5.2-7.2 min per host, with a 16 MB
-    # chunk faulting in pwrshplugin.dll), while the Hyper-V host pulling the
-    # same file over HTTP ran 148.9 MB/s (1.6 s). Pulling also changes who to
-    # trust: the WinRM channel was authenticated, the HTTP GET is anonymous, so
-    # the integrity checks ride on the pull itself — and their ORDER is the
-    # contract (round 10, F3):
-    #
-    #   1. StatusCode -eq 200 first. -MaximumRedirection 0 is asked not to
-    #      follow redirects, but the script does not trust a 3xx body to throw
-    #      on its own — the status is read from the -PassThru response.
-    #   2. Size, then host-side sha256, both against the caller's expectations
-    #      — which travel over WinRM, the authenticated channel, not in the URL.
-    #   3. Only then Move-Item the .part onto the final name. A truncated or
-    #      redirected body therefore never wears the name the caller will mount.
-    #
-    # $ProgressPreference is silenced before the download because PowerShell
-    # 5.1's progress bar measurably throttles Invoke-WebRequest; a script whose
-    # whole reason to exist is speed does not pay for a progress bar.
-    module FilePull
-      class << self
-        # One script; stdout ends in PULLED=<bytes> and nothing else. Every
-        # failure path funnels through the same catch: delete the .part (it is
-        # this script's own trash, never the caller's final file) and rethrow,
-        # so the transport surfaces WHICH check said no.
-        def build_script(url:, path:, sha256:, size:)
-          quoted_url = Fog::Hyperv::Utils::PsQuote.escape(url)
-          quoted_path = Fog::Hyperv::Utils::PsQuote.escape(path)
+module Fog
+  module Hyperv
+    module Utils
+      module FilePull
+        class << self
+          # The pull script behind fetch_url_to_path: the GET is anonymous, so the
+          # checks ride on the pull and their ORDER is the contract — response headers
+          # before any body byte (200, or 206 on a resume), the sha256 computed during
+          # the stream, the size on disk, then Move-Item. A dead socket or early body
+          # end resumes with Range under a deadline; failures remove the .part and
+          # rethrow, and stdout ends in PULLED=<bytes> and nothing else.
+          def build_script(url:, path:, sha256:, size:, deadline:)
+            quoted_url = Fog::Hyperv::Utils::PsQuote.escape(url)
+            quoted_path = Fog::Hyperv::Utils::PsQuote.escape(path)
 
-          <<~SCRIPT
-            $ProgressPreference = 'SilentlyContinue'
-            $fogPart = '#{quoted_path}.part'
-            try {
-              $fogResp = Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -PassThru -OutFile $fogPart -Uri '#{quoted_url}'
-              if ($fogResp.StatusCode -ne 200) {
-                throw ("fetch_url_to_path refuses: the pull answered HTTP " + $fogResp.StatusCode + ', only 200 carries the ISO')
+            <<~SCRIPT
+              $fogPart = '#{quoted_path}.part'
+              $fogSize = #{size}
+              $fogDeadline = [DateTime]::UtcNow.AddSeconds(#{deadline})
+              # Older .NET Framework stacks do not negotiate TLS 1.2 unless asked.
+              $fogProto = [Net.ServicePointManager]::SecurityProtocol
+              [Net.ServicePointManager]::SecurityProtocol = $fogProto -bor [Net.SecurityProtocolType]::Tls12
+              try {
+                $fogWritten = [long]0
+                $fogAttempt = 0
+                if (Test-Path -LiteralPath $fogPart) { Remove-Item -LiteralPath $fogPart -Force }
+                while ($true) {
+                  $fogFatal = $false
+                  $fogResp = $null
+                  $fogNet = $null
+                  $fogFile = $null
+                  $fogSeed = $null
+                  $fogSha = $null
+                  try {
+                    $fogReq = [System.Net.HttpWebRequest]::Create('#{quoted_url}')
+                    $fogReq.AllowAutoRedirect = $false
+                    $fogReq.Timeout = 30000
+                    $fogReq.ReadWriteTimeout = 60000
+                    if ($fogWritten -gt 0) { $fogReq.AddRange($fogWritten) }
+                    $fogResp = $fogReq.GetResponse()
+                    $fogStatus = [int]$fogResp.StatusCode
+                    if ($fogWritten -eq 0) {
+                      if ($fogStatus -ne 200) {
+                        $fogFatal = $true
+                        throw ('fetch_url_to_path refuses: the pull answered HTTP ' + $fogStatus + ', only 200 carries the ISO')
+                      }
+                      if ($fogResp.ContentLength -ge 0 -and $fogResp.ContentLength -ne $fogSize) {
+                        $fogFatal = $true
+                        throw ('fetch_url_to_path refuses: the pull offers ' + $fogResp.ContentLength + ' bytes; expected ' + $fogSize)
+                      }
+                    } elseif ($fogStatus -eq 200) {
+                      $fogResp.Close(); $fogResp = $null
+                      Remove-Item -LiteralPath $fogPart -Force -ErrorAction SilentlyContinue
+                      $fogWritten = [long]0
+                      continue
+                    } elseif ($fogStatus -ne 206) {
+                      $fogFatal = $true
+                      throw ('fetch_url_to_path refuses: the resume answered HTTP ' + $fogStatus + ', only 206 continues a part')
+                    } elseif ($fogResp.ContentLength -ge 0 -and $fogResp.ContentLength -ne ($fogSize - $fogWritten)) {
+                      $fogFatal = $true
+                      throw ('fetch_url_to_path refuses: the resume offers ' + $fogResp.ContentLength + ' bytes; expected ' + ($fogSize - $fogWritten))
+                    }
+                    $fogSha = [System.Security.Cryptography.SHA256]::Create()
+                    $fogBuf = New-Object byte[] 131072
+                    try {
+                      if ($fogWritten -gt 0) {
+                        $fogSeed = [System.IO.File]::OpenRead($fogPart)
+                        while (($fogRead = $fogSeed.Read($fogBuf, 0, 131072)) -gt 0) {
+                          [void]$fogSha.TransformBlock($fogBuf, 0, $fogRead, $null, 0)
+                        }
+                      }
+                    } finally {
+                      if ($fogSeed) { $fogSeed.Close(); $fogSeed = $null }
+                    }
+                    $fogNet = $fogResp.GetResponseStream()
+                    $fogFile = [System.IO.File]::Open($fogPart, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write)
+                    $fogBeat = [DateTime]::UtcNow
+                    while ($true) {
+                      $fogRead = $fogNet.Read($fogBuf, 0, $fogBuf.Length)
+                      if ($fogRead -le 0) { break }
+                      $fogFile.Write($fogBuf, 0, $fogRead)
+                      [void]$fogSha.TransformBlock($fogBuf, 0, $fogRead, $null, 0)
+                      $fogWritten += $fogRead
+                      # A chunked body with no ContentLength is bounded by the
+                      # deadline alone; the offered size bounds it per read.
+                      if ($fogWritten -gt $fogSize) {
+                        $fogFatal = $true
+                        throw ('fetch_url_to_path: the body exceeds ' + $fogSize + ' bytes')
+                      }
+                      if ([DateTime]::UtcNow -gt $fogDeadline) {
+                        $fogFatal = $true
+                        throw 'fetch_url_to_path: transfer exceeded pull_timeout_seconds deadline'
+                      }
+                      if ([DateTime]::UtcNow - $fogBeat -gt [TimeSpan]::FromSeconds(30)) {
+                        $Host.UI.WriteErrorLine('PROGRESS: ' + $fogWritten + '/' + $fogSize)
+                        $fogBeat = [DateTime]::UtcNow
+                      }
+                    }
+                    if ($fogWritten -ne $fogSize) {
+                      $fogFatal = ($fogWritten -gt $fogSize)
+                      throw ('fetch_url_to_path: the body ended at ' + $fogWritten + ' of ' + $fogSize + ' bytes')
+                    }
+                    break
+                  } catch {
+                    # A permanent HTTP answer (404/403/401/416...) throws before
+                    # any status check runs; retrying it burns the backoff for
+                    # an answer that will not change. 408/429 do retry.
+                    if (-not $fogFatal) {
+                      $fogEx = $_.Exception
+                      while ($fogEx.InnerException) { $fogEx = $fogEx.InnerException }
+                      if ($fogEx -is [System.Net.WebException] -and $fogEx.Response) {
+                        $fogCode = [int]$fogEx.Response.StatusCode
+                        if ($fogCode -ge 400 -and $fogCode -lt 500 -and $fogCode -ne 408 -and $fogCode -ne 429) {
+                          $fogFatal = $true
+                        }
+                      }
+                    }
+                    if ($fogFile) { try { $fogFile.Close() } catch { } }
+                    if ($fogNet) { try { $fogNet.Close() } catch { } }
+                    if ($fogResp) { try { $fogResp.Close() } catch { } }
+                    if ($fogSeed) { try { $fogSeed.Close() } catch { } }
+                    if ($fogSha) { try { $fogSha.Dispose() } catch { } }
+                    $fogAttempt++
+                    if ($fogFatal -or $fogAttempt -ge 5 -or [DateTime]::UtcNow -gt $fogDeadline) { throw }
+                    $fogWait = [int][Math]::Min([Math]::Pow(2, $fogAttempt), 30)
+                    $Host.UI.WriteErrorLine('RETRY ' + $fogAttempt + ': at ' + $fogWritten + '/' + $fogSize +
+                                            ' bytes, waiting ' + $fogWait + 's: ' + $_.Exception.Message)
+                    Start-Sleep -Seconds $fogWait
+                  }
+                }
+                # The finalize writes run outside the retry's catch: a throwing
+                # Flush must still close the handles before the outer catch
+                # tries to remove the part (a locked file cannot be removed).
+                try {
+                  $fogFile.Flush()
+                  $fogFile.Close()
+                  $fogNet.Close()
+                  $fogResp.Close()
+                  [void]$fogSha.TransformFinalBlock($fogBuf, 0, 0)
+                  $fogDigest = [System.BitConverter]::ToString($fogSha.Hash).Replace('-', '')
+                  $fogSha.Dispose()
+                } finally {
+                  if ($fogFile) { try { $fogFile.Close() } catch { } }
+                  if ($fogNet) { try { $fogNet.Close() } catch { } }
+                  if ($fogResp) { try { $fogResp.Close() } catch { } }
+                  if ($fogSha) { try { $fogSha.Dispose() } catch { } }
+                }
+                if ($fogDigest -ne '#{sha256.upcase}') {
+                  throw ('fetch_url_to_path refuses: the pull''s sha256 is ' + $fogDigest + ', expected #{sha256.upcase}')
+                }
+                if ((Get-Item -LiteralPath $fogPart).Length -ne $fogSize) {
+                  throw ('fetch_url_to_path refuses: the part holds ' + (Get-Item -LiteralPath $fogPart).Length +
+                         ' bytes on disk; expected ' + $fogSize)
+                }
+                Move-Item -LiteralPath $fogPart -Destination '#{quoted_path}' -Force
+              } catch {
+                Remove-Item -LiteralPath $fogPart -Force -ErrorAction SilentlyContinue
+                throw
               }
-              $fogBytes = (Get-Item -LiteralPath $fogPart).Length
-              if ($fogBytes -ne #{size}) {
-                throw ("fetch_url_to_path refuses: the pull is " + $fogBytes + ' bytes; expected #{size}')
-              }
-              $fogHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $fogPart).Hash
-              if ($fogHash -ne '#{sha256.upcase}') {
-                throw ("fetch_url_to_path refuses: the pull's sha256 is " + $fogHash + ', expected #{sha256.upcase}')
-              }
-              Move-Item -LiteralPath $fogPart -Destination '#{quoted_path}' -Force
-            } catch {
-              Remove-Item -LiteralPath $fogPart -Force -ErrorAction SilentlyContinue
-              throw
-            }
-            Write-Output "PULLED=$fogBytes"
-          SCRIPT
+              Write-Output "PULLED=$fogWritten"
+            SCRIPT
+          end
         end
       end
     end
   end
 end
+# rubocop:enable Metrics/MethodLength

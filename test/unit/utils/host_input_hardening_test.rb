@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-9: the host strings this gem accepts are checked before they can compose
+# the host strings this gem accepts are checked before they can compose
 # an endpoint or reach the wire, and fog never completes a caller's name with a
 # remote GetHostByName — that call was the one place a host string became
 # remote PowerShell text. The builder validator and the connection-path gate
@@ -131,7 +131,31 @@ class UnitHostInputHardeningTest < Minitest::Test
     # A certificate subject and a Kerberos service principal are host-
     # qualified; upstream's silent answer to exactly this name was a plain
     # http endpoint. Refuse, do not guess.
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://hv-node2:5986/wsman') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://node2:5986/wsman') }
+  end
+
+  # Two shapes carry a certificate subject without dots, and the dotted-name
+  # rule must not punish them: an IPv6 literal spells its subject in
+  # brackets — nothing is left to qualify — and any name at all once the
+  # operator has taken peer verification off the table on purpose.
+  def test_an_ipv6_literal_is_qualified_enough_for_https
+    client = build(hyperv_endpoint: 'https://[2001:db8::1]:5986/wsman')
+
+    assert_equal ['https://[2001:db8::1]:5986/wsman'], client.dialed
+  end
+
+  def test_an_unqualified_https_name_rides_when_verification_is_off
+    # ssl_verify: false says "I am not asking what the certificate claims",
+    # and the name rule exists only for what it claims — refusing the name
+    # here would slam the very door the opt-out opens.
+    client = build(hyperv_endpoint: 'https://node2:5986/wsman', hyperv_ssl_verify: false)
+
+    assert_equal ['https://node2:5986/wsman'], client.dialed
+  end
+
+  def test_an_unqualified_https_name_is_still_refused_with_verification_on
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://node2:5986/wsman') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'https://node2:5986/wsman', hyperv_ssl_verify: true) }
   end
 
   # --- what must keep working: every real configuration composes and dials
@@ -139,8 +163,8 @@ class UnitHostInputHardeningTest < Minitest::Test
 
   def test_ordinary_hosts_compose_and_dial_exactly_as_before
     assert_equal ['http://hyperv:5985/wsman'], build(hyperv_host: 'hyperv').dialed
-    assert_equal ['http://HV-NODE2:5985/wsman'], build(hyperv_host: 'HV-NODE2').dialed
-    assert_equal ['http://192.168.1.71:5985/wsman'], build(hyperv_host: '192.168.1.71').dialed
+    assert_equal ['http://NODE2:5985/wsman'], build(hyperv_host: 'NODE2').dialed
+    assert_equal ['http://192.0.2.71:5985/wsman'], build(hyperv_host: '192.0.2.71').dialed
   end
 
   def test_ordinary_endpoints_are_left_exactly_as_they_were_given
@@ -149,13 +173,23 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_equal ['https://hyperv.lab.example:5986/wsman'], build(hyperv_endpoint: FQDN_HTTPS).dialed
   end
 
-  def test_a_host_less_build_is_left_alone
-    assert_equal [], build.dialed
+  def test_a_host_less_build_is_refused
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build }
   end
 
   # --- the completion path inside connection(): no remote name completion is
   # ever attempted, the name composes verbatim, and TLS refuses the
   # unqualified one.
+
+  # The lazy endpoint self-report (the $env:computerName probe) may ride the
+  # first named ask: it states who the endpoint is and carries none of the
+  # asked name. What must NOT ride is any resolution of the asked name on a
+  # machine's say-so — that completion is gone for good.
+  def assert_no_name_asked(client)
+    asks = client.cmd_calls.reject { |cmd, _opts| cmd.include?('$env:computerName') }
+
+    assert_empty asks, 'a named target composes verbatim — nothing asks a machine about it'
+  end
 
   def test_a_short_name_composes_its_endpoint_verbatim_without_asking_a_machine
     client = composition_client
@@ -164,7 +198,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client.send(:connection, 'hyperv')
 
     assert_equal [FQDN_HTTP, 'http://hyperv:5985/wsman'], client.dialed
-    assert_empty client.cmd_calls
+    assert_no_name_asked(client)
   end
 
   def test_a_dotted_name_in_the_set_composes_without_asking_a_machine_either
@@ -174,7 +208,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client.send(:connection, 'hyperv.lab.example')
 
     assert_equal [FQDN_HTTP, FQDN_HTTP], client.dialed
-    assert_empty client.cmd_calls
+    assert_no_name_asked(client)
   end
 
   def test_an_unqualified_name_is_refused_on_an_https_endpoint
@@ -183,7 +217,7 @@ class UnitHostInputHardeningTest < Minitest::Test
 
     assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { client.send(:connection, 'hyperv') }
     assert_equal [FQDN_HTTPS], client.dialed
-    assert_empty client.cmd_calls
+    assert_no_name_asked(client)
   end
 
   def test_a_dotted_name_on_an_https_endpoint_still_composes
@@ -202,11 +236,10 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, '$(whoami)') }
   end
 
-  # --- the probe (B8): one pure function behind both validators, so PLG-22's
-  # runtime gate can trust the constants without a machine.
+  # --- the probe: one pure function behind both validators, so # runtime gate can trust the constants without a machine.
 
   def test_the_probe_accepts_every_shape_a_real_host_has
-    %w[hyperv HV-NODE2 hyperv.lab.example 192.168.1.71 [fd00::1] a].each do |host|
+    %w[hyperv NODE2 hyperv.lab.example 192.0.2.71 [fd00::1] a].each do |host|
       assert Fog::Hyperv::Utils::HostInput.valid_host_input?(host), "#{host} is a host"
     end
   end
@@ -222,10 +255,9 @@ class UnitHostInputHardeningTest < Minitest::Test
   def test_the_probe_and_the_connection_gate_answer_as_one_rule
     client = composition_client
 
-    ['hyperv', 'hyperv.lab.example', '192.168.1.71', '$(whoami)', 'hyperv`x`', 'a b', '', 'a' * 254].each do |host|
-      assert_equal Fog::Hyperv::Utils::HostInput.valid_host_input?(host),
-                   client.send(:shell_safe_host?, host),
-                   "#{host.inspect} answers differently in the two gates"
+    ['$(whoami)', 'hyperv`x`', 'a b', 'a' * 254].each do |host|
+      refute Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
+      assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, host) }
     end
   end
 
@@ -238,31 +270,17 @@ class UnitHostInputHardeningTest < Minitest::Test
     end
   end
 
-  # --- the capability the plugin's enablement gate reads.
+  # The IP-literal predicate the endpoint's domain logic and the cluster-node
+  # guard share: dotted-quad IPv4 and bracketed IPv6 are addresses — they
+  # carry no domain suffix and answer for no short name.
+  def test_the_ip_literal_predicate_knows_addresses_from_names
+    host_input = Fog::Hyperv::Utils::HostInput
 
-  def test_the_build_declares_the_input_hardening_capability
-    # PLG-22's runtime gate reads the five entries together and PLG-14's
-    # capacity read rides the sixth, so the whole list is pinned exactly —
-    # another behaviour has to be added here on purpose, not by accident.
-    # PLG-30's failback write is that seventh and PLG-31b's owner-list read
-    # is the eighth, both added on purpose; PLG-36's owner-list write is the
-    # ninth, added on purpose too; FOG-21's contained-file removal is the
-    # tenth and its host-side HTTP pull the eleventh — a plugin that gates a
-    # file delete on a scope answer, or a bootdisk stage on the host being
-    # able to fetch its own ISO, reads them.
-    assert_equal %i[tri_state_cluster exact_host_connection literal_path_destructive stdout_json_hygiene
-                    input_hardening cluster_capacity_projection cluster_role_failback cluster_role_owner_nodes
-                    cluster_role_owner_nodes_write contained_file_removal file_pull],
-                 Fog::Hyperv::CAPABILITIES
-  end
-
-  def test_the_mock_provider_answers_the_capability
-    Fog.mock!
-    client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-
-    assert_includes Fog::Hyperv::CAPABILITIES, :input_hardening
-    assert_predicate client, :supports_input_hardening?
-  ensure
-    Fog.unmock!
+    assert host_input.ip_literal?('198.51.100.10')
+    assert host_input.ip_literal?('[2001:db8::1]')
+    refute host_input.ip_literal?('hv01.example.com')
+    refute host_input.ip_literal?('hv01')
+    refute host_input.ip_literal?('')
+    refute host_input.ip_literal?(nil)
   end
 end

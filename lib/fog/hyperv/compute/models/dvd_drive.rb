@@ -37,8 +37,6 @@ class Fog::Hyperv::Compute
     # @!attribute [r] dvd_media_type
     #   @return [:None, :ISO, :Passthrough] the current type of media in the DVD drive
     attribute :dvd_media_type, type: :hypervenum, values: %i[None ISO Passthrough]
-    # TODO? VM Snapshots?
-    #
 
     # Should non-verifiable paths be allowed to be set
     attr_accessor :allow_unverified_paths
@@ -80,7 +78,7 @@ class Fog::Hyperv::Compute
       changes[:path] = path if changed? :path
       return self unless changes.any?
 
-      service.set_vm_dvd_drive(
+      data = service.set_vm_dvd_drive(
         computer_name: old.computer_name,
         vm_id: old.vm_id,
         id: old.id,
@@ -91,15 +89,13 @@ class Fog::Hyperv::Compute
         _always_include: changes.keys,
         _return_fields: self.class.attributes
       )
-      # Set-VMDvdDrive -Passthru answers the drive as it was BEFORE the change —
-      # measured on the lab node: an eject's answer carried the file the eject
-      # had just released while the next fresh read already answered it gone.
-      # Merging that answer here would also reset @old from it (the fork's
-      # merge_attributes does), leaving the model holding the pre-change drive
-      # as both its attributes and its diff baseline: a following eject would
-      # see no change and send no request at all. The drive is re-read instead —
-      # the fresh read is the only host answer that describes the write.
-      reload
+      return self unless data
+
+      # The request's answer is the fresh re-read that rode the write's own
+      # shell: Set's -Passthru answer is the drive as it was BEFORE the change.
+      # merge_attributes resets @old from this answer, giving the diff baseline
+      # a following eject needs.
+      merge_attributes(data)
       self
     end
 

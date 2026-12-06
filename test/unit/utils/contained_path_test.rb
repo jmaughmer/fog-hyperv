@@ -4,7 +4,7 @@ require 'test_helper'
 
 require 'fog/hyperv/utils/contained_path'
 
-# FOG-21: ContainedPath decides the one question a file delete in a
+# ContainedPath decides the one question a file delete in a
 # caller-configured directory cannot ask the remote cmdlet — "is this location
 # inside the scope the operator's setting allows". The predicate is tested on its
 # own because it is a pure function over two strings and every interesting case
@@ -59,8 +59,8 @@ class UnitContainedPathTest < Minitest::Test
   end
 
   def test_a_unc_share_behaves_like_a_drive_letter
-    assert Fog::Hyperv::Utils::ContainedPath.contained?('\\hv-node1\bootdisk\a.iso', '\\hv-node1\bootdisk')
-    refute Fog::Hyperv::Utils::ContainedPath.contained?('\\hv-node1\bootdisk-old\a.iso', '\\hv-node1\bootdisk')
+    assert Fog::Hyperv::Utils::ContainedPath.contained?('\\node1\bootdisk\a.iso', '\\node1\bootdisk')
+    refute Fog::Hyperv::Utils::ContainedPath.contained?('\\node1\bootdisk-old\a.iso', '\\node1\bootdisk')
   end
 
   # Nothing here resolves a link or a `..`, because nothing here knows the host's
@@ -115,6 +115,36 @@ class UnitContainedPathTest < Minitest::Test
       assert_raises Fog::Hyperv::Errors::InvalidDestructivePath do
         Fog::Hyperv::Utils::ContainedPath.validate_contained_path!("#{ROOT}\\a#{ch}b.iso", 'req')
       end
+    end
+  end
+
+  # NTFS keeps alternate data streams behind a colon in the name: a.iso:marker
+  # is a STREAM of a.iso, so a delete that answers success pulled the stream and
+  # left the file the containment check licensed standing. The colon is legal
+  # only as the drive prefix — and not at all in a UNC location, whose names
+  # carry no colon.
+  def test_a_colon_survives_only_as_the_drive_prefix
+    assert_equal "#{ROOT}\\a.iso", Fog::Hyperv::Utils::ContainedPath.validate_contained_path!("#{ROOT}\\a.iso", 'req')
+
+    [
+      "#{ROOT}\\a.iso:marker",
+      "#{ROOT}\\s:ecret\\a.iso",
+      '\\\\node1\\share:x\\a.iso'
+    ].each do |bad|
+      error = assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) do
+        Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(bad, 'req')
+      end
+      assert_includes error.message, 'data stream', "the refusal says WHY the colon is refused: #{bad}"
+    end
+  end
+
+  # Names carrying ( ) + , @ are ordinary files NTFS allows; refusing them here
+  # made legal names unreachable, and none of them carries PowerShell meaning
+  # outside a subexpression, which needs the $ that stays refused (above).
+  def test_ordinary_ntfs_name_characters_are_accepted
+    ['(final)', 'a+b', 'unit,test', 'mail@host.iso', 'ISO (2026, big)+1 @site'].each do |name|
+      assert_equal "#{ROOT}\\#{name}",
+                   Fog::Hyperv::Utils::ContainedPath.validate_contained_path!("#{ROOT}\\#{name}", 'req')
     end
   end
 

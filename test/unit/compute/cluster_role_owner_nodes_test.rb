@@ -4,18 +4,15 @@ require 'test_helper'
 
 require 'fog/json'
 
-# PLG-31b: the cluster's preferred owners for a role — the nodes it PREFERS
-# to run the machine on — make the same trip into the role read as PLG-30's
-# failback properties did, so the VM detail page can show what Failover
+# the cluster's preferred owners for a role — the nodes it PREFERS
+# to run the machine on — make the same trip into the role read as # failback properties did, so the VM detail page can show what Failover
 # Cluster Manager's Owners tab shows without a second round trip.
 #
-# Everything here is pinned to the build the lab's owner-node and failover
-# captures ran on (Server 2025 / FailoverCluster 26100, evidence section
-# 76), which overturned the fixture's story: PreferredNodeNames is NOT a
+# The fixture's story was overturned by the real cmdlet shapes: PreferredNodeNames is NOT a
 # ClusterGroup property (it answers $null); the cmdlet is
 # Get-ClusterOwnerNode -Group, whose objects carry ClusterObject + OwnerNodes
 # (not the documented Group/Owners); the bare unfiltered call answers nothing
-# at all, so every group must be asked individually (measured 16 ms each);
+# at all, so every group must be asked individually;
 # and the UNSET state reads back [] — the cluster's positive "no restricted
 # list, any node may own" answer. A failed per-group owner read therefore
 # stays $null: display must never claim "no restriction" from a read that
@@ -38,37 +35,45 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
     Fog::Hyperv::Utils::ClusterRole
   end
 
-  def envelope(rows:, cluster_name: 'HV-CL01')
+  def envelope(rows:, cluster_name: 'mock-cluster')
     Fog::JSON.encode(clusterName: cluster_name, miss: '', roles: rows)
   end
 
   def row(**extra)
-    { name: 'role-vm', groupType: 'VirtualMachine', vmId: GUID, ownerNode: 'hv-node2',
+    { name: 'role-vm', groupType: 'VirtualMachine', virtualMachineId: GUID, ownerNode: 'node2',
       state: 2, priority: 0 }.merge(extra)
-  end
-
-  # -- the advertised capability ----------------------------------------------
-
-  # The plugin gates the new display on this constant so an older gem renders
-  # the section in silence instead of claiming Unknown for a field that
-  # contract never had.
-  def test_the_gem_advertises_cluster_role_owner_nodes
-    assert_includes Fog::Hyperv::CAPABILITIES, :cluster_role_owner_nodes
   end
 
   # -- the read script grows the owner list ------------------------------------
 
-  # Measured shape first: the source is Get-ClusterOwnerNode -Group, per
+  # The transport settings the shell already applies are not restated in
+  # the owners write, and the one preference it sets is scoped inside the
+  # script-block call so it never leaks into the reused runspace's global scope
+  # — a leaked preference would change what a later request on the same
+  # runspace hears on its warning stream.
+  def test_the_owner_nodes_script_silences_warnings_scoped_and_repeats_no_shell_settings
+    script = Fog::Hyperv::Utils::ClusterRoleOwners.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
+
+    refute_includes script, "$ErrorActionPreference = 'Stop'"
+    assert_includes script, '& {', 'the body rides inside a script-block call'
+    warning_line = script.lines.find { |line| line.include?("$WarningPreference = 'SilentlyContinue'") }
+
+    assert warning_line, 'the script must silence the CredSSP warning notice'
+    block = script[script.index('& {')..script.rindex('}').to_i]
+
+    assert_includes block, warning_line.strip, 'the preference is scoped inside the block, not the global scope'
+  end
+
+  # The source is Get-ClusterOwnerNode -Group, per
   # group, because the bare call answers nothing and the group object carries
   # no PreferredNodeNames to read off. The projected string is the node's
   # .Name — the one member of a ClusterNode that names it as the cluster
   # names nodes everywhere else.
-  # rubocop:disable Minitest/MultipleAssertions
   def test_the_read_script_asks_each_group_for_its_owner_nodes
     script = subject.build_read_script(vm_id: GUID)
 
     assert_includes script, 'Get-ClusterOwnerNode -Group $group',
-                    'the measured source is the per-group cmdlet, not the null group property'
+                    'the per-group cmdlet is the source, not the null group property'
     assert_includes script, 'OwnerNodes',
                     'this build answers OwnerNodes, not the documented Owners pair'
     assert_includes script, '[string]$_.Name',
@@ -90,34 +95,33 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
 
   # -- the parser passes the three states through ------------------------------
 
-  # rubocop:disable Minitest/MultipleAssertions
+  # rubocop:disable-next Minitest/MultipleAssertions
   def test_the_three_owner_states_survive_the_parser_apart
     restricted = subject.parse_role_read(
-      envelope(rows: [row(preferredNodeNames: %w[hv-node1 hv-node3])])
+      envelope(rows: [row(preferredNodeNames: %w[node1 node3])])
     ).first
     unset = subject.parse_role_read(envelope(rows: [row(preferredNodeNames: [])])).first
     unknown = subject.parse_role_read(envelope(rows: [row(preferredNodeNames: nil)])).first
     absent = subject.parse_role_read(envelope(rows: [row])).first
 
-    assert_equal %w[hv-node1 hv-node3], restricted[:preferred_node_names]
+    assert_equal %w[node1 node3], restricted[:preferred_node_names]
     # Exactly []: nil here would read the cluster's "no restricted list"
     # answer as "the field never arrived".
     assert_equal [], unset[:preferred_node_names]
     assert_nil unknown[:preferred_node_names]
     assert_nil absent[:preferred_node_names]
   end
-  # rubocop:enable Minitest/MultipleAssertions
 
   # -- the model carries it verbatim --------------------------------------------
 
   # No interpretation on this side: [] and nil are different claims about the
   # cluster and only the display layer is allowed to label them.
   def test_the_model_reports_preferred_node_names_verbatim
-    restricted = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(preferred_node_names: %w[hv-node1])
+    restricted = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(preferred_node_names: %w[node1])
     unset = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(preferred_node_names: [])
     unknown = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(name: 'Virtual Machine x')
 
-    assert_equal ['hv-node1'], restricted.preferred_node_names
+    assert_equal ['node1'], restricted.preferred_node_names
     assert_equal [], unset.preferred_node_names
     assert_nil unknown.preferred_node_names
   end
@@ -127,7 +131,7 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
   # mockvm1 carries the unset [] and mockvm2 a restricted one-node list, so
   # both real states have a mocked counterpart a plugin test can lean on.
   def test_a_mocked_role_reports_its_owner_list
-    roles = @client.clusters.first.roles
+    roles = @client.cluster_virtual_machine_roles.all
     first = roles.detect { |r| r.virtual_machine_id.to_s.casecmp(MOCKVM1).zero? }
     second = roles.detect { |r| r.virtual_machine_id.to_s.casecmp(MOCKVM2).zero? }
 

@@ -13,7 +13,6 @@ class Fog::Hyperv::Compute
     #   @return [String] the name of the computer running the VM that this BIOS configuration is attached to
     attribute :computer_name, type: :string
 
-    # attribute :is_deleted, type: :boolean
     # @!attribute num_lock_enabled
     #   @return [Boolean] if num-lock should be enabled on boot
     attribute :num_lock_enabled, type: :boolean
@@ -30,9 +29,6 @@ class Fog::Hyperv::Compute
     # Save any modifications to Hyper-V
     def update
       requires :vm_id
-
-      # raise ArgumentError, 'Startup order can only be rearranged, not modified' \
-      #   if changed?(:startup_order) && startup_order.sort != old.startup_order.sort
 
       changes = {
         startup_order: changed!(:startup_order)

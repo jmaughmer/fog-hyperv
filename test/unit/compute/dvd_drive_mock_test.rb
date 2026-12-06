@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# FOG-21 (BD-1 fog PR-1): the bootdisk surface drives one DVD drive through its
+# the contract: the bootdisk surface drives one DVD drive through its
 # whole life — add it, put an ISO in it, read it back, eject, remove it — and the
 # plugin's DvdDrive model has to answer the same calls under Fog.mock! the way it
 # does against a real host, because that is the only way the model's own logic is
@@ -25,16 +25,16 @@ require 'test_helper'
 #
 # The three Mocks answer from get_vm_dvd_drive's fixture rather than growing three
 # more near-identical JSON files: that fixture is the drive's answer shape, and the
-# mutating cmdlets' answer IS the drive — as it was BEFORE the change, which is
-# what the lab measured (see the set/eject answer tests below): the eject request's
-# answer carried the file the eject had just released, while a fresh host read of
-# the same drive already answered the media gone. The Mocks used to "reflect the
+# mutating cmdlets' answer IS the drive — as it was BEFORE the change, which the
+# set/eject answer tests below pin: the eject request's answer carried the file the
+# eject had just released, while a fresh host read of the same drive already answered
+# the media gone. The Mocks used to "reflect the
 # caller's -Path" instead, a politeness no real host makes; a model calibrated to
 # that answer would believe a mount or eject the host has not finished showing.
 # Add hands back a drive with no media in it, which is what Add-VMDvdDrive without
-# -Path produces on the lab node; it hands back that same fixture drive when the
-# caller names a path too, because Add-VMDvdDrive -Path's answer was never measured
-# and the Mock invents no shape it has not seen.
+# -Path produces; it hands back that same fixture drive when the
+# caller names a path too, because Add-VMDvdDrive -Path's answer is not pinned
+# down and the Mock invents no shape it has not seen.
 class UnitDvdDriveMockTest < Minitest::Test
   VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
   DRIVE_ID = 'Microsoft:416E49FD-28DD-413C-9743-AA3E69E4807D\\' \
@@ -52,7 +52,6 @@ class UnitDvdDriveMockTest < Minitest::Test
 
   # --- the read ---------------------------------------------------------------
 
-  # rubocop:disable Minitest/MultipleAssertions
   # this one test is the proof that the fixture read works at all: identity,
   # controller position and the empty-media answer are one behaviour seen three ways
   def test_a_mocked_read_of_a_dvd_drive_answers_from_the_fixture
@@ -94,7 +93,7 @@ class UnitDvdDriveMockTest < Minitest::Test
 
   def test_the_mocked_add_answers_the_fixture_drive_even_when_a_path_is_named
     # Whether Add-VMDvdDrive -Path answers the new drive already holding its
-    # file was never measured on the lab node (the flow that matters adds the
+    # file is not pinned down (the flow that matters adds the
     # drive bare and attaches with Set), so the Mock invents nothing: the
     # fixture drive comes back unchanged, the same answer a pathless add gives.
     with_media = @client.add_vm_dvd_drive(vm_id: VM_ID, path: ISO)
@@ -104,10 +103,9 @@ class UnitDvdDriveMockTest < Minitest::Test
   end
 
   def test_a_mocked_set_answers_the_drive_as_it_was_before_the_change
-    # The lab measured this on a real Gen2 cluster VM: the eject request's answer
-    # carried the file the eject had just released (BD-EJ3-REQUEST-ANSWER), while
-    # the next fresh read of the same drive already answered it gone
-    # (BD-EJ3-GET-AFTER). The Passthru object is the drive BEFORE the change. A
+    # The Passthru object is the drive BEFORE the change: the eject request's
+    # answer carries the file the eject had just released, while the next fresh
+    # read of the same drive already answers it gone. A
     # Mock that "reflected" the caller's -Path instead would let a model believe a
     # mount or eject the host has not finished showing — and on the eject side it
     # asserted an answer the transport was in fact not even sending.
@@ -155,7 +153,7 @@ class UnitDvdDriveMockTest < Minitest::Test
 
     # fog-hyperv models track their own diff: the caller assigns the attribute
     # and update() sends only what changed (changed! guards every field). The
-    # request answer is the pre-change drive (measured), so update() does not
+    # request answer is the pre-change drive, so update() does not
     # merge it — it re-reads the drive. Under the Mock that re-read answers the
     # stateless fixture, which holds no media; against a host, this is exactly
     # where the mount would show.
@@ -185,24 +183,28 @@ class UnitDvdDriveMockTest < Minitest::Test
     # PRE-change drive as both its attributes and its diff baseline. On a real
     # host that makes the second update in this test (path = nil after a mount)
     # see no change at all: the eject sends no request, the ISO stays mounted,
-    # and the caller reads success. update re-reads the drive instead — the
-    # fresh read is the only host answer that describes the write — and this
-    # client answers like the measured host: Set hands back the drive as it was
-    # before its change, and only the Get carries the after state.
+    # and the caller reads success. The set request now folds its own fresh
+    # read into the write's shell and answers with it — the only host answer
+    # that describes the write — so the model never merges a pre-change drive
+    # and never opens a second shell for the read-back.
     compute = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
     row = compute.get_vm_dvd_drive(vm_id: VM_ID)
     media = nil
     sent = []
+    reads = []
     compute.define_singleton_method(:set_vm_dvd_drive) do |**args|
       sent << args
-      answer = row.merge(path: media)
+      # The merged request: Set inside, the fresh Get last, and the answer
+      # is that after-state read.
       media = args.fetch(:path, media)
-      answer
+      row.merge(path: media)
     end
     compute.define_singleton_method(:get_vm_dvd_drive) do |**_args|
+      reads << 1
       row.merge(path: media)
     end
     drive = compute.dvd_drives(vm_id: VM_ID).get(DRIVE_ID)
+    reads_before_update = reads.size
 
     assert_nil drive.path, 'the fixture drive starts with no media'
 
@@ -211,12 +213,13 @@ class UnitDvdDriveMockTest < Minitest::Test
 
     assert_equal 1, sent.size
     assert_equal ISO, drive.path,
-                 'the model carries the re-read answer — the host does hold the file now — ' \
-                 'not the pre-change Passthru answer'
+                 'the model carries the folded re-read answer — the host does hold the file now'
 
     drive.path = nil
     drive.update
 
+    assert_equal reads_before_update, reads.size,
+                 'the read-back rides the write request now — update opens no second shell'
     assert_equal 2, sent.size, 'the eject must send a request: the merge-back made it silently skip'
     assert_nil sent.last[:path]
     assert_includes sent.last[:_always_include], :path,

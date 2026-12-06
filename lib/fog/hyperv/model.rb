@@ -38,6 +38,39 @@ module Fog::Hyperv
   end
 
   module ModelIncludes
+    # Anchor the @old snapshot wherever attributes merge, so dirty?/changed?
+    # compare against the state the service last answered — including for
+    # models whose base class (Fog::Compute::Server) knows nothing of @old.
+    # Fog::Model#initialize itself merges, so an instance is anchored from
+    # birth; the dup carries its own associations hash, so a later memo
+    # eviction on the original cannot reach into the snapshot.
+    def initialize(new_attributes = {})
+      super
+      @old = dup if persisted?
+    end
+
+    def merge_attributes(attributes = {})
+      # A service that answered nothing hands a nil here: an empty merge, not
+      # a crash inside fog-core's attribute walk.
+      attributes ||= {}
+
+      super
+      @old = dup
+      self
+    end
+
+    def dup
+      copy = super
+      copy.instance_variable_set(:@associations, @associations.dup) if @associations
+      # The snapshot must not share mutable values: an in-place edit (the
+      # documented startup_order.delete pattern) would rewrite @old too, and
+      # dirty? would compare a change against itself.
+      copy.attributes.each_key do |key|
+        copy.attributes[key] = deep_dup_attribute_value(copy.attributes[key])
+      end
+      copy
+    end
+
     # Has the model been modified
     # @return [Boolean] have any attributes changed since the model was retrieved
     def dirty?
@@ -48,7 +81,7 @@ module Fog::Hyperv
     # @return [Array<Symbol>] all the attributes that have changed since the model was retrieved
     def dirty
       potential = attributes.slice(*self.class.attributes)
-      return potential unless old
+      return potential.keys unless old
 
       potential.reject { |k, v| old.attributes[k] == v }.keys
     end
@@ -86,6 +119,17 @@ module Fog::Hyperv
       service.logger
     end
 
+    # A snapshot's mutable values are the snapshot's own: Hash/Array/String
+    # values are copied, immutable scalars ride as-is.
+    def deep_dup_attribute_value(value)
+      case value
+      when Hash then value.transform_values { |v| deep_dup_attribute_value(v) }
+      when Array then value.map { |v| deep_dup_attribute_value(v) }
+      when String then value.dup
+      else value
+      end
+    end
+
     # Has any of the listed attributes been modified
     # @param attrs [Symbol] the attributes to check for modification
     # @param all [Boolean] check if all listed attributes have changed, instead of any
@@ -120,23 +164,14 @@ module Fog::Hyperv
     include Fog::Hyperv::ModelIncludes
 
     def initialize(attributes = {})
+      # The associations are deleted here and kept as ivars — ModelIncludes'
+      # readers (vm/computer/cluster) answer them; no model declares them as
+      # attributes, so nothing rides the attributes hash.
       @vm = attributes.delete :vm
-      self.attributes[:vm] = @vm if self.class.attributes.include? :vm
       @computer = attributes.delete :computer
-      self.attributes[:computer] = @computer if self.class.attributes.include? :computer
       @cluster = attributes.delete :cluster
-      self.attributes[:cluster] = @cluster if self.class.attributes.include? :cluster
 
       super
-
-      @old = dup if persisted?
-    end
-
-    def merge_attributes(attributes = {})
-      super
-
-      @old = dup
-      self
     end
   end
 end

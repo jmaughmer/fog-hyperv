@@ -5,36 +5,18 @@ require 'uri'
 module Fog
   module Hyperv
     module Utils
-      # The rule every HOST-shaped input is checked against: the shape a host
-      # may have, and the endpoints a host name may compose. It lives here, as
-      # pure functions with no connection to consult, for two reasons. The
-      # first is that the rule has exactly one owner: the option that composes
-      # an endpoint and the gate in front of the connection cache ask the same
-      # function, so no value can be a legal host at one door and a payload at
-      # the other. The second is that a caller can then ask whether the rule is
-      # the one it expects, without a machine to talk to — a capability probe
-      # is one call into this module.
-      #
-      # Why the shape is an allowlist: a host name is read as a URI and, before
-      # this PR, was once interpolated into a remote PowerShell string too.
-      # Everything a shell or a URI gives special meaning to — $, backtick,
-      # semicolon, space, quotes, pipes — is outside the shape by construction,
-      # so a value that answers to it can neither break out of a render nor
-      # redirect an endpoint. A bare IPv6 literal is in, brackets and all.
+      # The rule every HOST-shaped input is checked against, as pure functions with
+      # no connection to consult: the rule has exactly one owner, shared by the
+      # endpoint-composing option and the gate in front of the connection cache.
+      # The shape is an allowlist, so nothing a shell or URI reads as special fits.
       module HostInput
         module_function
 
-        # DNS's own ceiling on a name's length; anything longer is not a host
-        # someone typed, it is a payload wearing one.
         MAX_HOST_LENGTH = 253
 
-        # A host name carries letters, digits, dots and hyphens — including
-        # IPv4 and bracketed IPv6 literals — and nothing else. It must start
-        # and end with a letter or a digit, so a leading hyphen cannot be read
-        # as an option and a trailing dot cannot smuggle a name's owner.
+        # Letters, digits, dots and hyphens — IPv4 and bracketed IPv6 included.
         SAFE_HOST_SHAPE = /\A(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)\z/
 
-        # True for a name that can name a machine and nothing else.
         def valid_host_input?(value)
           value.is_a?(String) &&
             !value.empty? &&
@@ -42,10 +24,17 @@ module Fog
             SAFE_HOST_SHAPE.match?(value)
         end
 
-        # One host name, returned as given. Anything else is refused here, by
-        # name of the request that asked, with the value quoted (inspect) and
-        # never interpolated: a refusal that pasted the payload into its own
-        # sentence would say the payload twice.
+        # An IP literal — dotted-quad IPv4, or a bracketed IPv6 the way a URI's
+        # host carries it. Domain-suffix or short-name logic against an IP is a
+        # category error: $env:COMPUTERNAME is never an IP, and "51.100.10" is
+        # no one's domain.
+        IP_LITERAL_SHAPE = /\A(?:\[[0-9A-Fa-f:]+\]|[0-9]{1,3}(?:\.[0-9]{1,3}){3})\z/
+
+        def ip_literal?(value)
+          value.is_a?(String) && IP_LITERAL_SHAPE.match?(value)
+        end
+
+        # One host name, returned as given; the value is quoted, never interpolated.
         def validate_host_input!(value, request)
           return value if valid_host_input?(value)
 
@@ -55,15 +44,9 @@ module Fog
                 'a shell or a URI reads as special'
         end
 
-        # One WinRM endpoint, returned as given. The checks run before anything
-        # parses or dials it: a host inside a URI gets the same rule as a bare
-        # one, the scheme has to be one a WinRM listener answers on (the
-        # transport is said by hyperv_transport, not smuggled into the URL),
-        # and an unqualified name on https is refused outright — a certificate
-        # subject and a Kerberos service principal are host-qualified, and the
-        # remote name completion this gem used to run answered exactly such a
-        # name by silently building a plain http endpoint for it.
-        def validate_endpoint!(value, request)
+        # One WinRM endpoint, returned as given: http or https, a valid host, and a
+        # host-qualified name on https unless ssl_verify: false.
+        def validate_endpoint!(value, request, ssl_verify: true)
           unless value.is_a?(String)
             raise Fog::Hyperv::Errors::InvalidHostInput,
                   "#{request} takes one endpoint URL and got #{value.inspect}"
@@ -90,7 +73,8 @@ module Fog
           end
           validate_host_input!(host, "#{request} host (in #{value.inspect})")
 
-          if scheme.casecmp('https').zero? && !host.include?('.')
+          bracketed_ip = host.start_with?('[') && host.end_with?(']')
+          if scheme.casecmp('https').zero? && !host.include?('.') && !bracketed_ip && ssl_verify
             raise Fog::Hyperv::Errors::InvalidHostInput,
                   "#{request} got #{value.inspect}: an unqualified host on https carries no certificate " \
                   'subject and no Kerberos service principal that means what it says — name the machine ' \

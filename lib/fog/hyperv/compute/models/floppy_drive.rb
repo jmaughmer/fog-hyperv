@@ -7,10 +7,10 @@ class Fog::Hyperv::Compute
     identity :id, type: :string
 
     # @!attribute [r] vm_id
-    #   @return [String] the GUID of the VM this BIOS configuration is attached to
+    #   @return [String] the GUID of the VM this floppy drive is attached to
     attribute :vm_id, type: :string
     # @!attribute [r] computer_name
-    #   @return [String] the name of the computer running the VM that this BIOS configuration is attached to
+    #   @return [String] the name of the computer running the VM that this floppy drive is attached to
     attribute :computer_name, type: :string
 
     # @!attribute [r] name
