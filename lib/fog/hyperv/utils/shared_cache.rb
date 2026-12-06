@@ -10,8 +10,8 @@ module Fog::Hyperv::Utils::SharedCache
 
   def shared_endpoint_cache(key, ttl)
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    hit = Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-      entry = Fog::Hyperv::Utils::Winrm.host_identity_cache[key]
+    hit = Fog::Hyperv::Utils::WinrmIdentity.host_identity_mutex.synchronize do
+      entry = Fog::Hyperv::Utils::WinrmIdentity.host_identity_cache[key]
       entry && entry[:at] + ttl > now ? [true, deep_dup_cache_value(entry[:value])] : [false, nil]
     end
     return hit[1] if hit[0]
@@ -25,10 +25,10 @@ module Fog::Hyperv::Utils::SharedCache
 
   def store_shared_endpoint_cache(key, value, ttl)
     write_now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    Fog::Hyperv::Utils::Winrm.host_identity_mutex.synchronize do
-      store = Fog::Hyperv::Utils::Winrm.host_identity_cache
+    Fog::Hyperv::Utils::WinrmIdentity.host_identity_mutex.synchronize do
+      store = Fog::Hyperv::Utils::WinrmIdentity.host_identity_cache
       store.delete_if { |_k, entry| entry[:at] + entry[:ttl] <= write_now }
-      if store.size >= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_CACHE_MAX && !store.key?(key)
+      if store.size >= Fog::Hyperv::Utils::WinrmIdentity::HOST_IDENTITY_CACHE_MAX && !store.key?(key)
         oldest_key, = store.min_by { |_k, entry| entry[:at] }
         store.delete(oldest_key)
       end

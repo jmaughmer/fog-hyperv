@@ -137,10 +137,10 @@ class UnitClusterRoleTest < Minitest::Test
     assert_operator param_at, :<, catch_at, 'and the catch answers the resource that could not'
   end
 
-  # The transport settings the shell already applies (B5) are not restated here,
+  # The transport settings the shell already applies are not restated here,
   # and the one preference the role read does set is scoped inside the
   # script-block call (& { ... }) so it never leaks into the reused runspace's
-  # global scope (N-F7) — a leaked preference would change what a later request
+  # global scope — a leaked preference would change what a later request
   # on the same runspace hears on its warning stream.
   def test_the_read_script_silences_warnings_scoped_and_repeats_no_shell_settings
     script = subject.build_read_script(vm_id: GUID)

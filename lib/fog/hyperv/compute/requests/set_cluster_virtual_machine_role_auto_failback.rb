@@ -8,11 +8,11 @@ class Fog::Hyperv::Compute
     #   raises RolePropertyWriteRefused, or ClusterRoleNotFound when not clustered.
     def set_cluster_virtual_machine_role_auto_failback(id:, auto_failback:, computer_name: nil)
       Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
-      Fog::Hyperv::Utils::ClusterRole.validate_failback_flag!(auto_failback)
+      Fog::Hyperv::Utils::ClusterRoleFailback.validate_failback_flag!(auto_failback)
 
-      script = Fog::Hyperv::Utils::ClusterRole.build_failback_script(id: id, enabled: auto_failback)
+      script = Fog::Hyperv::Utils::ClusterRoleFailback.build_failback_script(id: id, enabled: auto_failback)
       out = run_cmd(script, _skip_json: true, _target_computer: computer_name)
-      Fog::Hyperv::Utils::ClusterRole.parse_failback_write(out.stdout, wanted: auto_failback ? 1 : 0)
+      Fog::Hyperv::Utils::ClusterRoleFailback.parse_failback_write(out.stdout, wanted: auto_failback ? 1 : 0)
     end
   end
 
@@ -20,7 +20,7 @@ class Fog::Hyperv::Compute
     # Same guards; a fixture machine with a role answers true, one without raises ClusterRoleNotFound.
     def set_cluster_virtual_machine_role_auto_failback(id:, auto_failback:, **_options)
       Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
-      Fog::Hyperv::Utils::ClusterRole.validate_failback_flag!(auto_failback)
+      Fog::Hyperv::Utils::ClusterRoleFailback.validate_failback_flag!(auto_failback)
 
       roles = handle_mock_response(_method: 'get_cluster_virtual_machine_role')
       match = roles.find { |role| role[:virtual_machine_id].to_s.casecmp(id.to_s).zero? }

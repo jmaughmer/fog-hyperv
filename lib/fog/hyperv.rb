@@ -111,6 +111,8 @@ module Fog
       autoload :BootOrderAttach, File.expand_path('hyperv/utils/boot_order_attach', __dir__)
       autoload :ClusterCapacity, File.expand_path('hyperv/utils/cluster_capacity', __dir__)
       autoload :ClusterRole, File.expand_path('hyperv/utils/cluster_role', __dir__)
+      autoload :ClusterRoleFailback, File.expand_path('hyperv/utils/cluster_role_failback', __dir__)
+      autoload :ClusterRoleOwners, File.expand_path('hyperv/utils/cluster_role_owners', __dir__)
       autoload :ContainedPath, File.expand_path('hyperv/utils/contained_path', __dir__)
       autoload :DestructivePath, File.expand_path('hyperv/utils/destructive_path', __dir__)
       autoload :DisplaySummary, File.expand_path('hyperv/utils/display_summary', __dir__)

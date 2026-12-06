@@ -46,13 +46,13 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
 
   # -- the read script grows the owner list ------------------------------------
 
-  # The transport settings the shell already applies (B5) are not restated in
+  # The transport settings the shell already applies are not restated in
   # the owners write, and the one preference it sets is scoped inside the
   # script-block call so it never leaks into the reused runspace's global scope
-  # (N-F7) — a leaked preference would change what a later request on the same
+  # — a leaked preference would change what a later request on the same
   # runspace hears on its warning stream.
   def test_the_owner_nodes_script_silences_warnings_scoped_and_repeats_no_shell_settings
-    script = subject.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
+    script = Fog::Hyperv::Utils::ClusterRoleOwners.build_owner_nodes_script(id: GUID, owner_nodes: %w[node1])
 
     refute_includes script, "$ErrorActionPreference = 'Stop'"
     assert_includes script, '& {', 'the body rides inside a script-block call'

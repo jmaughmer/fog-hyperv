@@ -127,7 +127,7 @@ class UnitLongOperationConnectionTest < Minitest::Test
     # the shell's first run is its own opening (session settings); the
     # command rides the run after it
     script_runs = @client.variant.run_scripts.reject do |script|
-      script == Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS
+      script == Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS
     end
 
     assert_includes script_runs.first, 'Get-Foo'

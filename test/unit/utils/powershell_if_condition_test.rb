@@ -99,7 +99,7 @@ class UnitPowershellIfConditionTest < Minitest::Test
   # verdict's comparison rides INSIDE the if parentheses, so the condition
   # closes immediately before the block that assigns it.
   def test_the_owners_verdict_condition_wraps_the_whole_comparison
-    script = Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
+    script = Fog::Hyperv::Utils::ClusterRoleOwners.build_owner_nodes_script(
       id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node2 node3]
     )
 

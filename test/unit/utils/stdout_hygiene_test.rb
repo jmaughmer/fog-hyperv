@@ -204,7 +204,7 @@ class UnitStdoutHygieneTest < Minitest::Test
     settings_runs = @shell.runs.grep(/ProgressPreference/)
 
     assert_equal 1, settings_runs.size, 'the reused runspace is configured once, at opening'
-    assert settings_runs.first.start_with?(Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS),
+    assert settings_runs.first.start_with?(Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS),
            'the settings ride the opening script ahead of its command'
   end
 
@@ -229,7 +229,7 @@ class UnitStdoutHygieneTest < Minitest::Test
     @client.run_cmd('Get-VM', name: 'web1')
     # the opening run wears the session settings ahead of its command;
     # the version-invariant claim is about the render under them
-    at_four = @shell.runs.last.delete_prefix("#{Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS}\n")
+    at_four = @shell.runs.last.delete_prefix("#{Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS}\n")
 
     @client.mock_ps_major = 5
     @client.run_cmd('Get-VM', name: 'web1')

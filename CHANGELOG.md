@@ -24,6 +24,7 @@
 - Give `Security` a truthful identity — the attached VM's id, not `Object#hash` — so `persisted?` answers the truth the `@old` snapshot keys off; TPM writes name the node the way `set_vm_security` does, and a TPM-only save re-anchors `old.tpm_enabled` so `dirty?` answers false and a second save issues no wire calls
 - Make `Vhd#destroy` tolerate vm-less VHDs (the collection path binds no vm): an orphan disk never cleans its folder, and the verdict path runs as usual
 - Unify `Fog::Hyperv::GUID` to one version-free shape (deliberately unanchored — consumers interpolate it mid-regex) and add the anchored `GUID_SHAPE`; collection id-vs-name discrimination accepts a non-v4 GUID as an id instead of silently misrouting it to a name filter
+- Split the oversized model and transport files into single-responsibility files with no behavior change: `Server` keeps its schema and lifecycle while the batched display read, the removal family, the path/composition joins, the cluster questions, and the wire enums move to their own files (the enums stay ON `Server` — the public constant namespace does not move); the WinRM transport splits into connection composition (`WinrmConnection`), the endpoint self-report (`WinrmIdentity` — `HOST_IDENTITY_TTL`, the process-scoped store, and `clear_host_identity_cache!` ride it), and the reusable-shell registry (`WinrmShell` — `SHELL_SETTINGS` rides it); the cluster-role write surfaces split into `ClusterRoleFailback` and `ClusterRoleOwners` while the role-read guards stay on `ClusterRole`
 
 ## v0.2.0 2026-06-11
 

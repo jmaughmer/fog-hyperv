@@ -53,7 +53,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   end
 
   def subject
-    Fog::Hyperv::Utils::ClusterRole
+    Fog::Hyperv::Utils::ClusterRoleOwners
   end
 
   def verdict(result:, wanted:, actual:, error: '', cluster_name: 'mock-cluster')

@@ -30,6 +30,6 @@ require 'fog/hyperv'
 Minitest::Test.prepend(Module.new do
   def before_setup
     super
-    Fog::Hyperv::Utils::Winrm.clear_host_identity_cache!
+    Fog::Hyperv::Utils::WinrmIdentity.clear_host_identity_cache!
   end
 end)

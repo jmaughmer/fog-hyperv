@@ -54,7 +54,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   end
 
   def subject
-    Fog::Hyperv::Utils::ClusterRole
+    Fog::Hyperv::Utils::ClusterRoleFailback
   end
 
   def verdict(result:, wanted: 1, actual: nil, error: '', cluster_name: 'mock-cluster')
@@ -68,7 +68,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # properties costs one field each in the shell that already enumerates the
   # groups (readable even where the writes are refused).
   def test_the_read_script_carries_the_failback_properties
-    script = subject.build_read_script(vm_id: GUID)
+    script = Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: GUID)
 
     assert_includes script, 'autoFailbackType = $group.AutoFailbackType'
     assert_includes script, 'failbackWindowStart = $group.FailbackWindowStart'
@@ -139,10 +139,9 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     refute_includes script, '$group.AutoFailbackType = 1'
   end
 
-  # The transport settings the shell already applies (B5) are not restated
+  # The transport settings the shell already applies are not restated
   # here, and the one preference this write sets is scoped inside the
-  # script-block call so it never leaks into the reused runspace's global scope
-  # (N-F7).
+  # script-block call so it never leaks into the reused runspace's global scope.
   def test_the_failback_script_silences_warnings_scoped_and_repeats_no_shell_settings
     script = subject.build_failback_script(id: GUID, enabled: true)
 

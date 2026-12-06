@@ -164,12 +164,12 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   def test_the_shared_identity_expires_and_reasks
     @client.send(:ps_version)
 
-    _, entry = Fog::Hyperv::Utils::Winrm.host_identity_cache.find do |key, _val|
+    _, entry = Fog::Hyperv::Utils::WinrmIdentity.host_identity_cache.find do |key, _val|
       key.start_with?('identity|http://node1.example.com:5985|')
     end
 
     refute_nil entry, 'the first ask records the endpoint'
-    entry[:at] -= Fog::Hyperv::Utils::Winrm::HOST_IDENTITY_TTL + 60
+    entry[:at] -= Fog::Hyperv::Utils::WinrmIdentity::HOST_IDENTITY_TTL + 60
 
     other = OfflineClient.new(
       hyperv_endpoint: 'http://node1.example.com:5985/wsman',
@@ -297,7 +297,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
 
     assert_equal 1, probes(unkeyed).size
     assert_equal 1, probes(twin).size, 'no key, no store: the second client asks for itself'
-    assert_empty Fog::Hyperv::Utils::Winrm.host_identity_cache,
+    assert_empty Fog::Hyperv::Utils::WinrmIdentity.host_identity_cache,
                  'an unkeyable endpoint never enters the shared store'
   end
 end

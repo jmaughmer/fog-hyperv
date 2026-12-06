@@ -115,10 +115,10 @@ class UnitClusterCapacityTest < Minitest::Test
     assert_empty fictions.select { |fiction| script.include?(fiction) }
   end
 
-  # The transport settings the shell already applies (B5) must not be repeated
+  # The transport settings the shell already applies must not be repeated
   # here, and the one preference this read does set is scoped inside the
   # script-block call so it never leaks into the reused runspace's global scope
-  # (N-F7) — a leaked preference would change what a later request on the same
+  # — a leaked preference would change what a later request on the same
   # runspace hears on its warning stream.
   def test_the_script_keeps_transport_noise_off_scoped_and_the_envelope_deep
     script = subject.build_read_script

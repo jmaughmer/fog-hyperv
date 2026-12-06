@@ -189,7 +189,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
 
     # the shell's opening (the settings run) is the one extra run W1 adds;
     # the command itself still costs exactly one
-    script_runs = @shell.runs.reject { |run| run == Fog::Hyperv::Utils::Winrm::SHELL_SETTINGS }
+    script_runs = @shell.runs.reject { |run| run == Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS }
 
     assert_equal 1, script_runs.size
     assert_includes script_runs.first, "Where-Object {$_.id -eq 'a#{CURLY}#{CURLY}b''O'}"

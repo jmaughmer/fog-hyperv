@@ -236,7 +236,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, '$(whoami)') }
   end
 
-  # --- the probe (B8): one pure function behind both validators, so # runtime gate can trust the constants without a machine.
+  # --- the probe: one pure function behind both validators, so # runtime gate can trust the constants without a machine.
 
   def test_the_probe_accepts_every_shape_a_real_host_has
     %w[hyperv NODE2 hyperv.lab.example 192.0.2.71 [fd00::1] a].each do |host|

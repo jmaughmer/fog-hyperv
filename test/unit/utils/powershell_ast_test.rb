@@ -91,8 +91,8 @@ class UnitPowershellAstTest < Minitest::Test
                   )
     # The the contract owners-write verdict script: the deleted-then-restored
     # powershell_if_condition_test.rb pins its shape; this parses it for real.
-    assert_parses 'ClusterRole.build_owner_nodes_script',
-                  Fog::Hyperv::Utils::ClusterRole.build_owner_nodes_script(
+    assert_parses 'ClusterRoleOwners.build_owner_nodes_script',
+                  Fog::Hyperv::Utils::ClusterRoleOwners.build_owner_nodes_script(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', owner_nodes: %w[node-a node-b]
                   )
 
@@ -117,8 +117,8 @@ class UnitPowershellAstTest < Minitest::Test
                   )
     assert_parses 'ClusterRole.build_removal_script',
                   Fog::Hyperv::Utils::ClusterRole.build_removal_script('1c51c4ee-df90-4cee-a9f7-218888711248')
-    assert_parses 'ClusterRole.build_failback_script',
-                  Fog::Hyperv::Utils::ClusterRole.build_failback_script(
+    assert_parses 'ClusterRoleFailback.build_failback_script',
+                  Fog::Hyperv::Utils::ClusterRoleFailback.build_failback_script(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', enabled: true
                   )
     assert_parses 'ClusterRole.build_node_identity_guard',
