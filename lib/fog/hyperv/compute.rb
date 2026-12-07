@@ -13,7 +13,8 @@ module Fog::Hyperv
                :hyperv_client_cert, :hyperv_client_key, :hyperv_key_pass,
                :hyperv_operation_timeout, :hyperv_receive_timeout,
                :hyperv_retry_limit, :hyperv_retry_delay,
-               :hyperv_debug
+               :hyperv_debug, :hyperv_management_mode,
+               :hyperv_scvmm_server, :hyperv_scvmm_port
 
     secrets :hyperv_password, :hyperv_key_pass, :connection
 
@@ -70,6 +71,8 @@ module Fog::Hyperv
     request :get_cluster_node
     request :get_cluster_shared_volume
     request :get_cluster_virtual_machine_role
+    request :get_scvmm_fabric
+    request :get_scvmm_server_info
     request :get_vhd
     request :get_vm
     request :get_vm_bios
@@ -120,6 +123,12 @@ module Fog::Hyperv
     request :stop_vm
 
     class Shared
+      # The SCVMM management-mode predicate Real and Mock both answer; a blank
+      # mode names the direct mode every existing client uses.
+      def scvmm?
+        @hyperv_management_mode == :scvmm
+      end
+
       protected
 
       def requires(opts, *args)
@@ -144,8 +153,9 @@ module Fog::Hyperv
 
     class Real < Shared
       include Fog::Hyperv::Utils::Winrm
+      include Fog::Hyperv::Utils::Scvmm
 
-      attr_reader :logger
+      attr_reader :logger, :hyperv_management_mode, :hyperv_scvmm_server, :hyperv_scvmm_port
 
       # fog-core hands the whole provider option bag to this one constructor.
       # rubocop:disable-next Metrics/MethodLength
@@ -201,6 +211,11 @@ module Fog::Hyperv
                                             (@hyperv_client_cert ? :ssl : :negotiate)
                                           end)
 
+        # The SCVMM mode, server, and port; 8100 is the VMM service port, not the WinRM listener.
+        @hyperv_management_mode = Fog::Hyperv::Utils::Scvmm.management_mode(options)
+        @hyperv_scvmm_server = Fog::Hyperv::Utils::Scvmm.scvmm_server(options)
+        @hyperv_scvmm_port = Fog::Hyperv::Utils::Scvmm.scvmm_port(options)
+
         # Wire-conversation tuning (shell-open wait, receive wait, retry schedule); unset leaves the winrm gem's own defaults.
         @hyperv_operation_timeout = integer_option(options, :hyperv_operation_timeout)
         @hyperv_receive_timeout = integer_option(options, :hyperv_receive_timeout)
@@ -219,6 +234,9 @@ module Fog::Hyperv
       # Is the Hyper-V provider valid - i.e. can it communicate with a Hyper-V install
       # @return [Boolean] is the endpoint running a working Hyper-V setup
       def valid?
+        # The SCVMM server runs no Hyper-V WMI: the probe is the server-info read.
+        return !get_scvmm_server_info.empty? if scvmm?
+
         # run_wql already returns the first instance, not the xml_fragment list;
         # a nil or name-less answer is an empty one, and the contract is a Boolean.
         !run_wql('SELECT Name FROM Msvm_ComputerSystem WHERE Caption = "Hosting Computer System"').to_h[:name].to_s.strip.empty?
@@ -234,6 +252,7 @@ module Fog::Hyperv
       # @return [Boolean, nil] true/false is the host's confident answer; nil is "could not tell, ask again".
       def supports_clusters?
         return @supports_clusters if instance_variable_defined?(:@supports_clusters)
+        return scvmm_supports_clusters? if scvmm?
 
         begin
           # run_wql already returns the first instance, and appends /* itself
@@ -252,6 +271,20 @@ module Fog::Hyperv
       end
 
       private
+
+      # The SCVMM-mode cluster probe rides the fabric read's cluster section
+      # (Get-SCVMHostCluster) under the same tri-state: an answered-empty list
+      # is a confident no, a transport failure stays nil unmemorized.
+      def scvmm_supports_clusters?
+        clusters = get_scvmm_fabric(sections: %i[clusters])[:clusters]
+        @supports_clusters = clusters.is_a?(Array) && !clusters.empty?
+      rescue StandardError => e
+        logger.debug "SCVMM cluster probe failed with #{e.class}: #{e.message}"
+        # rubocop:disable-next Style/ReturnNilInPredicateMethodDefinition
+        return nil unless cluster_refusal_permanent?(e)
+
+        @supports_clusters = false
+      end
 
       # Standing answers (namespace/class absent, WSMAN 1359 "no cluster exists here"); anything else re-asks.
       def cluster_refusal_permanent?(error)
@@ -279,7 +312,12 @@ module Fog::Hyperv
 
     # Mocked version of the provider for use in testing
     class Mock < Shared
-      def initialize(_options = {}); end # rubocop:disable Lint/MissingSuper -- No super method
+      def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
+        # The SAME option parsing the real client runs: a mocked SCVMM client is a mode.
+        @hyperv_management_mode = Fog::Hyperv::Utils::Scvmm.management_mode(options)
+        @hyperv_scvmm_server = Fog::Hyperv::Utils::Scvmm.scvmm_server(options)
+        @hyperv_scvmm_port = Fog::Hyperv::Utils::Scvmm.scvmm_port(options)
+      end
 
       # The service-lifecycle surface the plugin's model and listing layer
       # reaches through; the mocked client answers all three without a machine
@@ -300,16 +338,22 @@ module Fog::Hyperv
       #
       # @return [Boolean] would this host answer a management call
       def valid?
+        return !handle_mock_response(_method: 'get_scvmm_server_info').empty? if scvmm?
+
         !handle_mock_response(_method: 'get_vm_host').empty?
       rescue StandardError
         false
       end
 
-      # True for every mocked client, because the mock dataset describes a clustered host.
-      #
+      # The mock dataset describes a clustered host; SCVMM mode answers from
+      # the fabric fixture's cluster section instead.
       # @return [Boolean] is this host joined to a failover cluster
       def supports_clusters?
-        !handle_mock_response(_method: 'get_cluster').empty?
+        if scvmm?
+          get_scvmm_fabric(sections: %i[clusters])[:clusters].any?
+        else
+          !handle_mock_response(_method: 'get_cluster').empty?
+        end
       rescue StandardError
         false
       end

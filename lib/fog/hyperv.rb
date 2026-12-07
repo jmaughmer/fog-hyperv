@@ -65,6 +65,11 @@ module Fog
       # Raised when a clustered-role lookup is handed an identifier that cannot name one role (nil, empty, or the all-zeros GUID).
       class InvalidRoleIdentifier < ServiceError; end
 
+      # Raised when the endpoint refuses an operation and says so: the SCVMM
+      # management mode's refusal sentinel lands here, and the plugin maps it
+      # to its own OperationRefused.
+      class OperationRefused < ServiceError; end
+
       # Raised when a clustered-role read comes back in a shape this code refuses to interpret as "no role".
       class RoleReadUninterpretable < ServiceError; end
 
@@ -128,6 +133,7 @@ module Fog
       autoload :NicConvert, File.expand_path('hyperv/utils/nic_convert', __dir__)
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
       autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)
+      autoload :Scvmm, File.expand_path('hyperv/utils/scvmm', __dir__)
       autoload :SharedCache, File.expand_path('hyperv/utils/shared_cache', __dir__)
       autoload :VhdChildGuard, File.expand_path('hyperv/utils/vhd_child_guard', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)

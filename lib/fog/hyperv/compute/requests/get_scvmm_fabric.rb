@@ -1,0 +1,110 @@
+# frozen_string_literal: true
+
+class Fog::Hyperv::Compute
+  # The fabric read's own composition: the section tables and the body
+  # builders. utils/scvmm.rb owns the transport seam (preamble, sentinels,
+  # decode); this file owns WHAT the batched read asks the VMM server for.
+  #
+  # The cmdlet each list section reads; server and csvs compose from the
+  # cached server connection and the clusters' SharedVolumes instead.
+  SCVMM_SECTION_CMDLETS = {
+    hosts: 'Get-SCVMHost', host_groups: 'Get-SCVMHostGroup',
+    clouds: 'Get-SCCloud', storage_classifications: 'Get-SCStorageClassification',
+    vm_networks: 'Get-SCVMNetwork', vm_subnets: 'Get-SCVMSubnet',
+    logical_switches: 'Get-SCLogicalSwitch', port_classifications: 'Get-SCPortClassification',
+    mac_pools: 'Get-SCMACAddressPool', ip_pools: 'Get-SCStaticIPAddressPool',
+    vm_templates: 'Get-SCVMTemplate', hardware_profiles: 'Get-SCHardwareProfile'
+  }.freeze
+
+  # Provisional until the Phase 7 server answers: the names ride the design
+  # record and the Learn examples; a name the object lacks degrades to null,
+  # and the fixtures re-capture against the real server.
+  SCVMM_SECTION_FIELDS = {
+    clusters: %w[Id Name Description Status VirtualizationPlatform],
+    hosts: %w[Id Name ComputerName Fqdn Status MemoryCapacity CpuCapacity VirtualMachinePath HostClusterId HostGroupId],
+    host_groups: %w[Id Name Description Path ParentId],
+    clouds: %w[Id Name Description HostGroupIds StorageClassificationIds VmNetworkIds],
+    storage_classifications: %w[Id Name Description],
+    vm_networks: %w[Id Name Description IsolationType LogicalNetworkId LogicalNetworkName CaIpAddressPoolType PaIpAddressPoolType],
+    vm_subnets: %w[Id Name VmNetworkId Subnet SubnetVlans SupportsDhcp LogicalNetworkDefinitionId],
+    logical_switches: %w[Id Name Description EnableSriov PortClassificationIds HostIds],
+    port_classifications: %w[Id Name Description],
+    mac_pools: %w[Id Name MacAddressRangeStart MacAddressRangeEnd AvailableAddresses HostGroupIds],
+    ip_pools: %w[Id Name Subnet IpAddressRangeStart IpAddressRangeEnd AvailableAddresses VlanId VmSubnetId IsIpv6],
+    vm_templates: %w[Id Name Description Generation OperatingSystem CPUCount MemoryMB
+                     DynamicMemoryEnabled IsHighlyAvailable CloudCapable HardwareProfileId],
+    hardware_profiles: %w[Id Name Description Generation CPUCount MemoryMB DynamicMemoryEnabled
+                          DynamicMemoryMinimumMB DynamicMemoryMaximumMB IsHighlyAvailable
+                          SecureBootEnabled TpmEnabled]
+  }.freeze
+
+  class Real
+    # The batched fabric read: ONE shell for the whole contract fabric. The
+    # optional sections filter runs ONLY the named readers (clusters and csvs
+    # share ONE Get-SCVMHostCluster read); the warm-cache budget (0 shells) is
+    # the plugin's fabric cache, not this read.
+    # @param sections [Array<Symbol>,nil] the sections to read; nil names all
+    # @return [Hash] the decoded, uncamelized fabric, keyed by section
+    def get_scvmm_fabric(sections: nil)
+      names = Fog::Hyperv::Utils::Scvmm.section_names(sections)
+      body = scvmm_fabric_body(names)
+      Fog::Hyperv::Utils::Scvmm.slice_fabric(run_scvmm_script(body), names)
+    end
+
+    private
+
+    # One shell, every named section in contract order, each list section one
+    # projected read. clusters and csvs share ONE Get-SCVMHostCluster read —
+    # the csvs section flattens that read's SharedVolumes, so the Phase 5
+    # storage roots cost no extra wire.
+    def scvmm_fabric_body(names)
+      lines = ['$fogSections = [ordered]@{}']
+      lines << '$fogClusters = @(Get-SCVMHostCluster -VMMServer $script:FogVmmServer)' \
+        if names.include?(:clusters) || names.include?(:csvs)
+      Fog::Hyperv::Utils::Scvmm::SECTIONS.each do |name|
+        next unless names.include?(name)
+
+        lines << scvmm_fabric_section_line(name)
+      end
+      lines << 'Fog-ScvmmJson $fogSections'
+      lines.join("\n")
+    end
+
+    def scvmm_fabric_section_line(name)
+      case name
+      when :server
+        "$fogSections['server'] = [PSCustomObject]@{ name = $script:FogVmmServer.Name; " \
+        'product_version = $script:FogVmmServer.ProductVersion; ' \
+        "fqdn = #{Fog::Hyperv::Utils::PsQuote.quote(hyperv_scvmm_server)} }"
+      when :clusters
+        "$fogSections['clusters'] = @($fogClusters | Select-Object #{SCVMM_SECTION_FIELDS[:clusters].join(', ')})"
+      when :csvs
+        <<~PS
+          $fogSections['csvs'] = @(
+            $fogClusters | ForEach-Object {
+              $fogCluster = $_
+              @($fogCluster.SharedVolumes) | Where-Object { $null -ne $_ } | ForEach-Object {
+                [PSCustomObject]@{ cluster_name = $fogCluster.Name; name = $_.Name; capacity = $_.Capacity; free_space = $_.FreeSpace }
+              }
+            }
+          )
+        PS
+      else
+        fields = SCVMM_SECTION_FIELDS.fetch(name).join(', ')
+        "$fogSections['#{name}'] = " \
+          "@(#{SCVMM_SECTION_CMDLETS.fetch(name)} -VMMServer $script:FogVmmServer | Select-Object #{fields})"
+      end
+    end
+  end
+
+  class Mock
+    # The fixture answers the same filter contract the real read honours:
+    # only the named sections answer, and an omitted section decodes to its
+    # empty shape.
+    def get_scvmm_fabric(sections: nil)
+      names = Fog::Hyperv::Utils::Scvmm.section_names(sections)
+      data = handle_mock_response(_method: 'get_scvmm_fabric')
+      Fog::Hyperv::Utils::Scvmm.slice_fabric(data, names)
+    end
+  end
+end
