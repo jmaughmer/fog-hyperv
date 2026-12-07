@@ -24,6 +24,12 @@ require 'minitest/autorun'
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require 'fog/hyperv'
+# before_setup below names WinrmIdentity directly, and the constant has no
+# autoload of its own — it arrives through winrm.rb's requires, which only
+# fire once something loads the compute surface. A test file that touches
+# neither would die in before_setup on load-order luck; the suite names what
+# it calls.
+require 'fog/hyperv/utils/winrm_identity'
 
 # The host-identity store is process-scoped on purpose; tests faking the wire
 # must not inherit each other's endpoint answers.
