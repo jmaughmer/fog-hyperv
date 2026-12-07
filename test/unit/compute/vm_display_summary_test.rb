@@ -144,6 +144,12 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     attr_reader :calls
     attr_accessor :reply, :batch_error
 
+    # The mode predicate every fog client answers; the double stands in for a
+    # direct-mode client.
+    def scvmm?
+      false
+    end
+
     def initialize
       @calls = []
     end

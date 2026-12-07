@@ -1,0 +1,225 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'fog/hyperv/compute/models/server'
+require 'fog/hyperv/compute/models/network_adapter'
+
+# The model dispatch's contract: the SCVMM attributes ride on Server and
+# NetworkAdapter, every lifecycle/display/CRUD branch answers through the
+# SCVMM requests when the service is an SCVMM client — and the DIRECT twin is
+# what a direct client still gets (its requests answer from the direct
+# fixtures, the SCVMM ones never fire). The mock client stands in with no
+# machine behind it, exactly like the production mock.
+class UnitScvmmModelDispatchTest < Minitest::Test
+  VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
+  SCVMM_ID = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
+  STORED_ID = '8fb4c5d6-e7f8-4091-a2b3-c4d5e6f70820'
+  NIC_ID = '90c5d6e7-f809-41a2-b3c4-d5e6f7081921'
+
+  SERVER_SCVMM_ATTRIBUTES = %i[
+    scvmm_id cloud_id cloud_name host_group_id host_cluster_name scvmm_job_id scvmm_status
+  ].freeze
+  NIC_SCVMM_ATTRIBUTES = %i[
+    vm_network_id vm_network_name vm_network_isolation_type vm_subnet_id vm_subnet_name
+    logical_switch_id logical_switch_name port_classification_id port_classification_name
+    mac_address_type mac_address_pool_id ipv4_address_type ipv4_address_pool_id ipv4_addresses
+    ipv6_address_type ipv6_address_pool_id ipv6_addresses vlan_enabled vlan_id
+  ].freeze
+
+  # A service whose display read fails: the page must never die on it.
+  class FaultyScvmmService
+    def scvmm?
+      true
+    end
+
+    def get_scvmm_vm_display_summary(**_args)
+      raise Fog::Hyperv::Errors::ServiceError, 'the VMM server is down'
+    end
+  end
+
+  # Records which request each dispatch branch calls, in BOTH modes: the
+  # mock answers power verbs with a bare true on either side, so the routing
+  # proof is the ledger, not the answer.
+  class RecordingDispatchService
+    attr_reader :calls
+
+    VERBS = %i[
+      start_vm stop_vm restart_vm get_vm remove_vm get_vm_display_summary
+      start_scvmm_vm stop_scvmm_vm restart_scvmm_vm get_scvmm_vm
+      remove_scvmm_vm get_scvmm_vm_display_summary
+    ].freeze
+
+    def initialize(mode:)
+      @calls = []
+      @mode = mode
+    end
+
+    def scvmm?
+      @mode == :scvmm
+    end
+
+    VERBS.each do |verb|
+      define_method(verb) do |**args|
+        @calls << [verb, args]
+        { id: 'answered' }
+      end
+    end
+  end
+
+  def setup
+    Fog.mock!
+    @client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test',
+                               hyperv_management_mode: :scvmm)
+    @direct = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
+  end
+
+  def teardown
+    Fog.unmock!
+  end
+
+  def server(service = @client)
+    Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID)
+  end
+
+  def adapter(service = @client)
+    Fog::Hyperv::Compute::NetworkAdapter.new(service: service, id: NIC_ID, vm_id: VM_ID,
+                                             computer_name: 'node1.example.com')
+  end
+
+  # --- the attribute schema ------------------------------------------------------
+
+  def test_server_carries_the_scvmm_identity_and_placement_attributes
+    assert_includes SERVER_SCVMM_ATTRIBUTES, :scvmm_id
+    missing = SERVER_SCVMM_ATTRIBUTES - Fog::Hyperv::Compute::Server.attributes
+
+    assert_empty missing, 'the contract names every SCVMM attribute on Server'
+    vm = server
+    vm.scvmm_id = SCVMM_ID
+    vm.cloud_id = 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80'
+
+    assert_equal SCVMM_ID, vm.scvmm_id
+    assert_equal 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80', vm.cloud_id
+  end
+
+  def test_network_adapter_carries_the_scvmm_fabric_attributes
+    missing = NIC_SCVMM_ATTRIBUTES - Fog::Hyperv::Compute::NetworkAdapter.attributes
+
+    assert_empty missing, 'the contract names every SCVMM attribute on NetworkAdapter'
+    nic = adapter
+    nic.vm_network_id = 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2'
+    nic.mac_address_type = 'Static'
+    nic.vlan_enabled = true
+    nic.vlan_id = 100
+
+    assert_equal 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2', nic.vm_network_id
+    assert_equal 'Static', nic.mac_address_type
+    assert nic.vlan_enabled
+    assert_equal 100, nic.vlan_id
+  end
+
+  # --- the Server dispatch: SCVMM requests, not WMI ------------------------------
+
+  def test_the_scvmm_client_routes_power_through_the_scvmm_requests
+    vm = server
+
+    assert vm.start
+    assert vm.stop
+    assert_equal :Off, vm.state
+    assert vm.restart
+  end
+
+  def test_the_mode_predicate_routes_every_lifecycle_call_to_its_own_requests
+    %i[direct scvmm].each do |mode|
+      service = RecordingDispatchService.new(mode: mode)
+      vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID)
+      vm.start
+      vm.stop
+      vm.restart
+      vm.reload
+      vm.destroy
+      vm.load_display_summary!
+
+      suffix = mode == :scvmm ? '_scvmm' : ''
+
+      assert_equal(
+        %i[start stop restart].map { |verb| :"#{verb}#{suffix}_vm" } +
+        [:"get#{suffix}_vm", :"remove#{suffix}_vm", :"get#{suffix}_vm_display_summary"],
+        service.calls.map(&:first),
+        "the #{mode} mode routes every lifecycle call to its own requests"
+      )
+    end
+  end
+
+  def test_the_scvmm_reload_merges_the_d3_row
+    vm = server
+    vm.reload
+
+    assert_equal VM_ID, vm.id
+    assert_equal SCVMM_ID, vm.scvmm_id, 'the SCVMM ID rides as the attribute, the VMId IS the id'
+    assert_equal 'node1.example.com', vm.computer_name
+    assert_equal :Running, vm.state
+    assert_equal 4096 * 1_048_576, vm.memory_startup
+    assert_equal 2, vm.processor_count
+    assert_equal :UEFI, vm.generation
+    refute vm.is_clustered
+    assert_equal 'C:\\ClusterStorage\\Volume1\\VirtualMachines\\mockvm1', vm.path
+    assert_equal 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80', vm.cloud_id
+    assert_equal 'hv-cluster.example.com', vm.host_cluster_name
+  end
+
+  def test_the_scvmm_destroy_routes_through_the_removal_request
+    assert server.destroy
+  end
+
+  def test_the_scvmm_display_summary_fills_the_collections_and_fails_open
+    vm = server
+
+    assert vm.load_display_summary!
+    assert_equal 1, vm.network_adapters.all.size
+    assert_equal 1, vm.hard_drives.all.size
+    assert_equal 1, vm.dvd_drives.all.size
+    assert_equal 'mockvm1', vm.name, 'the vm row merges first'
+
+    faulty = Fog::Hyperv::Compute::Server.new(service: FaultyScvmmService.new, id: VM_ID)
+
+    refute faulty.load_display_summary!, 'a failed display read never kills the page'
+  end
+
+  # --- the NetworkAdapter dispatch ------------------------------------------------
+
+  def test_the_scvmm_client_routes_adapter_crud_through_the_scvmm_requests
+    nic = adapter
+    nic.vm_network_id = 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2'
+
+    nic.create
+
+    assert_equal 'd4091a2b-3c4d-45e6-f708-192a3b4c5d65', nic.id, 'the add answers the created adapter'
+    assert_equal 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2', nic.vm_network_id
+
+    nic.mac_address_type = 'Static'
+    nic.update
+
+    assert_equal '00-16-D3-CC-00-1A', nic.mac_address, 'the set answers the re-read row'
+
+    assert nic.destroy
+  end
+
+  def test_the_direct_client_still_routes_adapter_crud_through_the_direct_requests
+    direct_nic = adapter(@direct)
+    direct_nic.name = 'Legacy Network Adapter'
+
+    # No add_vm_network_adapter fixture exists on the direct mock: the
+    # MockNotImplemented IS the proof the SCVMM branch did not swallow it.
+    assert_raises(Fog::Errors::MockNotImplemented) { direct_nic.create }
+  end
+
+  # --- the D3 async window: the stored machine resolves by ID only ---------------
+
+  def test_a_library_stored_machine_resolves_by_its_scvmm_id_only
+    stored = @client.get_scvmm_vm(id: STORED_ID)
+
+    assert_nil stored[:id], 'a stored machine has no VMId until placement'
+    assert_equal STORED_ID, stored[:scvmm_id]
+    assert_equal 'mock-stored-vm', stored[:name]
+  end
+end

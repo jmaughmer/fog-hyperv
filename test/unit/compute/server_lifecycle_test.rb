@@ -15,6 +15,12 @@ class UnitServerLifecycleTest < Minitest::Test
     attr_reader :calls
     attr_accessor :create_row, :update_row, :get_row
 
+    # The mode predicate every fog client answers; the double stands in for a
+    # direct-mode client.
+    def scvmm?
+      false
+    end
+
     def initialize
       @calls = []
     end

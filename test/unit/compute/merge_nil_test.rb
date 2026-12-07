@@ -16,6 +16,12 @@ class UnitMergeNilTest < Minitest::Test
   class NilAnswerService
     attr_reader :calls
 
+    # The mode predicate every fog client answers; the double stands in for a
+    # direct-mode client.
+    def scvmm?
+      false
+    end
+
     def initialize(answer = {})
       @answer = answer
       @calls = []

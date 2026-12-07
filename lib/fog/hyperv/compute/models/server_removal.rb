@@ -16,6 +16,11 @@ module Fog
         def destroy(underlying: false)
           requires :id
           requires :path if underlying
+          # The SCVMM mode removes through the VMM server — the folder proof
+          # is a direct-mode concept, and the plugin's lifecycle owns the
+          # richer SCVMM destroy flow.
+          return scvmm_destroy if service.scvmm?
+
           # The opt-in is verified, not trusted: proof runs before anything mutates.
           folder_present = underlying && verify_underlying_deletable!
           stop turn_off: true if ready?

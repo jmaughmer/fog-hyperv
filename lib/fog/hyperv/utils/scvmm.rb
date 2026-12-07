@@ -24,6 +24,20 @@ module Fog::Hyperv::Utils::Scvmm
   MANAGEMENT_MODES = %i[direct scvmm].freeze
   PORT_RANGE = (1..65_535)
 
+  # The projections every Phase 2 script selects: the VM object properties the
+  # design record names for the field mapping, and the child rows the display
+  # summary rides. A library-stored machine's VMId is null until placement —
+  # it resolves through ID only (the D3 async window).
+  SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, Status, Memory, CPUCount, Generation, ' \
+                    'IsHighlyAvailable, Location, CloudId, HostClusterName, HasCheckpoints'
+  SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, VMNetworkId, VMNetworkName, VMSubnetId, VMSubnetName, ' \
+                         'LogicalSwitchId, LogicalSwitchName, PortClassificationId, PortClassificationName, ' \
+                         'MACAddress, MACAddressType, MACAddressPoolId, ' \
+                         'IPV4AddressPoolId, IPV4Addresses, IPV6AddressPoolId, IPV6Addresses, ' \
+                         'VlanEnabled, VlanID, IsConnected'
+  SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, Size'
+  SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
+
   # The sentinel protocol: a script answers a JSON object whose fog_error key
   # names a miss, a refusal, or an infrastructure failure; each crosses the
   # seam as a structured fog error, never a bare RuntimeError.
@@ -31,6 +45,9 @@ module Fog::Hyperv::Utils::Scvmm
   REFUSED = 'FOG_SCVMM_REFUSED'
   FAILED = 'FOG_SCVMM_ERROR'
 
+  # The probe gates this vocabulary as ONE unit, and the repo's own
+  # ModuleLength note is the judgment this eigenclass inherits.
+  # rubocop:disable-next Metrics/ClassLength
   class << self
     # Blank names the direct mode every existing client uses; string forms
     # downcase; anything else is refused naming the option.
@@ -178,6 +195,156 @@ module Fog::Hyperv::Utils::Scvmm
         $fogVM = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
           Where-Object { $_.VMId -eq #{quoted} -or $_.ID -eq #{quoted} }) |
           Select-Object -First 1
+      PS
+    end
+
+    # The lookup PLUS the miss sentinel: every VM-targeted body resolves the
+    # machine first, and a miss answers FOG_SCVMM_NOT_FOUND — the sentinel
+    # protocol turns it into Fog::Errors::NotFound, never a nil-dereference
+    # deeper in the script.
+    def require_vm_snippet(id:, label: 'virtual machine')
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
+      <<~PS
+        #{vm_lookup_snippet(id: id)}
+        if ($null -eq $fogVM) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
+          return
+        }
+      PS
+    end
+
+    # The adapter resolved INSIDE the already-resolved VM, with the same miss
+    # sentinel: the child's identity never dangles into a nil-dereference.
+    def require_adapter_snippet(id:, label: 'virtual network adapter')
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
+      <<~PS
+        $fogNic = @(Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Id -eq #{quoted} }) |
+          Select-Object -First 1
+        if ($null -eq $fogNic) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
+          return
+        }
+      PS
+    end
+
+    # The disk drive resolved INSIDE the already-resolved VM, same protocol.
+    def require_disk_snippet(id:, label: 'virtual hard disk drive')
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
+      <<~PS
+        $fogDisk = @(Get-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Id -eq #{quoted} }) |
+          Select-Object -First 1
+        if ($null -eq $fogDisk) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
+          return
+        }
+      PS
+    end
+
+    # A fabric pool resolved by name OR GUID with the same miss sentinel: the
+    # grants and the pool-referencing requests name their pool the way every
+    # fabric object is named — the caller's choice of either identity shape.
+    def require_pool_snippet(cmdlet:, name:, label:)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(name.to_s)
+      <<~PS
+        $fogPool = @(#{cmdlet} -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} }) |
+          Select-Object -First 1
+        if ($null -eq $fogPool) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
+          return
+        }
+      PS
+    end
+
+    # The NIC wire list — the probe's VM-set surface — as ONE list of PS
+    # parameter fragments; the add and set requests compose from it together,
+    # so a parameter-set drift cannot separate them.
+    def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_network: nil, # rubocop:disable Metrics/ParameterLists
+                        port_classification: nil, vlans_enabled: nil, vlan_id: nil,
+                        mac_address: nil, mac_address_type: nil)
+      parts = []
+      parts << "-VMNetwork #{Fog::Hyperv::Utils::PsQuote.quote(vm_network.to_s)}" if vm_network
+      parts << "-VMSubnet #{Fog::Hyperv::Utils::PsQuote.quote(vm_subnet.to_s)}" if vm_subnet
+      parts << "-LogicalNetwork #{Fog::Hyperv::Utils::PsQuote.quote(logical_network.to_s)}" if logical_network
+      parts << "-PortClassification #{Fog::Hyperv::Utils::PsQuote.quote(port_classification.to_s)}" if port_classification
+      parts << "-VLanEnabled $#{vlans_enabled}" unless vlans_enabled.nil?
+      parts << "-VLanID #{whole_number(vlan_id, 'vlan_id')}" unless vlan_id.nil?
+      parts << "-MACAddress #{Fog::Hyperv::Utils::PsQuote.quote(mac_address.to_s)}" if mac_address
+      parts << "-MACAddressType #{Fog::Hyperv::Utils::PsQuote.quote(mac_address_type.to_s)}" if mac_address_type
+      parts
+    end
+
+    # The SCVMM Status strings the design record names, mapped to the model's
+    # VM_STATE enum. A status this map cannot name degrades to nil — the same
+    # fail-open shape as the fabric's empty sections — so an unexpected Phase 7
+    # value never crashes a model merge.
+    VM_STATE_MAP = {
+      'running' => :Running, 'off' => :Off, 'stopped' => :Off,
+      'starting' => :Starting, 'stopping' => :Stopping,
+      'paused' => :Paused, 'saved' => :Saved
+    }.freeze
+
+    # A clone's generation comes from its template/source on the wire (1/2);
+    # the model carries the enum symbols its own reads answer.
+    VM_GENERATION_MAP = { 1 => :BIOS, 2 => :UEFI, '1' => :BIOS, '2' => :UEFI }.freeze
+
+    def vm_state(status)
+      VM_STATE_MAP[status.to_s.strip.downcase]
+    end
+
+    def vm_generation(value)
+      VM_GENERATION_MAP[value.is_a?(String) ? value.strip : value]
+    end
+
+    # Whole-number coercion for the wire's numeric parameters: nil stays nil,
+    # the string form reads base 10, anything else — a Float included — is
+    # refused verbatim naming the parameter (refuse-don't-repair, never truncates).
+    def whole_number(value, option)
+      return nil if value.nil?
+
+      case value
+      when String then Integer(value, 10)
+      when Integer then value
+      else raise TypeError, 'not a whole number'
+      end
+    rescue ArgumentError, TypeError
+      raise ArgumentError, "#{option} must be a whole number, not #{value.inspect}"
+    end
+
+    # The D3 row mapping: a cmdlet row answers the model's attribute names —
+    # VMId IS Server#id, the SCVMM ID rides as scvmm_id, Memory is MB while
+    # the model carries bytes — and every unmappable value degrades to nil
+    # instead of crashing the merge it feeds.
+    def vm_row(row)
+      row ||= {}
+      {
+        id: row[:vm_id],
+        scvmm_id: row[:id],
+        name: row[:name],
+        computer_name: row[:host_name],
+        state: vm_state(row[:status]),
+        memory_startup: row[:memory] && (row[:memory].to_i * 1_048_576),
+        processor_count: row[:cpu_count],
+        generation: vm_generation(row[:generation]),
+        is_clustered: row[:is_highly_available],
+        path: row[:location],
+        cloud_id: row[:cloud_id],
+        host_cluster_name: row[:host_cluster_name],
+        has_checkpoints: row[:has_checkpoints]
+      }
+    end
+
+    # The power-verb envelope the start/stop/restart requests share: resolve
+    # the machine (the D3 rule), run the verb — suppress whatever it emits so
+    # the answer stream stays ONE JSON object — and answer the verdict.
+    def power_verb_body(id:, verb:, verdict:)
+      <<~PS
+        #{require_vm_snippet(id: id)}
+        $null = #{verb} -VM $fogVM -VMMServer $script:FogVmmServer
+        $fogOut = [PSCustomObject]@{ #{verdict} = $true }
+        Fog-ScvmmJson $fogOut
       PS
     end
 

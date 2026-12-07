@@ -1,0 +1,23 @@
+{
+  "Id": "d4091a2b-3c4d-45e6-f708-192a3b4c5d65",
+  "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+  "Name": "mockvm1-nic2",
+  "VMNetworkId": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2",
+  "VMNetworkName": "lab-vlan-network",
+  "VMSubnetId": null,
+  "VMSubnetName": null,
+  "LogicalSwitchId": "18c9d0e1-f2a3-4b4c-5d6e-7f8091a2b3c4",
+  "LogicalSwitchName": "lab-logical-switch",
+  "PortClassificationId": "29d0e1f2-a3b4-4c5d-6e7f-8091a2b3c4d5",
+  "PortClassificationName": "lab-port-classification",
+  "MACAddress": "00-15-5D-B4-DC-01-24",
+  "MACAddressType": "Dynamic",
+  "MACAddressPoolId": null,
+  "IPV4AddressPoolId": null,
+  "IPV4Addresses": [],
+  "IPV6AddressPoolId": null,
+  "IPV6Addresses": [],
+  "VlanEnabled": false,
+  "VlanID": null,
+  "IsConnected": true
+}

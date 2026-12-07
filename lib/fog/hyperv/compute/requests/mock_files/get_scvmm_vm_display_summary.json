@@ -1,0 +1,67 @@
+{
+  "vm": {
+    "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+    "ID": "7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709",
+    "Name": "mockvm1",
+    "HostName": "node1.example.com",
+    "Status": "Running",
+    "Memory": 4096,
+    "CPUCount": 2,
+    "Generation": 2,
+    "IsHighlyAvailable": false,
+    "Location": "C:\\ClusterStorage\\Volume1\\VirtualMachines\\mockvm1",
+    "CloudId": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
+    "HostClusterName": "hv-cluster.example.com",
+    "HasCheckpoints": false
+  },
+  "network_adapters": [
+    {
+      "Id": "90c5d6e7-f809-41a2-b3c4-d5e6f7081921",
+      "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+      "Name": "mockvm1-nic1",
+      "VMNetworkId": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2",
+      "VMNetworkName": "lab-vlan-network",
+      "VMSubnetId": "07b8c9d0-e1f2-4a3b-4c5d-6e7f8091a2b3",
+      "VMSubnetName": "lab-subnet-0",
+      "LogicalSwitchId": "18c9d0e1-f2a3-4b4c-5d6e-7f8091a2b3c4",
+      "LogicalSwitchName": "lab-logical-switch",
+      "PortClassificationId": "29d0e1f2-a3b4-4c5d-6e7f-8091a2b3c4d5",
+      "PortClassificationName": "lab-port-classification",
+      "MACAddress": "00-15-5D-B4-DC-01-23",
+      "MACAddressType": "Static",
+      "MACAddressPoolId": "3ae1f2a3-b4c5-4d6e-7f80-91a2b3c4d5e6",
+      "IPV4AddressPoolId": "4bf2a3b4-c5d6-4e7f-8091-a2b3c4d5e6f7",
+      "IPV4Addresses": ["192.0.2.55"],
+      "IPV6AddressPoolId": null,
+      "IPV6Addresses": [],
+      "VlanEnabled": true,
+      "VlanID": 100,
+      "IsConnected": true
+    }
+  ],
+  "hard_drives": [
+    {
+      "Id": "a1d6e7f8-091a-42b3-c4d5-e6f708192a32",
+      "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+      "Name": "mockvm1-disk1",
+      "Bus": 0,
+      "Lun": 0,
+      "ControllerType": "IDE",
+      "Path": "C:\\ClusterStorage\\Volume1\\VirtualHardDisks\\mockvm1.vhdx",
+      "Size": 128849018880
+    }
+  ],
+  "dvd_drives": [
+    {
+      "Id": "b2e7f809-1a2b-43c4-d5e6-f708192a3b43",
+      "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+      "Name": null,
+      "Bus": 0,
+      "Lun": 1,
+      "ControllerType": "IDE",
+      "Path": null,
+      "HostComputerPath": null
+    }
+  ],
+  "checkpoints_count": 0
+}

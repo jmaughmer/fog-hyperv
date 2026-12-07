@@ -5,6 +5,7 @@ require 'fog/hyperv/compute/models/server_cluster'
 require 'fog/hyperv/compute/models/server_display'
 require 'fog/hyperv/compute/models/server_paths'
 require 'fog/hyperv/compute/models/server_removal'
+require 'fog/hyperv/compute/models/server_scvmm'
 
 class Fog::Hyperv::Compute
   # A Hyper-V VM
@@ -15,6 +16,7 @@ class Fog::Hyperv::Compute
     include Fog::Hyperv::Compute::ServerDisplay
     include Fog::Hyperv::Compute::ServerPaths
     include Fog::Hyperv::Compute::ServerRemoval
+    include Fog::Hyperv::Compute::ServerScvmm
 
     # The wire enums the attribute declarations below read at class-definition
     # time; the constants live ON Server, so the file is required from inside
@@ -86,6 +88,32 @@ class Fog::Hyperv::Compute
     # @!attribute [r] uptime
     #   @return [Time] the amount of time the VM has been online
     attribute :uptime, type: :hypervtimespan
+
+    # The SCVMM management mode's identity and placement facts (the contract's
+    # model dispatch): the D3 rule carries Hyper-V VMId as #id and the SCVMM
+    # database ID as scvmm_id; the cloud/host-group/cluster names scope the
+    # machine, and the job pair rides the async create window.
+    # @!attribute [r] scvmm_id
+    #   @return [String,nil] the SCVMM database ID of the machine
+    attribute :scvmm_id
+    # @!attribute cloud_id
+    #   @return [String,nil] the SCVMM cloud the machine belongs to
+    attribute :cloud_id
+    # @!attribute cloud_name
+    #   @return [String,nil] the SCVMM cloud's name
+    attribute :cloud_name
+    # @!attribute host_group_id
+    #   @return [String,nil] the SCVMM host group scoping the machine's hosts
+    attribute :host_group_id
+    # @!attribute [r] host_cluster_name
+    #   @return [String,nil] the failover cluster hosting the machine
+    attribute :host_cluster_name
+    # @!attribute [r] scvmm_job_id
+    #   @return [String,nil] the SCVMM job the machine's create or move rides
+    attribute :scvmm_job_id
+    # @!attribute [r] scvmm_status
+    #   @return [String,nil] the SCVMM status of the machine's last job
+    attribute :scvmm_status
 
     # @!attribute com_ports
     #   @return [Array<ComPort>] the COM ports on the VM
@@ -187,6 +215,8 @@ class Fog::Hyperv::Compute
     def start
       requires :id
 
+      return scvmm_start if service.scvmm?
+
       service.start_vm(computer_name: computer_name, id: id)
       true
     end
@@ -194,6 +224,8 @@ class Fog::Hyperv::Compute
     # @param [Boolean] turn_off perform an instant power off instead of an ACPI shutdown
     def stop(turn_off: false)
       requires :id
+
+      return scvmm_stop(turn_off: turn_off) if service.scvmm?
 
       service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
       # Keep state fresh so a following #destroy does not stop it twice.
@@ -204,6 +236,8 @@ class Fog::Hyperv::Compute
     # @note This method will always cause a hard reset, i.e. power off and on without waiting for OS shutdown
     def restart
       requires :id
+
+      return scvmm_restart if service.scvmm?
 
       service.restart_vm(computer_name: computer_name, id: id)
       true
@@ -311,6 +345,8 @@ class Fog::Hyperv::Compute
     # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
       requires :id
+
+      return scvmm_reload if service.scvmm?
 
       # The role memo belongs to the cluster concern (ServerCluster#cluster_role).
       remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)

@@ -176,8 +176,62 @@ class UnitMockParityTest < Minitest::Test
     assert_predicate client, :supports_clusters?, 'the SCVMM cluster probe reads the fabric fixture'
   end
 
+  # The Phase 2 request surface answers from fixtures with no machine behind
+  # the client: the D3 lookup by either GUID (the stored machine's null VMId
+  # resolves through ID only), the compound show, the create handoff shape,
+  # every power/edit/refresh verb, the job read, and the NIC/pool/disk rows.
+  def test_the_mocked_scvmm_client_answers_the_phase_two_request_surface
+    client = scvmm_mock_client
+    vm_id = '416e49fd-28dd-413c-9743-aa3e69e4807d'
+    stored_id = '8fb4c5d6-e7f8-4091-a2b3-c4d5e6f70820'
+
+    listing = client.get_scvmm_vm
+
+    assert_equal 2, listing.size
+    assert_equal 'mockvm1', listing.first[:name]
+
+    stored = client.get_scvmm_vm(id: stored_id)
+
+    assert_nil stored[:id], 'a library-stored machine has no VMId until placement'
+    assert_equal 'mock-stored-vm', stored[:name]
+
+    summary = client.get_scvmm_vm_display_summary(id: vm_id)
+
+    assert_equal vm_id, summary[:vm][:id], 'the vm section is mapped at the seam'
+    assert_equal 1, summary[:network_adapters].size
+    assert_equal 0, summary[:checkpoints_count]
+
+    created = client.new_scvmm_vm(name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs')
+
+    assert created[:completed]
+    assert_equal 'mockvm2', created[:vm][:name]
+
+    assert_equal({ started: true }, client.start_scvmm_vm(id: vm_id))
+    assert_equal({ stopped: true }, client.stop_scvmm_vm(id: vm_id))
+    assert_equal({ restarted: true }, client.restart_scvmm_vm(id: vm_id))
+    assert_equal 'Completed', client.get_scvmm_job(id: 'c3f8091a-2b3c-44d5-e6f7-08192a3b4c54')[:status]
+    assert client.remove_scvmm_vm(id: vm_id)[:removed]
+    assert_equal 'mockvm1', client.refresh_scvmm_vm(id: vm_id)[:name]
+
+    assert_equal 'd4091a2b-3c4d-45e6-f708-192a3b4c5d65',
+                 client.add_scvmm_vm_network_adapter(id: vm_id)[:id]
+    assert_equal '00-15-5D-B4-DC-00-FF',
+                 client.grant_scvmm_mac_address(id: vm_id, network_adapter_id: 'nic', mac_address_pool: 'pool')[:mac_address]
+    assert_equal '192.0.2.55',
+                 client.grant_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic', ip_address_pool: 'pool')[:ip_address]
+    assert_equal({ revoked: true }, client.revoke_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic',
+                                                                   ip_address: '192.0.2.55'))
+    assert_equal 'e51a2b3c-4d5e-46f7-a809-2a3b4c5d6e76',
+                 client.add_scvmm_vm_hard_disk_drive(id: vm_id, bus: 0, lun: 1, path: 'C:\\VMs\\d.vhdx')[:id]
+    assert_equal 257_698_037_760,
+                 client.expand_scvmm_vm_hard_disk_drive(id: vm_id, hard_disk_drive_id: 'disk', size: 1)[:size]
+  end
+
   def test_the_direct_mock_client_still_answers_direct
     refute_predicate @client, :scvmm?, 'a mocked client without the mode is a direct client'
+    # The mock answers fixtures mode-agnostically (the mode lives in the
+    # predicate and the model dispatch); the direct listing is untouched.
+    assert_equal 2, @client.get_vm.size, 'the direct listing answers from its own fixture'
   end
 
   def scvmm_mock_client

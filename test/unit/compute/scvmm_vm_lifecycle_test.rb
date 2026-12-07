@@ -1,0 +1,386 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'fog/hyperv/compute/requests/get_scvmm_vm'
+require 'fog/hyperv/compute/requests/get_scvmm_vm_display_summary'
+require 'fog/hyperv/compute/requests/new_scvmm_vm'
+require 'fog/hyperv/compute/requests/set_scvmm_vm'
+require 'fog/hyperv/compute/requests/remove_scvmm_vm'
+require 'fog/hyperv/compute/requests/start_scvmm_vm'
+require 'fog/hyperv/compute/requests/stop_scvmm_vm'
+require 'fog/hyperv/compute/requests/restart_scvmm_vm'
+require 'fog/hyperv/compute/requests/refresh_scvmm_vm'
+require 'fog/hyperv/compute/requests/get_scvmm_job'
+require_relative '../../support/recording_client'
+require_relative '../../support/winrm_budget_helper'
+
+# The VM lifecycle requests' contract: the D3 lookup (either GUID, one shell,
+# a miss as NotFound), the compound show read, the eleven-set create branching
+# with the -JobGroup child composition and the bounded sync poll, the
+# edit/power/refresh verbs, and the job read — every op at its declared shell
+# budget on the recording client, every interpolated value PsQuote-quoted,
+# zero Add-Type in every composed script.
+class UnitScvmmVmLifecycleTest < Minitest::Test
+  include WinRmBudgetHelper
+
+  VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
+  SCVMM_ID = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
+  STORED_ID = '8fb4c5d6-e7f8-4091-a2b3-c4d5e6f70820'
+
+  def setup
+    @client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+  end
+
+  def answer(json)
+    @client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(json, '', 0)
+  end
+
+  def script_of(call)
+    call[1]
+  end
+
+  def last_script
+    script_of(@client.recorded_shells.last)
+  end
+
+  # --- the D3 lookup: either GUID, one shell, a miss as NotFound --------------
+
+  def test_a_named_lookup_costs_one_shell_and_matches_either_guid
+    answer("{\"vm\": {\"VMId\": \"#{VM_ID}\", \"ID\": \"#{SCVMM_ID}\", \"Name\": \"mockvm1\", \"Status\": \"Running\"}}")
+
+    row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_vm_lookup]) do
+      @client.get_scvmm_vm(id: SCVMM_ID)
+    end
+
+    assert_equal 1, @client.recorded_shells.size
+    assert_equal VM_ID, row[:id], 'the Hyper-V VMId IS the model identity'
+    assert_equal SCVMM_ID, row[:scvmm_id]
+    assert_equal :Running, row[:state]
+    script = last_script
+
+    assert_includes script, '$_.VMId -eq'
+    assert_includes script, '$_.ID -eq'
+    refute_includes script, 'Add-Type'
+  end
+
+  def test_a_miss_raises_not_found_through_the_sentinel
+    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no virtual machine matches nobody"}')
+
+    error = assert_raises(Fog::Errors::NotFound) { @client.get_scvmm_vm(id: 'nobody') }
+    assert_includes error.message, 'nobody'
+  end
+
+  def test_the_listing_costs_one_shell_and_maps_every_row
+    answer(<<~JSON)
+      {"vms": [{"VMId": "#{VM_ID}", "ID": "#{SCVMM_ID}", "Name": "mockvm1", "Memory": 4096,
+      "CPUCount": 2, "Generation": 2, "Status": "Running"},
+      {"VMId": null, "ID": "#{STORED_ID}", "Name": "mock-stored-vm", "Status": "OK"}]}
+    JSON
+
+    rows = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_vm_lookup]) do
+      @client.get_scvmm_vm
+    end
+
+    assert_equal 2, rows.size, 'the listing answers every machine, no truncation'
+    assert_equal 4096 * 1_048_576, rows.first[:memory_startup], 'Memory is MB; the model carries bytes'
+    assert_equal 2, rows.first[:processor_count]
+    assert_equal :UEFI, rows.first[:generation]
+    assert_nil rows.last[:id], 'a library-stored machine has no VMId until placement'
+    assert_equal STORED_ID, rows.last[:scvmm_id]
+    assert_nil rows.last[:state], 'a status the map cannot name degrades, never crashes'
+  end
+
+  # --- the compound show read --------------------------------------------------
+
+  def test_the_display_summary_costs_one_shell_and_answers_every_section
+    answer(<<~JSON)
+      {"vm": {"VMId": "#{VM_ID}", "ID": "#{SCVMM_ID}", "Name": "mockvm1", "Status": "Running"},
+      "network_adapters": [{"Id": "a1"}], "hard_drives": [], "dvd_drives": [], "checkpoints_count": 0}
+    JSON
+
+    reply = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_vm_display_summary]) do
+      @client.get_scvmm_vm_display_summary(id: VM_ID)
+    end
+
+    assert_equal VM_ID, reply[:vm][:id], 'the vm section is mapped at the seam'
+    assert_equal [{ id: 'a1' }], reply[:network_adapters]
+    assert_equal 0, reply[:checkpoints_count]
+    script = last_script
+
+    %w[Get-SCVirtualNetworkAdapter Get-SCVirtualDiskDrive Get-SCVirtualDVDDrive Get-SCVMCheckpoint].each do |cmdlet|
+      assert_includes script, cmdlet
+    end
+    refute_includes script, 'Add-Type'
+  end
+
+  # --- the compound create: branching, JobGroup children, bounded poll ---------
+
+  def test_a_blank_name_is_refused_before_any_wire
+    error = assert_raises(ArgumentError) { @client.new_scvmm_vm(name: '  ') }
+    assert_includes error.message, 'name'
+    assert_empty @client.recorded_shells
+  end
+
+  def test_a_template_clone_missing_host_or_path_is_refused_naming_it
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template', path: 'C:\\VMs')
+    end
+    assert_includes error.message, 'vm_host'
+
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template', vm_host: 'node1.example.com')
+    end
+    assert_includes error.message, 'path'
+    assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  end
+
+  def test_a_blank_host_with_neither_scope_is_refused
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'blank', path: 'C:\\VMs')
+    end
+    assert_includes error.message, 'cloud or host_group'
+    assert_empty @client.recorded_shells
+  end
+
+  def test_the_blank_host_under_a_named_scope_runs_the_rating_pre_step
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs')
+    script = last_script
+
+    assert_includes script, 'Get-SCCloud'
+    assert_includes script, 'Get-SCVMHostRating'
+    assert_includes script, '$fogHost.Name', 'the create rides the resolved host'
+    refute_includes script, "-VMHost 'node1", 'no literal host was named'
+  end
+
+  def test_the_compound_create_composes_children_under_one_job_group_guid
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_new_vm]) do
+      @client.new_scvmm_vm(
+        name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs',
+        vm_template: 'lab-golden-template',
+        network_adapters: [{ vm_network: 'lab-vlan-network', vm_subnet: 'lab-subnet-0' }],
+        hard_drives: [{ path: 'C:\\VMs\\mockvm2.vhdx', size: 64_424_509_440 }],
+        dvd_drives: [{}]
+      )
+    end
+
+    script = last_script
+
+    assert_includes script, '$fogJobGroup = [Guid]::NewGuid()'
+    assert_equal 4, script.scan('-JobGroup $fogJobGroup').size,
+                 'three children plus the VM create share the ONE GUID'
+    assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -VMHost'
+    assert_includes script, '-VMNetwork \'lab-vlan-network\''
+    assert_includes script, 'New-SCVirtualDiskDrive'
+    assert_includes script, 'New-SCVirtualDVDDrive'
+    assert_includes script, '-VMTemplate \'lab-golden-template\''
+    assert_includes script, '-RunAsynchronously'
+    assert_includes script, "-JobVariable 'fogJob'"
+    assert_includes script, 'Start-Sleep', 'the sync poll is bounded in-script'
+    assert_includes script, '(Get-Date).AddSeconds(45)', 'the default window is the contract default'
+    assert_includes script, '$_.Name -eq', 'the final read resolves the machine by name'
+    refute_includes script, 'Add-Type'
+  end
+
+  def test_a_childless_create_composes_no_children
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'blank', vm_host: 'node1.example.com', path: 'C:\\VMs')
+    script = last_script
+
+    refute_includes script, 'New-SCVirtualNetworkAdapter'
+    refute_includes script, 'New-SCVirtualDiskDrive'
+    refute_includes script, 'New-SCVirtualDVDDrive'
+    assert_includes script, 'New-SCVirtualMachine'
+  end
+
+  def test_a_stored_cloud_or_config_create_refuses_children
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'stored', library_server: 'lib.example.com', share_path: '\\lib',
+                           vm: 'mockvm1', network_adapters: [{ vm_network: 'n' }])
+    end
+    assert_includes error.message, '-JobGroup children'
+
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'cloudy', vm: 'mockvm1', cloud: 'lab-cloud', dvd_drives: [{}])
+    end
+    assert_includes error.message, '-JobGroup children'
+    assert_empty @client.recorded_shells
+  end
+
+  def test_a_generation_on_a_clone_is_refused
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template',
+                           vm_host: 'node1.example.com', path: 'C:\\VMs', generation: 2)
+    end
+    assert_includes error.message, 'template or source'
+
+    answer('{"vm": null, "job": null, "completed": false}')
+    @client.new_scvmm_vm(name: 'blank', vm_host: 'node1.example.com', path: 'C:\\VMs', generation: 2)
+
+    assert_includes last_script, '-Generation 2', 'the blank set carries it'
+  end
+
+  def test_the_create_answers_the_job_handoff_shape
+    answer(<<~JSON)
+      {"vm": {"VMId": "#{VM_ID}", "ID": "#{SCVMM_ID}", "Name": "mockvm2", "Status": "Running"},
+      "job": {"Id": "c3f8091a", "Name": "Create mockvm2", "Status": "Completed"}, "completed": true}
+    JSON
+
+    reply = @client.new_scvmm_vm(name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs')
+
+    assert_equal VM_ID, reply[:vm][:id]
+    assert_equal 'Completed', reply[:job][:status]
+    assert reply[:completed]
+  end
+
+  def test_a_job_still_running_at_the_deadline_answers_completed_false
+    answer('{"vm": null, "job": {"Id": "c3f8091a", "Status": "Running"}, "completed": false}')
+
+    reply = @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs', job_timeout: 10)
+
+    refute reply[:completed], 'the ScvmmJobWait handoff shape'
+    assert_equal 'Running', reply[:job][:status]
+    assert_includes last_script, '(Get-Date).AddSeconds(10)'
+  end
+
+  def test_a_non_whole_job_timeout_is_refused_verbatim
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs', job_timeout: 4.5)
+    end
+    assert_includes error.message, 'job_timeout'
+    assert_empty @client.recorded_shells
+  end
+
+  def test_a_name_carrying_quotes_and_punctuation_is_psquoted_verbatim
+    answer('{"vm": null, "job": null, "completed": false}')
+    name = "mock'vm; (1)"
+
+    @client.new_scvmm_vm(name: name, vm_host: 'node1.example.com', path: 'C:\\VMs')
+
+    assert_includes last_script, "-Name 'mock''vm; (1)'", 'the quote doubles, the rest rides verbatim'
+  end
+
+  # --- the edit / power / refresh verbs ----------------------------------------
+
+  def test_the_edit_verbs_splat_only_the_named_changes
+    answer("{\"vm\": {\"VMId\": \"#{VM_ID}\", \"Name\": \"mockvm1\", \"Memory\": 8192}}")
+
+    row = @client.set_scvmm_vm(id: VM_ID, memory: 8192)
+    script = last_script
+
+    assert_equal 8192 * 1_048_576, row[:memory_startup]
+    # The whole Set line: the named change rides, and no unnamed parameter
+    # does — the preamble's own `-Name VirtualMachineManager` is not the
+    # edit's, so the assertion is the line, not a bare substring.
+    assert_includes script, '$fogVM | Set-SCVirtualMachine -VMMServer $script:FogVmmServer -MemoryMB 8192'
+    refute_includes script, '-Description'
+  end
+
+  def test_each_power_verb_costs_one_shell_and_answers_its_verdict
+    answer('{"started": true}')
+
+    assert_equal({ started: true }, @client.start_scvmm_vm(id: VM_ID))
+    assert_includes last_script, 'Start-SCVirtualMachine -VM $fogVM'
+
+    answer('{"stopped": true}')
+    @client.stop_scvmm_vm(id: VM_ID, turn_off: true)
+
+    assert_includes last_script, 'Stop-SCVirtualMachine -Force'
+
+    answer('{"restarted": true}')
+    @client.restart_scvmm_vm(id: VM_ID)
+
+    assert_includes last_script, 'Reset-SCVirtualMachine -VM $fogVM'
+  end
+
+  def test_the_power_verbs_stay_at_one_shell_each
+    answer('{"started": true}')
+
+    assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_vm_verbs]) do
+      @client.start_scvmm_vm(id: VM_ID)
+    end
+    assert_equal 1, @client.recorded_shells.size
+  end
+
+  def test_the_removal_guards_checkpoints_and_stops_a_running_machine_first
+    answer('{"removed": true, "name": "mockvm1"}')
+
+    @client.remove_scvmm_vm(id: VM_ID, delete_vhd: true)
+    script = last_script
+
+    assert_includes script, '$fogVM.HasCheckpoints -and $true'
+    assert_includes script, 'FOG_SCVMM_REFUSED'
+    assert_includes script, 'Stop-SCVirtualMachine', 'a running machine is stopped first'
+    assert_includes script, 'Remove-SCVirtualMachine -VM $fogVM'
+    assert_includes script, '-DeleteVirtualDisks'
+
+    answer('{"removed": true, "name": "mockvm1"}')
+    @client.remove_scvmm_vm(id: VM_ID, force: true)
+
+    assert_includes last_script, '$fogVM.HasCheckpoints -and $false'
+  end
+
+  def test_the_refresh_reads_the_machine_and_answers_the_mapped_row
+    answer("{\"vm\": {\"VMId\": \"#{VM_ID}\", \"ID\": \"#{SCVMM_ID}\", \"Name\": \"mockvm1\", \"Status\": \"Running\"}}")
+
+    row = @client.refresh_scvmm_vm(id: VM_ID)
+
+    assert_includes last_script, 'Read-SCVirtualMachine -VM $fogVM'
+    assert_equal VM_ID, row[:id]
+    assert_equal SCVMM_ID, row[:scvmm_id]
+  end
+
+  # --- the job read --------------------------------------------------------------
+
+  def test_the_job_read_costs_one_shell_and_answers_the_row
+    answer('{"job": {"Id": "c3f8091a", "Name": "Create mockvm2", "Status": "Completed"}}')
+
+    job = @client.get_scvmm_job(id: 'c3f8091a')
+
+    assert_includes last_script, 'Get-SCJob -Id'
+    assert_equal 'Completed', job[:status]
+  end
+
+  def test_a_job_miss_raises_not_found
+    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no job matches gone"}')
+
+    assert_raises(Fog::Errors::NotFound) { @client.get_scvmm_job(id: 'gone') }
+  end
+
+  # --- the hardened-host sweep: zero Add-Type across every composed script ------
+
+  def test_zero_add_type_across_every_phase_two_script
+    answer('{"vms": []}')
+    @client.get_scvmm_vm
+    answer('{"vm": {"Name": "x"}}')
+    @client.get_scvmm_vm_display_summary(id: VM_ID)
+    answer('{"vm": null, "job": null, "completed": false}')
+    @client.new_scvmm_vm(name: 'x', vm_host: 'h', path: 'p', network_adapters: [{}])
+    answer('{"vm": {"Name": "x"}}')
+    @client.set_scvmm_vm(id: VM_ID)
+    answer('{"removed": true}')
+    @client.remove_scvmm_vm(id: VM_ID)
+    answer('{"started": true}')
+    @client.start_scvmm_vm(id: VM_ID)
+    answer('{"stopped": true}')
+    @client.stop_scvmm_vm(id: VM_ID)
+    answer('{"restarted": true}')
+    @client.restart_scvmm_vm(id: VM_ID)
+    answer('{"vm": {"Name": "x"}}')
+    @client.refresh_scvmm_vm(id: VM_ID)
+    answer('{"job": {"Id": "j"}}')
+    @client.get_scvmm_job(id: 'j')
+
+    @client.recorded_shells.each do |call|
+      refute_includes script_of(call), 'Add-Type', 'the composition stays CLM/WDAC-safe'
+    end
+  end
+end

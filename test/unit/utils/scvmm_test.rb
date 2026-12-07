@@ -285,4 +285,100 @@ class UnitScvmmTest < Minitest::Test
     end
     assert_includes error.message, 'VMM refused'
   end
+
+  # --- the Phase 2 seam: the D3 row mapper, the miss sentinels, the fragments ----
+
+  def test_the_row_mapper_answers_the_models_attribute_names
+    row = Scvmm.vm_row(
+      vm_id: '416e49fd-28dd-413c-9743-aa3e69e4807d', id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709',
+      name: 'mockvm1', host_name: 'node1.example.com', status: 'Running', memory: 4096,
+      cpu_count: 2, generation: 2, is_highly_available: false,
+      location: 'C:\\VMs\\mockvm1', cloud_id: 'd4e5f6a7', host_cluster_name: 'hv-cluster.example.com',
+      has_checkpoints: false
+    )
+
+    assert_equal '416e49fd-28dd-413c-9743-aa3e69e4807d', row[:id], 'the Hyper-V VMId IS the model identity'
+    assert_equal '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', row[:scvmm_id]
+    assert_equal 'node1.example.com', row[:computer_name]
+    assert_equal :Running, row[:state]
+    assert_equal 4096 * 1_048_576, row[:memory_startup], 'Memory is MB; the model carries bytes'
+    assert_equal 2, row[:processor_count]
+    assert_equal :UEFI, row[:generation]
+    refute row[:is_clustered]
+    assert_equal 'C:\\VMs\\mockvm1', row[:path]
+    assert_equal 'd4e5f6a7', row[:cloud_id]
+    refute row[:has_checkpoints]
+  end
+
+  def test_the_row_mapper_degrades_unmappable_values_instead_of_crashing
+    row = Scvmm.vm_row(vm_id: nil, id: 'stored', name: 'mock-stored-vm', status: 'OK',
+                       generation: 9, memory: nil)
+
+    assert_nil row[:id], 'a library-stored machine has no VMId until placement'
+    assert_nil row[:state], 'a status the map cannot name degrades to nil'
+    assert_nil row[:generation]
+    assert_nil row[:memory_startup]
+    assert_equal :BIOS, Scvmm.vm_generation('1'), 'the string form maps too'
+    assert_equal :UEFI, Scvmm.vm_generation(2)
+    assert_nil Scvmm.vm_state('NoContact')
+  end
+
+  def test_the_whole_number_coercion_refuses_verbatim
+    assert_nil Scvmm.whole_number(nil, 'size')
+    assert_equal 45, Scvmm.whole_number('45', 'job_timeout')
+    assert_equal 8100, Scvmm.whole_number(8100, 'port')
+
+    error = assert_raises(ArgumentError) { Scvmm.whole_number(4.5, 'job_timeout') }
+    assert_includes error.message, 'job_timeout'
+    error = assert_raises(ArgumentError) { Scvmm.whole_number('abc', 'memory') }
+    assert_includes error.message, 'memory'
+  end
+
+  def test_the_require_fragments_carry_the_miss_sentinel
+    snippet = Scvmm.require_vm_snippet(id: GUID)
+
+    assert_includes snippet, "$_.VMId -eq '#{GUID}'"
+    assert_includes snippet, "$_.ID -eq '#{GUID}'"
+    assert_includes snippet, 'FOG_SCVMM_NOT_FOUND'
+    assert_includes snippet, 'return'
+
+    adapter = Scvmm.require_adapter_snippet(id: 'nic-1')
+
+    assert_includes adapter, 'Get-SCVirtualNetworkAdapter -VM $fogVM'
+    assert_includes adapter, '$fogNic'
+
+    disk = Scvmm.require_disk_snippet(id: 'disk-1')
+
+    assert_includes disk, 'Get-SCVirtualDiskDrive -VM $fogVM'
+    assert_includes disk, '$fogDisk'
+
+    pool = Scvmm.require_pool_snippet(cmdlet: 'Get-SCMACAddressPool', name: "lab'pool", label: 'MAC address pool')
+
+    assert_includes pool, 'Get-SCMACAddressPool'
+    assert_includes pool, "$_.Name -eq 'lab''pool' -or $_.Id -eq 'lab''pool'"
+    assert_includes pool, 'MAC address pool'
+  end
+
+  def test_the_nic_parameters_carry_only_the_named_fabric_fields
+    parts = Scvmm.nic_param_parts(vm_network: 'lab-vlan-network', vlans_enabled: false, vlan_id: 100)
+
+    assert_includes parts, "-VMNetwork 'lab-vlan-network'"
+    assert_includes parts, '-VLanEnabled $false'
+    assert_includes parts, '-VLanID 100'
+    assert_equal 3, parts.size, 'an unnamed parameter is an absent one, never a nil write'
+
+    assert_empty Scvmm.nic_param_parts
+    assert_includes Scvmm.nic_param_parts(mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static'),
+                    "-MACAddress '00-16-D3-CC-00-1A'"
+    assert_includes Scvmm.nic_param_parts(mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static'),
+                    "-MACAddressType 'Static'"
+  end
+
+  def test_the_power_verb_fragment_resolves_then_answers_the_verdict
+    body = Scvmm.power_verb_body(id: GUID, verb: 'Stop-SCVirtualMachine -Force', verdict: 'stopped')
+
+    assert_includes body, "$_.VMId -eq '#{GUID}'"
+    assert_includes body, 'Stop-SCVirtualMachine -Force -VM $fogVM'
+    assert_includes body, 'stopped = $true'
+  end
 end

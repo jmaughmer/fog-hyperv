@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+class Fog::Hyperv::Compute
+  class Real
+    # The IP pool release: the granted address goes back to the pool when the
+    # adapter or the machine goes — the plugin's destroy flow names it, the
+    # verb stays a single resolve-and-revoke.
+    # @param id [String] the VMId or SCVMM ID of the machine
+    # @param network_adapter_id [String] the adapter's SCVMM GUID
+    # @param ip_address [String] the address to release
+    # @return [Hash] the revocation verdict
+    def revoke_scvmm_ip_address(id:, network_adapter_id:, ip_address:)
+      scvmm = Fog::Hyperv::Utils::Scvmm
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(ip_address.to_s)
+      body = <<~PS
+        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_adapter_snippet(id: network_adapter_id)}
+        $null = Revoke-SCIPAddress -VMNetworkAdapter $fogNic -IPAddress #{quoted}
+        $fogOut = [PSCustomObject]@{ revoked = $true }
+        Fog-ScvmmJson $fogOut
+      PS
+      run_scvmm_script(body)
+    end
+  end
+
+  class Mock
+    def revoke_scvmm_ip_address(**_args)
+      handle_mock_response(_method: 'revoke_scvmm_ip_address')
+    end
+  end
+end

@@ -1,0 +1,10 @@
+{
+  "Id": "a1d6e7f8-091a-42b3-c4d5-e6f708192a32",
+  "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+  "Name": "mockvm1-disk1",
+  "Bus": 0,
+  "Lun": 0,
+  "ControllerType": "IDE",
+  "Path": "C:\\ClusterStorage\\Volume1\\VirtualHardDisks\\mockvm1.vhdx",
+  "Size": 257698037760
+}

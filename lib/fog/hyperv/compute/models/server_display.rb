@@ -12,6 +12,8 @@ module Fog
         def load_display_summary!
           return false unless persisted?
 
+          return scvmm_load_display_summary! if service.scvmm?
+
           reply = begin
             service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
           rescue StandardError

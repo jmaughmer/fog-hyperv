@@ -7,6 +7,12 @@ module TestSupport
     attr_reader :calls
     attr_accessor :convert_row
 
+    # The mode predicate every fog client answers; the double stands in for a
+    # direct-mode client.
+    def scvmm?
+      false
+    end
+
     def initialize
       @calls = []
       @convert_row = {

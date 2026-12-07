@@ -38,6 +38,11 @@ module WinRmBudgetHelper
   #     (ShortLivedCache, Phase 3) answers the warm read; fog re-reads cold by
   #     design, so this ceiling is consumed on the plugin side like
   #     available_storage_domains_warm above.
+  #   SCVMM vm listing/lookup/show       = 1 shell each (no per-node fan-out)
+  #   SCVMM compound create              = 2 shells — the contract's 1–2; the
+  #     implementation rides ONE (children + create + bounded in-script poll +
+  #     final read share the script), the ceiling declares the contract's room.
+  #   SCVMM lifecycle/NIC/pool/disk ops  = 1 shell each (verb + resolve + read)
   BUDGETS = {
     vms_standalone: { max_shells: 1 },
     available_storage_domains_warm: { max_shells: 0 },
@@ -46,6 +51,13 @@ module WinRmBudgetHelper
     tpm_enabled_write: { max_shells: 2 },
     scvmm_server_info: { max_shells: 1 },
     scvmm_fabric_cold: { max_shells: 1 },
-    scvmm_fabric_warm: { max_shells: 0 }
+    scvmm_fabric_warm: { max_shells: 0 },
+    scvmm_vm_lookup: { max_shells: 1 },
+    scvmm_vm_display_summary: { max_shells: 1 },
+    scvmm_new_vm: { max_shells: 2 },
+    scvmm_vm_verbs: { max_shells: 1 },
+    scvmm_nic_requests: { max_shells: 1 },
+    scvmm_pool_grants: { max_shells: 1 },
+    scvmm_disk_requests: { max_shells: 1 }
   }.freeze
 end

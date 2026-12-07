@@ -26,14 +26,33 @@ require 'open3'
 class UnitRequestRegistrationTest < Minitest::Test
   # The request files this repo added after upstream.
   FORK_REQUESTS = %i[
+    add_scvmm_vm_hard_disk_drive
+    add_scvmm_vm_network_adapter
     attach_vm_boot_dvd
     convert_vm_network_adapter
     eject_vm_dvd_drive
+    expand_scvmm_vm_hard_disk_drive
     fetch_url_to_path
     get_scvmm_fabric
+    get_scvmm_job
     get_scvmm_server_info
+    get_scvmm_vm
+    get_scvmm_vm_display_summary
+    grant_scvmm_ip_address
+    grant_scvmm_mac_address
+    new_scvmm_vm
+    refresh_scvmm_vm
     remove_file
     remove_files
+    remove_scvmm_vm
+    remove_scvmm_vm_hard_disk_drive
+    remove_scvmm_vm_network_adapter
+    restart_scvmm_vm
+    revoke_scvmm_ip_address
+    set_scvmm_vm
+    set_scvmm_vm_network_adapter
+    start_scvmm_vm
+    stop_scvmm_vm
   ].freeze
 
   # Request files deliberately NOT declared. With no undeclared files left,

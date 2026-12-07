@@ -1,0 +1,166 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
+require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
+require 'fog/hyperv/compute/requests/remove_scvmm_vm_network_adapter'
+require 'fog/hyperv/compute/requests/grant_scvmm_mac_address'
+require 'fog/hyperv/compute/requests/grant_scvmm_ip_address'
+require 'fog/hyperv/compute/requests/revoke_scvmm_ip_address'
+require_relative '../../support/recording_client'
+require_relative '../../support/winrm_budget_helper'
+
+# The SCVMM NIC + pool requests' contract: the adapter CRUD rides the
+# probe's VM set, the MAC grant is the POST-create coupling (Grant-SCMACAddress
+# targets an ALREADY-CREATED adapter), the IP grant is Foreman-IP-first (D7 —
+# a named address rides -IPAddress, an absent one lets the pool
+# auto-allocate), and every op stays at its one-shell budget.
+class UnitScvmmNicPoolTest < Minitest::Test
+  include WinRmBudgetHelper
+
+  VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
+  NIC_ID = '90c5d6e7-f809-41a2-b3c4-d5e6f7081921'
+
+  def setup
+    @client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+  end
+
+  def answer(json)
+    @client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(json, '', 0)
+  end
+
+  def last_script
+    @client.recorded_shells.last[1]
+  end
+
+  def adapter_json(mac: '00-15-5D-B4-DC-01-23', type: 'Static')
+    "{\"network_adapter\": {\"Id\": \"#{NIC_ID}\", \"VMId\": \"#{VM_ID}\", \"MACAddress\": \"#{mac}\", \"MACAddressType\": \"#{type}\"}}"
+  end
+
+  # --- the adapter CRUD ---------------------------------------------------------
+
+  def test_the_add_costs_one_shell_and_carries_only_the_named_fabric_parameters
+    answer(adapter_json)
+
+    row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_nic_requests]) do
+      @client.add_scvmm_vm_network_adapter(
+        id: VM_ID, vm_network: 'lab-vlan-network', vm_subnet: 'lab-subnet-0',
+        port_classification: 'lab-port-classification', vlans_enabled: true, vlan_id: 100
+      )
+    end
+
+    assert_equal NIC_ID, row[:id]
+    script = last_script
+
+    assert_includes script, 'New-SCVirtualNetworkAdapter -VM $fogVM'
+    assert_includes script, "-VMNetwork 'lab-vlan-network'"
+    assert_includes script, "-VMSubnet 'lab-subnet-0'"
+    assert_includes script, '-VLanEnabled $true'
+    assert_includes script, '-VLanID 100'
+    refute_includes script, '-LogicalNetwork'
+    refute_includes script, 'Add-Type'
+  end
+
+  def test_the_explicit_static_mac_path_rides_the_add
+    answer(adapter_json(mac: '00-16-D3-CC-00-1A'))
+
+    @client.add_scvmm_vm_network_adapter(id: VM_ID, mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static')
+    script = last_script
+
+    assert_includes script, "-MACAddress '00-16-D3-CC-00-1A'"
+    assert_includes script, "-MACAddressType 'Static'"
+  end
+
+  def test_the_set_resolves_the_adapter_then_re_reads_the_answered_row
+    answer(adapter_json(mac: '00-16-D3-CC-00-1A', type: 'Static'))
+
+    row = @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID,
+                                               mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static')
+    script = last_script
+
+    assert_equal '00-16-D3-CC-00-1A', row[:mac_address]
+    assert_includes script, 'Get-SCVirtualNetworkAdapter -VM $fogVM'
+    assert_includes script, '$fogNic | Set-SCVirtualNetworkAdapter'
+    assert_includes script, 'Select-Object'
+  end
+
+  def test_the_remove_costs_one_shell_and_answers_the_verdict
+    answer('{"removed": true}')
+
+    verdict = @client.remove_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID)
+
+    assert verdict[:removed]
+    assert_includes last_script, '$fogNic | Remove-SCVirtualNetworkAdapter'
+  end
+
+  def test_an_adapter_miss_raises_not_found_before_any_write
+    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no virtual network adapter matches gone"}')
+
+    error = assert_raises(Fog::Errors::NotFound) do
+      @client.remove_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: 'gone')
+    end
+
+    assert_includes error.message, 'gone'
+    assert_includes last_script, 'Get-SCVirtualNetworkAdapter -VM $fogVM',
+                    'the miss rides the resolve inside the one shell; the verb never ran'
+  end
+
+  # --- the pool grants ----------------------------------------------------------
+
+  def test_the_mac_grant_is_the_post_create_coupling
+    answer(adapter_json(mac: '00-15-5D-B4-DC-00-FF'))
+
+    row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_pool_grants]) do
+      @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool')
+    end
+
+    script = last_script
+
+    assert_equal '00-15-5D-B4-DC-00-FF', row[:mac_address]
+    assert_includes script, 'Get-SCMACAddressPool'
+    assert_includes script, 'Grant-SCMACAddress -MACAddressPool $fogPool -VirtualNetworkAdapter $fogNic'
+    assert_includes script, "$_.Name -eq 'lab-mac-pool' -or $_.Id -eq 'lab-mac-pool'"
+  end
+
+  def test_the_ip_grant_is_foreman_ip_first
+    answer('{"ip_address": "192.0.2.55"}')
+
+    granted = @client.grant_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID,
+                                             ip_address_pool: 'lab-ip-pool', ip_address: '192.0.2.55')
+    script = last_script
+
+    assert_equal '192.0.2.55', granted, 'the request answers the granted address itself'
+    assert_includes script, 'Get-SCStaticIPAddressPool'
+    assert_includes script, "-IPAddress '192.0.2.55'", 'Foreman named the address: it rides the grant'
+
+    answer('{"ip_address": "192.0.2.56"}')
+    granted = @client.grant_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address_pool: 'lab-ip-pool')
+
+    assert_equal '192.0.2.56', granted
+    refute_includes last_script, "-IPAddress '", 'no named address: the pool auto-allocates'
+  end
+
+  def test_the_pool_miss_raises_not_found
+    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no MAC address pool matches gone"}')
+
+    assert_raises(Fog::Errors::NotFound) do
+      @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'gone')
+    end
+  end
+
+  def test_the_revoke_costs_one_shell_and_answers_the_verdict
+    answer('{"revoked": true}')
+
+    verdict = @client.revoke_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address: '192.0.2.55')
+
+    assert verdict[:revoked]
+    script = last_script
+
+    assert_includes script, 'Revoke-SCIPAddress -VMNetworkAdapter $fogNic'
+    assert_includes script, "-IPAddress '192.0.2.55'"
+  end
+end

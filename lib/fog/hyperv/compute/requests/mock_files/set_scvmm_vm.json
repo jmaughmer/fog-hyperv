@@ -1,0 +1,17 @@
+{
+  "vm": {
+    "VMId": "416e49fd-28dd-413c-9743-aa3e69e4807d",
+    "ID": "7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709",
+    "Name": "mockvm1",
+    "HostName": "node1.example.com",
+    "Status": "Running",
+    "Memory": 8192,
+    "CPUCount": 4,
+    "Generation": 2,
+    "IsHighlyAvailable": false,
+    "Location": "C:\\ClusterStorage\\Volume1\\VirtualMachines\\mockvm1",
+    "CloudId": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
+    "HostClusterName": "hv-cluster.example.com",
+    "HasCheckpoints": false
+  }
+}

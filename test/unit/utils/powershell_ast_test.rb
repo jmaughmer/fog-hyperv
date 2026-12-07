@@ -219,6 +219,86 @@ class UnitPowershellAstTest < Minitest::Test
                   )
     assert_parses 'Scvmm.vm_lookup_snippet with a hostile id',
                   Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(id: "guid'with quote")
+
+    # The Phase 2 request surface: every composed script parses with the real
+    # parser. The recording client captures exactly what the wire receives —
+    # the wrapped envelope around each request's body — so this is the shipped
+    # composition, not a re-derivation of it.
+    # The registration is an array of [path, name] pairs, not a hash — the
+    # destructuring below is the registry's own shape.
+    # rubocop:disable-next Style/HashEachMethods
+    Fog::Hyperv::Compute.requests.each do |_path, name|
+      require "fog/hyperv/compute/requests/#{name}"
+    end
+    require_relative '../../support/recording_client'
+    ast_client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+    ast_client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{}', '', 0)
+    ast_vm = '1c51c4ee-df90-4cee-a9f7-218888711248'
+    {
+      'vm listing' => -> { ast_client.get_scvmm_vm },
+      'vm lookup' => -> { ast_client.get_scvmm_vm(id: ast_vm) },
+      'display summary' => -> { ast_client.get_scvmm_vm_display_summary(id: ast_vm) },
+      'childless create' => -> { ast_client.new_scvmm_vm(name: 'x', vm_host: 'h', path: 'p') },
+      'template create with children' => lambda do
+        ast_client.new_scvmm_vm(
+          name: 'x', vm_template: 't', vm_host: 'h', path: 'p', generation: nil,
+          network_adapters: [{ vm_network: 'n', vm_subnet: 's', logical_switch: 'ls', port_classification: 'pc',
+                               ipv4_address_pool: 'p4' }],
+          hard_drives: [{ path: 'C:\\x.vhdx', size: 1 }], dvd_drives: [{}],
+          hardware_profile: { name: 'hp', generation: 2 }, secure_boot_template: 'MicrosoftUEFICertificateAuthority',
+          description: 'd', memory: 4096, cpu_count: 2
+        )
+      end,
+      'rated create' => -> { ast_client.new_scvmm_vm(name: 'x', cloud: 'lab-cloud', path: 'p') },
+      'stored create' => -> { ast_client.new_scvmm_vm(name: 'x', library_server: 'l', share_path: 's', vm: 'v') },
+      'cloud create' => -> { ast_client.new_scvmm_vm(name: 'x', vm: 'v', cloud: 'c') },
+      'config create' => -> { ast_client.new_scvmm_vm(name: 'x', vm_configuration: 'cfg', cloud: 'c') },
+      'edit' => lambda {
+        ast_client.set_scvmm_vm(id: ast_vm, name: 'x', memory: 1, cpu_count: 2, notes: 'n',
+                                description: 'd', secure_boot_template: 't')
+      },
+      'remove' => -> { ast_client.remove_scvmm_vm(id: ast_vm, force: true, delete_vhd: true) },
+      'start' => -> { ast_client.start_scvmm_vm(id: ast_vm) },
+      'stop' => -> { ast_client.stop_scvmm_vm(id: ast_vm, turn_off: true) },
+      'restart' => -> { ast_client.restart_scvmm_vm(id: ast_vm) },
+      'refresh' => -> { ast_client.refresh_scvmm_vm(id: ast_vm) },
+      'job read' => -> { ast_client.get_scvmm_job(id: 'j') },
+      'nic add' => lambda {
+        ast_client.add_scvmm_vm_network_adapter(id: ast_vm, vm_network: 'n', vlans_enabled: true,
+                                                vlan_id: 1, mac_address: '00-16-D3-CC-00-1A',
+                                                mac_address_type: 'Static')
+      },
+      'nic set' => lambda {
+        ast_client.set_scvmm_vm_network_adapter(id: ast_vm, network_adapter_id: 'nic',
+                                                mac_address: '00-16-D3-CC-00-1A',
+                                                mac_address_type: 'Static')
+      },
+      'nic remove' => -> { ast_client.remove_scvmm_vm_network_adapter(id: ast_vm, network_adapter_id: 'nic') },
+      'mac grant' => lambda {
+        ast_client.grant_scvmm_mac_address(id: ast_vm, network_adapter_id: 'nic',
+                                           mac_address_pool: 'pool')
+      },
+      'ip grant' => lambda {
+        ast_client.grant_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
+                                          ip_address_pool: 'pool', ip_address: '192.0.2.55')
+      },
+      'ip revoke' => lambda {
+        ast_client.revoke_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
+                                           ip_address: '192.0.2.55')
+      },
+      'disk add' => -> { ast_client.add_scvmm_vm_hard_disk_drive(id: ast_vm, bus: 0, lun: 0, path: 'p', size: 1) },
+      'disk remove' => -> { ast_client.remove_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd') },
+      'disk expand' => -> { ast_client.expand_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd', size: 1) }
+    }.each do |name, call|
+      ast_client.recorded_shells.clear
+      call.call
+
+      assert_parses "the Phase 2 #{name} script", ast_client.recorded_shells.last[1]
+    end
   end
 
   # Static hazard corpus: the shapes that broke before .

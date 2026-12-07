@@ -20,6 +20,12 @@ class UnitServerDestroyTest < Minitest::Test
     # the valid folder proof so tests queue only what they want to change.
     attr_accessor :contents_answer, :answers
 
+    # The mode predicate every fog client answers; the double stands in for a
+    # direct-mode client.
+    def scvmm?
+      false
+    end
+
     def initialize
       @calls = []
       @contents_answer = 'NAMES:web1.vmcx|web1.vmrs'

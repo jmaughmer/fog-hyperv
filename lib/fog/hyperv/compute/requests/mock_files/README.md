@@ -21,9 +21,12 @@ cluster work is in progress:
   `get_cluster_shared_volume.json`, `get_cluster_virtual_machine_role.json`,
   and the `mock-node2` entry in `get_cluster_node.json` with the `MOCK-NODE2`
   entry in `get_vm_host.json`. The SCVMM set (`get_scvmm_server_info.json`,
-  `get_scvmm_fabric.json`) is provisional the same way: doc-verified against
-  Microsoft Learn, with no SCVMM server in the lab until Phase 7 — re-capture
-  every one against it and keep the names.
+  `get_scvmm_fabric.json`, and the Phase 2 request fixtures — the VM listing
+  and lookup, the display summary, the compound create and its job read, the
+  edit/power/refresh verbs, the NIC CRUD, the MAC/IP grants and revocation,
+  and the disk operations) is provisional the same way: doc-verified against
+  Microsoft Learn and the Phase 2 probe record, with no SCVMM server in the
+  lab until Phase 7 — re-capture every one against it and keep the names.
 
 The provisional set describes one two-node cluster — `mock-cluster` on nodes
 `mock-host` and `mock-node2`, with shared volumes `Volume1` and `Volume2` under

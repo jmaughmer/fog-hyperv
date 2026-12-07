@@ -53,74 +53,9 @@ module Fog::Hyperv
     collection :vhds
 
     request_path 'fog/hyperv/compute/requests'
-    request :add_cluster_virtual_machine_role
-    request :add_vm_dvd_drive
-    request :add_vm_hard_disk_drive
-    request :add_vm_network_adapter
-    request :attach_vm_boot_dvd
-    request :connect_vm_network_adapter
-    request :convert_vm_network_adapter
-    request :disable_vm_integration_service
-    request :disable_vm_tpm
-    request :disconnect_vm_network_adapter
-    request :eject_vm_dvd_drive
-    request :enable_vm_integration_service
-    request :enable_vm_tpm
-    request :fetch_url_to_path
-    request :get_cluster
-    request :get_cluster_node
-    request :get_cluster_shared_volume
-    request :get_cluster_virtual_machine_role
-    request :get_scvmm_fabric
-    request :get_scvmm_server_info
-    request :get_vhd
-    request :get_vm
-    request :get_vm_bios
-    request :get_vm_com_port
-    request :get_vm_display_summary
-    request :get_vm_dvd_drive
-    request :get_vm_firmware
-    request :get_vm_floppy_disk_drive
-    request :get_vm_hard_disk_drive
-    request :get_vm_host
-    request :get_vm_integration_service
-    request :get_vm_key_protector
-    request :get_vm_network_adapter
-    request :get_vm_network_adapter_vlan
-    request :get_vm_security
-    request :get_vm_switch
-    request :new_vhd
-    request :new_vm
-    request :new_vm_switch
-    request :remove_cluster_virtual_machine_role
-    request :remove_file
-    request :remove_files
-    request :remove_item
-    request :remove_vm
-    request :remove_vm_dvd_drive
-    request :remove_vm_hard_disk_drive
-    request :remove_vm_network_adapter
-    request :remove_vm_switch
-    request :rename_vm_network_adapter
-    request :rename_vm_switch
-    request :resize_vhd
-    request :restart_vm
-    request :set_cluster_virtual_machine_role_auto_failback
-    request :set_cluster_virtual_machine_role_owner_nodes
-    request :set_vm
-    request :set_vm_bios
-    request :set_vm_com_port
-    request :set_vm_dvd_drive
-    request :set_vm_firmware
-    request :set_vm_floppy_disk_drive
-    request :set_vm_hard_disk_drive
-    request :set_vm_key_protector
-    request :set_vm_network_adapter
-    request :set_vm_network_adapter_vlan
-    request :set_vm_security
-    request :set_vm_switch
-    request :start_vm
-    request :stop_vm
+    # The request declarations ride their own file: the SCVMM management-mode
+    # surface joins the same list and compute.rb sits at the per-file cap.
+    require 'fog/hyperv/compute/request_declarations'
 
     class Shared
       # The SCVMM management-mode predicate Real and Mock both answer; a blank

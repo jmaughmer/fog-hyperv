@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+class Fog::Hyperv::Compute
+  class Real
+    # The IP pool grant — Foreman-IP-first (D7): when Foreman names the NIC's
+    # address, that address is the grant's -IPAddress; when it does not, the
+    # pool auto-allocates. The grant targets the ALREADY-CREATED adapter.
+    # @param id [String] the VMId or SCVMM ID of the machine
+    # @param network_adapter_id [String] the adapter's SCVMM GUID
+    # @param ip_address_pool [String] the pool's name or GUID
+    # @param ip_address [String,nil] Foreman's address for the NIC, if any
+    # @return [Hash] the granted address
+    def grant_scvmm_ip_address(id:, network_adapter_id:, ip_address_pool:, ip_address: nil)
+      scvmm = Fog::Hyperv::Utils::Scvmm
+      quoted = ip_address && Fog::Hyperv::Utils::PsQuote.quote(ip_address.to_s)
+      echo = quoted || '$null'
+      body = <<~PS
+        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_adapter_snippet(id: network_adapter_id)}
+        #{scvmm.require_pool_snippet(cmdlet: 'Get-SCStaticIPAddressPool', name: ip_address_pool, label: 'IP address pool')}
+        $fogGrant = Grant-SCIPAddress -IPAddressPool $fogPool -VMNetworkAdapter $fogNic#{" -IPAddress #{quoted}" if quoted}
+        $fogOut = [PSCustomObject]@{
+          ip_address = $(if ($fogGrant -and $fogGrant.IPAddress) { $fogGrant.IPAddress } else { #{echo} })
+        }
+        Fog-ScvmmJson $fogOut
+      PS
+      run_scvmm_script(body)[:ip_address]
+    end
+  end
+
+  class Mock
+    def grant_scvmm_ip_address(**_args)
+      handle_mock_response(_method: 'grant_scvmm_ip_address')
+    end
+  end
+end
