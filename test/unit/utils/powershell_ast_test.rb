@@ -54,6 +54,7 @@ class UnitPowershellAstTest < Minitest::Test
   # rubocop:disable-next Metrics/MethodLength
   def test_generated_scripts_parse_with_the_real_parser
     require 'fog/hyperv'
+    require 'fog/hyperv/compute/requests/get_scvmm_fabric'
 
     assert_parses 'BootOrder.build_attach_script',
                   Fog::Hyperv::Utils::BootOrder.build_attach_script(
@@ -177,6 +178,47 @@ class UnitPowershellAstTest < Minitest::Test
                   Fog::Hyperv::Compute::Server.new(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]'
                   ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true)
+
+    # The SCVMM seam's composed scripts: the envelope around the server probe,
+    # the full fabric, a filtered fabric (clusters + csvs — the shared read),
+    # and the D3 lookup, including a hostile id. The private fabric builders
+    # ride the send reach this file's header documents; the zero-Add-Type rule
+    # is asserted in scvmm_test — here the real parser proves the composition.
+    scvmm_server = 'scvmm.example.com'
+    scvmm_offline = Class.new(Fog::Hyperv::Compute::Real) do
+      def connect(_endpoint = nil)
+        nil
+      end
+    end.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+
+    assert_parses 'Scvmm.wrap_script around the server-info body',
+                  Fog::Hyperv::Utils::Scvmm.wrap_script(
+                    Fog::Hyperv::Utils::Scvmm.server_info_body(server: scvmm_server),
+                    server: scvmm_server, port: 8100
+                  )
+    assert_parses 'Scvmm.wrap_script around the full fabric',
+                  Fog::Hyperv::Utils::Scvmm.wrap_script(
+                    scvmm_offline.send(:scvmm_fabric_body, Fog::Hyperv::Utils::Scvmm::SECTIONS),
+                    server: scvmm_server, port: 8100
+                  )
+    assert_parses 'Scvmm.wrap_script around a filtered fabric (clusters + csvs)',
+                  Fog::Hyperv::Utils::Scvmm.wrap_script(
+                    scvmm_offline.send(:scvmm_fabric_body, %i[clusters csvs]),
+                    server: scvmm_server, port: 8100
+                  )
+    assert_parses 'Scvmm.wrap_script around the D3 vm lookup',
+                  Fog::Hyperv::Utils::Scvmm.wrap_script(
+                    Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(
+                      id: '1c51c4ee-df90-4cee-a9f7-218888711248'
+                    ),
+                    server: scvmm_server, port: 8100
+                  )
+    assert_parses 'Scvmm.vm_lookup_snippet with a hostile id',
+                  Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(id: "guid'with quote")
   end
 
   # Static hazard corpus: the shapes that broke before .

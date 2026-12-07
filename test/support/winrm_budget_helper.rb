@@ -32,11 +32,20 @@ module WinRmBudgetHelper
   #   Vhd#destroy                        = 1 shell, O(1) CSV reads (not O(disks))
   #   Server#tpm_enabled=               <= 2 shells
   #   destroy_vm cluster reads           constant (no 1 + 2D pattern)
+  #   SCVMM server probe                 = 1 shell (no per-section fan-out)
+  #   SCVMM fabric cold read             = 1 shell (all 15 sections in ONE script)
+  #   SCVMM fabric warm read             = 0 shells — the PLUGIN's fabric cache
+  #     (ShortLivedCache, Phase 3) answers the warm read; fog re-reads cold by
+  #     design, so this ceiling is consumed on the plugin side like
+  #     available_storage_domains_warm above.
   BUDGETS = {
     vms_standalone: { max_shells: 1 },
     available_storage_domains_warm: { max_shells: 0 },
     dvd_drive_update: { max_shells: 1 },
     vhd_destroy: { max_shells: 1 },
-    tpm_enabled_write: { max_shells: 2 }
+    tpm_enabled_write: { max_shells: 2 },
+    scvmm_server_info: { max_shells: 1 },
+    scvmm_fabric_cold: { max_shells: 1 },
+    scvmm_fabric_warm: { max_shells: 0 }
   }.freeze
 end

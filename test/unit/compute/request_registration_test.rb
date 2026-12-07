@@ -30,6 +30,8 @@ class UnitRequestRegistrationTest < Minitest::Test
     convert_vm_network_adapter
     eject_vm_dvd_drive
     fetch_url_to_path
+    get_scvmm_fabric
+    get_scvmm_server_info
     remove_file
     remove_files
   ].freeze

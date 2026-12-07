@@ -29,7 +29,9 @@ module TestSupport
     def run_cmd(cmd, **options)
       assert_no_loose_cmdlet_args!(cmd, options)
       @recorded_shells << [:run_cmd, cmd, options]
-      @answer
+      # Raw-script callers (the SCVMM seam, the display summary, the removal
+      # family) decode the raw output themselves: they receive the LocalExecOutput.
+      options[:_skip_json] ? @exec_answer : @answer
     end
 
     def run_cmdlist(commands, **options)

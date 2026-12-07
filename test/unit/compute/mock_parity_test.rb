@@ -160,4 +160,28 @@ class UnitMockParityTest < Minitest::Test
   def test_the_mocked_client_answers_the_logger_its_models_reach_for
     assert_respond_to @client.logger, :debug
   end
+
+  # --- the SCVMM management mode: the fixture answers, no machine -------------
+
+  def test_the_mocked_scvmm_client_answers_the_predicate_and_the_fabric
+    client = scvmm_mock_client
+
+    assert_predicate client, :scvmm?
+    fabric = client.get_scvmm_fabric
+
+    assert_equal Fog::Hyperv::Utils::Scvmm::SECTIONS, fabric.keys
+    assert_equal 'hv-cluster.example.com', fabric[:clusters].first[:name]
+    assert_equal 'scvmm.example.com', client.get_scvmm_server_info[:name]
+    assert_predicate client, :valid?, 'the SCVMM validity probe reads the server-info fixture'
+    assert_predicate client, :supports_clusters?, 'the SCVMM cluster probe reads the fabric fixture'
+  end
+
+  def test_the_direct_mock_client_still_answers_direct
+    refute_predicate @client, :scvmm?, 'a mocked client without the mode is a direct client'
+  end
+
+  def scvmm_mock_client
+    Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test',
+                     hyperv_management_mode: 'scvmm')
+  end
 end

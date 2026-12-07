@@ -128,4 +128,17 @@ class UnitMockTest < Minitest::Test
     assert_includes error.message, 'id'
     assert_includes error.message, 'vm_id'
   end
+
+  # The SCVMM server probe ships no Mock method of its own: the method_missing
+  # path answers it from its fixture exactly like the cluster reads do, which
+  # is what lets a mocked SCVMM client answer valid? with no machine behind it.
+  def test_the_scvmm_server_probe_answers_from_its_fixture_through_method_missing
+    client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test',
+                              hyperv_management_mode: :scvmm)
+
+    info = client.get_scvmm_server_info
+
+    assert_equal 'scvmm.example.com', info[:name]
+    refute_empty info[:product_version], 'the fixture carries a product version'
+  end
 end

@@ -1,0 +1,288 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'fog/hyperv/compute/requests/get_scvmm_fabric'
+require_relative '../../support/recording_client'
+
+# The SCVMM seam's units: the option parsing both client classes share
+# (refuse-don't-repair, naming the option), the script envelope (the preamble
+# every SCVMM script rides + the sentinel answer protocol), the sections
+# filter contract, and the D3 lookup. The transport leg runs on the promoted
+# RecordingClient: one SCVMM script is ONE shell, and a transport failure
+# crosses as a structured error, never a bare RuntimeError.
+class UnitScvmmTest < Minitest::Test
+  Scvmm = Fog::Hyperv::Utils::Scvmm
+  GUID = '1c51c4ee-df90-4cee-a9f7-218888711248'
+
+  # The recording client with a settable shell fault: the transport leg needs
+  # a wire that fails the way a WAN link does (or answers with raw output the
+  # seam decodes itself).
+  class FaultClient < TestSupport::RecordingClient
+    attr_accessor :fault
+
+    def run_cmd(cmd, **options)
+      raise @fault if @fault
+
+      super
+    end
+  end
+
+  def scvmm_client
+    FaultClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm,
+      hyperv_scvmm_server: 'scvmm.example.com'
+    )
+  end
+
+  def output(json)
+    Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(json, '', 0)
+  end
+
+  # --- option parsing: the shared refuse-don't-repair rule ------------------
+
+  def test_a_blank_mode_names_the_direct_mode
+    assert_equal :direct, Scvmm.management_mode({})
+    assert_equal :direct, Scvmm.management_mode(hyperv_management_mode: nil)
+    assert_equal :direct, Scvmm.management_mode(hyperv_management_mode: '')
+    assert_equal :direct, Scvmm.management_mode(hyperv_management_mode: '   ')
+  end
+
+  def test_the_mode_accepts_both_forms_and_downcases_strings
+    assert_equal :direct, Scvmm.management_mode(hyperv_management_mode: :direct)
+    assert_equal :scvmm, Scvmm.management_mode(hyperv_management_mode: :scvmm)
+    assert_equal :scvmm, Scvmm.management_mode(hyperv_management_mode: 'SCVMM')
+    assert_equal :scvmm, Scvmm.management_mode(hyperv_management_mode: ' scvmm ')
+  end
+
+  def test_a_mode_outside_the_contract_is_refused_naming_the_option
+    error = assert_raises(ArgumentError) do
+      Scvmm.management_mode(hyperv_management_mode: :hybrid)
+    end
+    assert_includes error.message, 'hyperv_management_mode'
+    assert_includes error.message, ':hybrid'
+  end
+
+  def test_a_blank_server_falls_to_the_localhost_default
+    assert_equal 'localhost', Scvmm.scvmm_server({})
+    assert_equal 'localhost', Scvmm.scvmm_server(hyperv_scvmm_server: nil)
+    assert_equal 'localhost', Scvmm.scvmm_server(hyperv_scvmm_server: '')
+    assert_equal 'scvmm.example.com', Scvmm.scvmm_server(hyperv_scvmm_server: 'scvmm.example.com')
+  end
+
+  def test_the_server_boundary_is_refused_verbatim_never_repaired
+    # Spaces, quotes, Unicode, and a bare traversal dot all fail the host
+    # shape — and the refusal carries the value as given.
+    ['scvmm server', "scvmm's", 'scvmm.exämple', '..'].each do |bad|
+      error = assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
+        Scvmm.scvmm_server(hyperv_scvmm_server: bad)
+      end
+      assert_includes error.message, 'hyperv_scvmm_server'
+      assert_includes error.message, bad.inspect
+    end
+  end
+
+  def test_the_port_defaults_and_reads_the_string_form_base_ten
+    assert_equal 8100, Scvmm.scvmm_port({})
+    assert_equal 8100, Scvmm.scvmm_port(hyperv_scvmm_port: nil)
+    assert_equal 8100, Scvmm.scvmm_port(hyperv_scvmm_port: '')
+    assert_equal 8100, Scvmm.scvmm_port(hyperv_scvmm_port: '8100')
+    assert_equal 8, Scvmm.scvmm_port(hyperv_scvmm_port: '08'), 'base 10: "08" is eight, not an octal failure'
+    assert_equal 1, Scvmm.scvmm_port(hyperv_scvmm_port: 1)
+    assert_equal 65_535, Scvmm.scvmm_port(hyperv_scvmm_port: 65_535)
+  end
+
+  def test_a_port_outside_the_range_is_refused_naming_the_option
+    [0, 65_536, 'abc', 1.5, true].each do |bad|
+      error = assert_raises(ArgumentError) { Scvmm.scvmm_port(hyperv_scvmm_port: bad) }
+      assert_includes error.message, 'hyperv_scvmm_port'
+    end
+  end
+
+  # --- the preamble: import once, connect cached, quote everything ----------
+
+  def test_the_preamble_imports_the_module_once_and_caches_the_connection
+    script = Scvmm.preamble(server: 'scvmm.example.com', port: 8100)
+
+    assert_includes script, 'Get-Module -Name VirtualMachineManager'
+    assert_includes script, 'Import-Module -Name VirtualMachineManager -ErrorAction Stop'
+    assert_includes script, "$fogServer = 'scvmm.example.com'"
+    assert_includes script, 'Get-SCVMMServer -ComputerName $fogServer -TCPPort 8100'
+    assert_includes script, '$script:FogVmmServer'
+    assert_includes script, '$script:FogVmmServerName'
+  end
+
+  def test_the_preamble_refuses_a_port_outside_the_contract
+    error = assert_raises(ArgumentError) { Scvmm.preamble(server: 'scvmm.example.com', port: 0) }
+    assert_includes error.message, 'hyperv_scvmm_port'
+  end
+
+  # --- the envelope: scoped preferences, sentinel emitters, infrastructure catch
+
+  def test_the_envelope_scopes_the_preferences_inside_the_scriptblock
+    script = Scvmm.wrap_script('$fogOut = 1', server: 'scvmm.example.com', port: 8100)
+
+    assert script.start_with?("& {\n"), 'the isolation IS a scriptblock invocation'
+    assert_operator script.index('$ProgressPreference'), :>, script.index('& {')
+    assert_operator script.index('$WarningPreference'), :>, script.index('& {')
+    assert_includes script, "$ProgressPreference = 'SilentlyContinue'"
+    assert_includes script, "$WarningPreference = 'SilentlyContinue'"
+  end
+
+  def test_the_envelope_defines_both_sentinel_emitters_and_the_catch
+    script = Scvmm.wrap_script('$fogOut = 1', server: 'scvmm.example.com', port: 8100)
+
+    assert_includes script, 'function Fog-ScvmmJson'
+    assert_includes script, 'function Fog-ScvmmSentinel'
+    assert_includes script, '} catch {'
+    assert_includes script, "Fog-ScvmmSentinel 'FOG_SCVMM_ERROR'"
+  end
+
+  # --- zero Add-Type across every composed form (WDAC / Constrained Language Mode)
+
+  def test_zero_add_type_across_every_composed_script
+    client = Class.new(Fog::Hyperv::Compute::Real) do
+      def connect(_endpoint = nil)
+        nil
+      end
+    end.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+    server = 'scvmm.example.com'
+    scripts = [
+      Scvmm.preamble(server: server, port: 8100),
+      Scvmm.wrap_script(Scvmm.server_info_body(server: server), server: server, port: 8100),
+      Scvmm.wrap_script(client.send(:scvmm_fabric_body, Scvmm::SECTIONS), server: server, port: 8100),
+      Scvmm.wrap_script(client.send(:scvmm_fabric_body, %i[clusters csvs]), server: server, port: 8100),
+      Scvmm.wrap_script(Scvmm.vm_lookup_snippet(id: GUID), server: server, port: 8100)
+    ]
+
+    scripts.each do |script|
+      refute_includes script, 'Add-Type', 'the composition stays CLM/WDAC-safe with zero Add-Type'
+    end
+  end
+
+  # --- the sections filter contract -----------------------------------------
+
+  def test_a_blank_filter_names_all_fifteen_sections
+    assert_equal 15, Scvmm::SECTIONS.size
+    assert_equal Scvmm::SECTIONS, Scvmm.section_names(nil)
+    assert_equal Scvmm::SECTIONS, Scvmm.section_names([])
+  end
+
+  def test_the_filter_downcases_dedupes_and_keeps_the_contract_order
+    assert_equal %i[clusters vm_networks], Scvmm.section_names(%w[CLUSTERS vm_networks clusters])
+  end
+
+  def test_an_unknown_section_is_refused_naming_it
+    error = assert_raises(ArgumentError) { Scvmm.section_names(%i[clusters bogus]) }
+    assert_includes error.message, ':bogus'
+    assert_includes error.message, 'the sections are'
+  end
+
+  def test_the_slice_answers_only_the_named_sections_and_fills_omissions
+    sliced = Scvmm.slice_fabric({ clusters: [{ name: 'c1' }] }, %i[clusters hosts csvs])
+
+    assert_equal %i[clusters hosts csvs], sliced.keys
+    assert_equal [{ name: 'c1' }], sliced[:clusters]
+    assert_equal [], sliced[:hosts], 'an omitted list section decodes empty, never crashes'
+    assert_equal [], sliced[:csvs]
+    assert_equal({}, Scvmm.slice_fabric({}, %i[server])[:server])
+  end
+
+  # --- the answer protocol: sentinels, decode, structured failures -----------
+
+  def test_the_sentinels_map_to_the_fog_error_surface
+    error = assert_raises(Fog::Errors::NotFound) do
+      Scvmm.decode(output('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no virtual machine matches"}'))
+    end
+    assert_includes error.message, 'no virtual machine matches'
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) do
+      Scvmm.decode(output('{"fog_error": "FOG_SCVMM_REFUSED", "message": "the VMM server refused"}'))
+    end
+    assert_includes error.message, 'the VMM server refused'
+
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) do
+      Scvmm.decode(output('{"fog_error": "FOG_SCVMM_ERROR", "message": "the module would not load"}'))
+    end
+    assert_includes error.message, 'the module would not load'
+  end
+
+  def test_an_empty_undecodable_or_non_object_answer_is_a_service_error
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) { Scvmm.decode(output('')) }
+    assert_includes error.message, 'answered nothing'
+
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) { Scvmm.decode(output('not json')) }
+    assert_includes error.message, 'no decodable JSON'
+
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) { Scvmm.decode(output('[1, 2]')) }
+    assert_includes error.message, 'no decodable JSON object'
+  end
+
+  def test_the_success_answer_is_decoded_and_uncamelized
+    answer = Scvmm.decode(output('{"HostClusterId": "abc", "VirtualMachinePath": "C:\\\\VMs"}'))
+
+    assert_equal({ host_cluster_id: 'abc', virtual_machine_path: 'C:\\VMs' }, answer)
+  end
+
+  # --- the D3 lookup: either GUID resolves -----------------------------------
+
+  def test_the_lookup_matches_either_the_vm_id_or_the_scvmm_id
+    snippet = Scvmm.vm_lookup_snippet(id: GUID)
+
+    assert_includes snippet, "$_.VMId -eq '#{GUID}'"
+    assert_includes snippet, "$_.ID -eq '#{GUID}'"
+    assert_includes snippet, 'Get-SCVirtualMachine -VMMServer $script:FogVmmServer'
+  end
+
+  def test_the_lookup_quotes_a_hostile_id
+    snippet = Scvmm.vm_lookup_snippet(id: "a'b")
+
+    assert_includes snippet, "'a''b'", 'the quote doubles through PsQuote, never breaks the literal'
+  end
+
+  # --- the transport leg: one shell, structured failures ----------------------
+
+  def test_an_scvmm_read_costs_one_shell_and_rides_the_preamble
+    client = scvmm_client
+    client.exec_answer = output('{"Name": "scvmm.example.com", "ProductVersion": "10.25.0.0"}')
+
+    answer = client.run_scvmm_script(Scvmm.server_info_body(server: 'scvmm.example.com'))
+
+    assert_equal 1, client.recorded_shells.size, 'one SCVMM script is one shell'
+    script = client.recorded_shells.first[1]
+
+    assert_includes script, 'Import-Module -Name VirtualMachineManager'
+    assert_includes script, "$ProgressPreference = 'SilentlyContinue'"
+    assert_includes script, "$fogServer = 'scvmm.example.com'"
+    assert_includes script, 'Get-SCVMMServer -ComputerName $fogServer -TCPPort 8100'
+    assert_equal({ name: 'scvmm.example.com', product_version: '10.25.0.0' }, answer)
+  end
+
+  def test_a_bare_runtime_error_from_the_shell_is_wrapped_structured
+    client = scvmm_client
+    client.fault = RuntimeError.new('the link dropped')
+
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) do
+      client.run_scvmm_script(Scvmm.server_info_body(server: 'scvmm.example.com'))
+    end
+    assert_includes error.message, 'the link dropped'
+    assert_includes error.message, 'RuntimeError'
+  end
+
+  def test_a_fog_error_from_the_shell_crosses_unchanged
+    client = scvmm_client
+    client.fault = Fog::Hyperv::Errors::PSError.new(
+      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'VMM refused (0xdead)', 1), 'probe'
+    )
+
+    error = assert_raises(Fog::Hyperv::Errors::PSError) do
+      client.run_scvmm_script(Scvmm.server_info_body(server: 'scvmm.example.com'))
+    end
+    assert_includes error.message, 'VMM refused'
+  end
+end
