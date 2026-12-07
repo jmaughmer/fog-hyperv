@@ -51,12 +51,13 @@ class UnitAutoloadSurfaceTest < Minitest::Test
   # scan with groups answers one array per match even for a single group.
   def constants_defined_by(path)
     File.read(path).scan(/^\s*(?:module|class)\s+([\w:]+)/)
-          .map { |(name)| name.split('::').last }
-          .uniq
+        .map { |(name)| name.split('::').last }
+        .uniq
   end
 
   def test_keys_are_unique_within_their_scope
     pairs = registrations.map { |scope, key, _path| [scope, key] }
+
     assert_equal pairs.length, pairs.uniq.length,
                  'hyperv.rb registers one constant twice inside one scope'
   end
@@ -66,8 +67,11 @@ class UnitAutoloadSurfaceTest < Minitest::Test
       next if KNOWN_EXEMPT.key?([scope, key])
 
       file = File.expand_path("#{path}.rb", File.dirname(MAIN))
-      assert File.exist?(file), "autoload #{scope}::#{key} points at a file that does not exist: #{path}"
+
+      assert_path_exists file, "autoload #{scope}::#{key} points at a file that does not exist: #{path}"
+
       defined_names = constants_defined_by(file)
+
       assert_includes defined_names, key.to_s,
                       "autoload #{scope}::#{key} <- #{File.basename(file)} defines only #{defined_names.sort.join(', ')}"
     end
