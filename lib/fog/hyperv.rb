@@ -107,8 +107,13 @@ module Fog
     end
 
     module Utils
-      autoload :BootOrder, File.expand_path('hyperv/utils/boot_order', __dir__)
-      autoload :BootOrderAttach, File.expand_path('hyperv/utils/boot_order_attach', __dir__)
+      # BootOrder arrives in two files that share ONE module name: boot_order.rb
+      # holds the fragments every boot-order script embeds, boot_order_attach.rb
+      # reopens the module with the attach compound and calls those fragments as
+      # siblings. An autoload keyed to the second file can never fire — a
+      # reference to BootOrder loads only the first half — so the pair is
+      # required together; the attach file pulls in the shared fragments itself.
+      require 'fog/hyperv/utils/boot_order_attach'
       autoload :ClusterCapacity, File.expand_path('hyperv/utils/cluster_capacity', __dir__)
       autoload :ClusterRole, File.expand_path('hyperv/utils/cluster_role', __dir__)
       autoload :ClusterRoleFailback, File.expand_path('hyperv/utils/cluster_role_failback', __dir__)
