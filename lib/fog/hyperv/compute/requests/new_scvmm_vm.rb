@@ -267,7 +267,7 @@ class Fog::Hyperv::Compute
         args[:IPv4AddressPool] = '$fogNicV4Pool' if nic[:ipv4_address_pool]
         args[:IPv6AddressPool] = '$fogNicV6Pool' if nic[:ipv6_address_pool]
         lines << resolutions unless resolutions.empty?
-        lines << scvmm_child_call('New-SCVirtualNetworkAdapter', host: host, args: args.compact)
+        lines << scvmm_child_call('New-SCVirtualNetworkAdapter', host: nil, args: args.compact)
       end
       intent[:dvd_drives].each do |dvd|
         args = { Path: dvd[:path] && scvmm_q(dvd[:path]) }.compact
@@ -287,8 +287,12 @@ class Fog::Hyperv::Compute
       lines.join("\n")
     end
 
+    # The child's spine. The NIC child rides the JobGroup set WITHOUT -VMHost
+    # (measured: the VMHost set mandates -LogicalSwitch and NREs without it).
     def scvmm_child_call(cmdlet, host:, args:)
-      parts = ['-VMMServer $script:FogVmmServer', "-VMHost #{host}", '-JobGroup $fogJobGroup']
+      parts = ['-VMMServer $script:FogVmmServer']
+      parts << "-VMHost #{host}" if host
+      parts << '-JobGroup $fogJobGroup'
       parts.concat(args.map { |key, value| "-#{key} #{value}" })
       "#{cmdlet} #{parts.join(' ')}"
     end

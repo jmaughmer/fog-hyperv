@@ -192,7 +192,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '$fogJobGroup = [Guid]::NewGuid()'
     assert_equal 4, script.scan('-JobGroup $fogJobGroup').size,
                  'three children plus the VM create share the ONE GUID'
-    assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -VMHost'
+    # The NIC child rides the JobGroup set WITHOUT -VMHost (measured: the
+    # VMHost set mandates -LogicalSwitch and NREs on a missing one).
+    assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -JobGroup'
     assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork',
                     'the typed fabric ref resolves to a live object before composing'
     assert_includes script, '-VMNetwork $fogNicNetwork'
