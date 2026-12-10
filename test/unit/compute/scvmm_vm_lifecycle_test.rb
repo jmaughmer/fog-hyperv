@@ -345,7 +345,12 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, 'FOG_SCVMM_REFUSED'
     assert_includes script, 'Stop-SCVirtualMachine', 'a running machine is stopped first'
     assert_includes script, 'Remove-SCVirtualMachine -VM $fogVM'
-    assert_includes script, '-DeleteVirtualDisks'
+    refute_includes script, '-SkipFileRemoval', 'delete_vhd rides the live cmdlet default file removal'
+
+    answer('{"removed": true, "name": "mockvm1"}')
+    @client.remove_scvmm_vm(id: VM_ID, delete_vhd: false)
+
+    assert_includes last_script, '-SkipFileRemoval', 'false keeps the files on the live cmdlet'
 
     answer('{"removed": true, "name": "mockvm1"}')
     @client.remove_scvmm_vm(id: VM_ID, force: true)
