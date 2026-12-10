@@ -16,14 +16,15 @@ class Fog::Hyperv::Compute
     vm_templates: 'Get-SCVMTemplate', hardware_profiles: 'Get-SCHardwareProfile'
   }.freeze
 
-  # Provisional until the Phase 7 server answers: the names ride the design
-  # record and the Learn examples; a name the object lacks degrades to null,
-  # and the fixtures re-capture against the real server.
+  # The projected fields per section; a name the object lacks degrades to null.
+  # hosts/clouds ride the measured 7.2b live shape (Data.HostClusterID/
+  # Data.HostGroupID, cloud .HostGroup) as calculated properties; VmNetworkIds
+  # has no live source on SCVMM 2025 and stays a phantom null.
   SCVMM_SECTION_FIELDS = {
     clusters: %w[Id Name Description Status VirtualizationPlatform],
-    hosts: %w[Id Name ComputerName Fqdn Status MemoryCapacity CpuCapacity VirtualMachinePath HostClusterId HostGroupId],
+    hosts: %w[Id Name ComputerName Fqdn Status MemoryCapacity CpuCapacity VirtualMachinePath],
     host_groups: %w[Id Name Description Path ParentId],
-    clouds: %w[Id Name Description HostGroupIds StorageClassificationIds VmNetworkIds],
+    clouds: %w[Id Name Description StorageClassificationIds VmNetworkIds],
     storage_classifications: %w[Id Name Description],
     vm_networks: %w[Id Name Description IsolationType LogicalNetworkId LogicalNetworkName CaIpAddressPoolType PaIpAddressPoolType],
     vm_subnets: %w[Id Name VmNetworkId Subnet SubnetVlans SupportsDhcp LogicalNetworkDefinitionId],
@@ -78,6 +79,19 @@ class Fog::Hyperv::Compute
         "fqdn = #{Fog::Hyperv::Utils::PsQuote.quote(hyperv_scvmm_server)} }"
       when :clusters
         "$fogSections['clusters'] = @($fogClusters | Select-Object #{SCVMM_SECTION_FIELDS[:clusters].join(', ')})"
+      when :hosts
+        <<~PS
+          $fogSections['hosts'] = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
+            Select-Object #{SCVMM_SECTION_FIELDS[:hosts].join(', ')},
+              @{n='HostClusterId';e={$_.Data.HostClusterID}},
+              @{n='HostGroupId';e={$_.Data.HostGroupID}})
+        PS
+      when :clouds
+        <<~PS
+          $fogSections['clouds'] = @(Get-SCCloud -VMMServer $script:FogVmmServer |
+            Select-Object #{SCVMM_SECTION_FIELDS[:clouds].join(', ')},
+              @{n='HostGroupIds';e={@($_.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id })}})
+        PS
       when :csvs
         <<~PS
           $fogSections['csvs'] = @(

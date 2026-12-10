@@ -148,11 +148,10 @@ class Fog::Hyperv::Compute
       Fog::Hyperv::Utils::Scvmm.whole_number(value, option)
     end
 
-    # One shell for the whole create: the optional rating pre-step, the
-    # -JobGroup spine, every composed child, the create, the bounded poll, and
-    # the final read that answers the machine's row.
+    # One shell: template resolution, rating pre-step, -JobGroup spine, children, create, poll, answer.
     def scvmm_create_body(intent)
       [
+        scvmm_create_template_resolution(intent),
         scvmm_create_rating_prelude(intent),
         '$fogJobGroup = [Guid]::NewGuid()',
         scvmm_create_children(intent),
@@ -162,9 +161,26 @@ class Fog::Hyperv::Compute
       ].reject { |part| part.to_s.strip.empty? }.join("\n")
     end
 
-    # The blank-host pre-step: the named scope resolves the candidate hosts,
-    # Get-SCVMHostRating orders them, and the top-rated host carries the
-    # create. Phase 7 re-captures the rating cmdlet's exact surface.
+    # The -VMTemplate converter refuses a raw GUID and resolves the NAME, so the
+    # template resolves through Get-SCVMTemplate (name-or-GUID → Template object)
+    # before composing; the rating and the create ride the SAME object.
+    def scvmm_create_template_resolution(intent)
+      return '' unless intent[:set] == :new_vm_from_template
+
+      quoted = scvmm_q(intent[:vm_template])
+      <<~PS
+        $fogTemplate = @(Get-SCVMTemplate -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} }) | Select-Object -First 1
+        if ($null -eq $fogTemplate) {
+          Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::NOT_FOUND}' 'no virtual machine template matches the name or id given'
+          return
+        }
+      PS
+    end
+
+    # The blank-host pre-step: the scope resolves candidates by the LIVE identity
+    # shape and Get-SCVMHostRating ranks them. No bare rating set exists — the
+    # template rating is NewVMHostsTemplate; a no-template source is refused.
     def scvmm_create_rating_prelude(intent)
       return '' unless scvmm_create_rating?(intent)
 
@@ -175,7 +191,11 @@ class Fog::Hyperv::Compute
           Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::NOT_FOUND}' 'no virtual machine host matches the placement scope'
           return
         }
-        $fogHost = @($fogCandidates | Get-SCVMHostRating -VMMServer $script:FogVmmServer) | Select-Object -First 1
+        #{scvmm_rating_call(intent)}
+        if ($null -eq $fogHost) {
+          Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::NOT_FOUND}' 'no host rated suitable for the placement scope'
+          return
+        }
       PS
     end
 
@@ -183,13 +203,16 @@ class Fog::Hyperv::Compute
       HOST_DEPLOYED_SETS.include?(intent[:set]) && intent[:vm_host].to_s.strip.empty?
     end
 
+    # The scopes ride the LIVE identity shape: cloud .HostGroup (a list) vs host
+    # Data.HostGroupID — no HostGroupIds/HostGroupId properties exist.
     def scvmm_cloud_scope(cloud)
       quoted = scvmm_q(cloud)
       <<~PS
         $fogCloud = Get-SCCloud -VMMServer $script:FogVmmServer |
           Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        $fogCloudGroupIds = @($fogCloud.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id })
         $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
-          Where-Object { $null -ne $fogCloud -and $fogCloud.HostGroupIds -contains $_.HostGroupId })
+          Where-Object { $null -ne $fogCloud -and $null -ne $_.Data -and $fogCloudGroupIds -contains $_.Data.HostGroupID })
       PS
     end
 
@@ -199,8 +222,31 @@ class Fog::Hyperv::Compute
         $fogGroup = Get-SCVMHostGroup -VMMServer $script:FogVmmServer |
           Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
         $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
-          Where-Object { $null -ne $fogGroup -and $_.HostGroupId -eq $fogGroup.Id })
+          Where-Object { $null -ne $fogGroup -and $null -ne $_.Data -and $_.Data.HostGroupID -eq $fogGroup.Id })
       PS
+    end
+
+    # The template rating is NewVMHostsTemplate over the scoped candidates, ranked and topped.
+    def scvmm_rating_call(intent)
+      return scvmm_rating_refusal unless intent[:vm_template]
+
+      <<~PS
+        $fogHost = @(Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates -VMTemplate $fogTemplate -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{scvmm_q(intent[:name])}) |
+          Sort-Object Rating -Descending |
+          Select-Object -First 1
+      PS
+    end
+
+    def scvmm_rating_refusal
+      <<~PS
+        Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' 'host rating requires a template source: Get-SCVMHostRating has no bare parameter set on this surface'
+        return
+      PS
+    end
+
+    def scvmm_rating_disk_gb(intent)
+      bytes = Array(intent[:hard_drives]).sum { |disk| Fog::Hyperv::Utils::Scvmm.whole_number(disk[:size], 'hard drive size').to_i }
+      (bytes / 1_000_000_000.0).ceil.clamp(1, 65_535)
     end
 
     # Every child rides the VMHost composition set: the -VMMServer/-VMHost/
@@ -281,7 +327,7 @@ class Fog::Hyperv::Compute
       host = scvmm_create_host_expression(intent)
       case intent[:set]
       when :new_vm_from_template
-        args[:VMTemplate] = scvmm_q(intent[:vm_template])
+        args[:VMTemplate] = '$fogTemplate'
         args[:VMHost] = host
         args[:Path] = scvmm_q(intent[:path])
       when :new_vm_from_vm_cloud
@@ -322,7 +368,9 @@ class Fog::Hyperv::Compute
     # completion only on a terminal state — a still-running job at the
     # deadline answers completed:false for the plugin's handoff. The deadline
     # comparison rides a variable, never a parenthesised condition: the
-    # if-condition scanner reads a closing paren as the condition's end.
+    # if-condition scanner reads a closing paren as the condition's end. A failed
+    # re-read is "still running": one transient early-window TaskUIState read must
+    # not abort a progressing create (the plugin's job-wait rescue, mirrored).
     def scvmm_create_poll(intent)
       <<~PS
         $fogDeadline = (Get-Date).AddSeconds(#{intent[:job_timeout]})
@@ -331,7 +379,12 @@ class Fog::Hyperv::Compute
           $fogNow = Get-Date
           break if $fogNow -ge $fogDeadline
           Start-Sleep -Milliseconds 500
-          $fogJob = Get-SCJob -Id $fogJob.Id -VMMServer $script:FogVmmServer
+          try {
+            $fogRead = Get-SCJob -Id $fogJob.Id -VMMServer $script:FogVmmServer -ErrorAction Stop
+            if ($null -ne $fogRead) { $fogJob = $fogRead }
+          } catch {
+            # A transient read failure keeps the last known row and polls on.
+          }
         }
         $fogCompleted = $null -ne $fogJob -and $fogJob.Status -match 'Completed|Failed|Cancelled'
       PS

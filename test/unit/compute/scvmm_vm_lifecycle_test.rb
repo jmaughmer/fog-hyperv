@@ -146,16 +146,32 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_empty @client.recorded_shells
   end
 
-  def test_the_blank_host_under_a_named_scope_runs_the_rating_pre_step
+  def test_the_blank_host_under_a_named_scope_rides_the_template_rating
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs',
+                         vm_template: 'lab-golden-template')
+    script = last_script
+
+    assert_includes script, 'Get-SCCloud'
+    assert_includes script, 'Get-SCVMTemplate', 'the template is resolved before the rating'
+    assert_includes script, 'Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates',
+                    'the measured rating set ranks the scoped candidates'
+    assert_includes script, '-VMTemplate $fogTemplate', 'the rating rides the resolved template object'
+    assert_includes script, 'Sort-Object Rating -Descending', 'the top-rated host wins'
+    assert_includes script, '$fogHost.Name', 'the create rides the resolved host'
+    refute_includes script, "-VMHost 'node1", 'no literal host was named'
+  end
+
+  def test_a_blank_host_rating_with_no_template_source_is_refused
     answer('{"vm": null, "job": null, "completed": false}')
 
     @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs')
     script = last_script
 
     assert_includes script, 'Get-SCCloud'
-    assert_includes script, 'Get-SCVMHostRating'
-    assert_includes script, '$fogHost.Name', 'the create rides the resolved host'
-    refute_includes script, "-VMHost 'node1", 'no literal host was named'
+    assert_includes script, Fog::Hyperv::Utils::Scvmm::REFUSED, 'the bare rating is refused, not guessed'
+    refute_includes script, 'Sort-Object Rating', 'no unbindable rating call is composed'
   end
 
   def test_the_compound_create_composes_children_under_one_job_group_guid
@@ -180,7 +196,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '-VMNetwork \'lab-vlan-network\''
     assert_includes script, 'New-SCVirtualDiskDrive'
     assert_includes script, 'New-SCVirtualDVDDrive'
-    assert_includes script, '-VMTemplate \'lab-golden-template\''
+    assert_includes script, 'Get-SCVMTemplate', 'the template is resolved name-or-GUID before composing'
+    assert_includes script, '-VMTemplate $fogTemplate', 'the create rides the resolved template object'
+    refute_includes script, "-VMTemplate 'lab-golden-template'", 'a raw template ref never reaches -VMTemplate'
     assert_includes script, '-RunAsynchronously'
     assert_includes script, "-JobVariable 'fogJob'"
     assert_includes script, 'Start-Sleep', 'the sync poll is bounded in-script'
