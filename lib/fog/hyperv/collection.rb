@@ -3,6 +3,17 @@
 module Fog::Hyperv
   # Expanded Fog::Collection with Hyper-V specific configuration
   class Collection < Fog::Collection
+    # The SCVMM display summary answers the collection reads that have an
+    # SCVMM counterpart — the direct requests dial a WinRM endpoint an SCVMM
+    # client is not admitted to (the admission guard refuses), and the
+    # machine's own row rides the same display read. Fail-open: an unanswered
+    # display read answers empty, never dials.
+    SCVMM_DISPLAY_SECTIONS = {
+      get_vm_network_adapter: :network_adapters,
+      get_vm_hard_disk_drive: :hard_drives,
+      get_vm_dvd_drive: :dvd_drives
+    }.freeze
+
     # Define the service request that is used to retrieve data for this collection
     def self.get_method(method = nil)
       @get_method ||= method
@@ -28,7 +39,7 @@ module Fog::Hyperv
     def all(filters = {})
       requires(*self.class.requires)
 
-      data = service.send(method, **search_attributes, **filters)
+      data = scvmm_display_rows(filters) || service.send(method, **search_attributes, **filters)
       data ||= []
       # Hyper-V will either return an array or a single value depending on the number of entries found
       data = [data].flatten
@@ -41,7 +52,7 @@ module Fog::Hyperv
 
     # Get a specific instance in the collection
     def get(**filters)
-      data = [service.send(method, **search_attributes, **filters)].flatten.first
+      data = [scvmm_display_rows(filters) || service.send(method, **search_attributes, **filters)].flatten.first
       # An empty answer means the thing is not there. Passing it on to new merged nil
       # into the creation attributes, which is a TypeError out of what is really a
       # miss, and callers such as ForemanHyperv::Hyperv#destroy_vm already rescue
@@ -83,6 +94,33 @@ module Fog::Hyperv
     end
 
     private
+
+    # The SCVMM-mode collection read: the display summary's section for this
+    # collection's request, filtered the way a named get would be. nil answers
+    # "not an SCVMM collection read" and the direct request runs.
+    def scvmm_display_rows(filters)
+      section = SCVMM_DISPLAY_SECTIONS[method]
+      return nil unless section && @vm&.service&.scvmm?
+
+      reply = begin
+        @vm.service.get_scvmm_vm_display_summary(id: @vm.id)
+      rescue StandardError
+        nil
+      end
+      rows = reply.nil? ? [] : Array(reply[section])
+      filter_scvmm_rows(rows, filters)
+    end
+
+    def filter_scvmm_rows(rows, filters)
+      by_id = filters[:_by_id].to_s
+      by_name = filters[:name].to_s
+      return rows if by_id.empty? && by_name.empty?
+
+      rows.select do |row|
+        (by_id.empty? || row[:id].to_s.casecmp(by_id).zero?) &&
+          (by_name.empty? || row[:name].to_s.casecmp(by_name).zero?)
+      end
+    end
 
     def method
       self.class.get_method

@@ -185,6 +185,46 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     refute faulty.load_display_summary!, 'a failed display read never kills the page'
   end
 
+  # --- the collection dispatch: the display summary answers, the direct request never dials ---
+
+  def test_the_scvmm_collection_reads_answer_from_the_display_summary
+    vm = server
+
+    adapters = vm.network_adapters.all
+
+    assert_equal 1, adapters.size
+    assert_equal NIC_ID, adapters.first.id, 'the display summary section answers the collection'
+    assert_equal '00-15-5D-B4-DC-01-23', adapters.first.mac_address
+    assert_equal 1, vm.hard_drives.all.size
+    assert_equal 1, vm.dvd_drives.all.size
+  end
+
+  def test_the_scvmm_collection_read_fails_open_when_the_display_read_fails
+    faulty = FaultyScvmmService.new
+    vm = Fog::Hyperv::Compute::Server.new(service: faulty, id: VM_ID)
+    adapters = Fog::Hyperv::Compute::NetworkAdapters.new(service: faulty, vm: vm)
+
+    assert_empty adapters.all, 'an unanswered display read answers empty — it never dials the direct request'
+  end
+
+  # --- the listing dispatch: get_vm rides the central SCVMM read ----------------------
+
+  def test_the_scvmm_listing_answers_the_central_read_and_filters_by_either_guid
+    listed = @client.servers.all
+
+    assert_equal %w[mockvm1 mock-stored-vm], listed.map(&:name)
+    assert_nil listed.last.id, 'the stored machine rides the D3 shape'
+    assert_equal STORED_ID, listed.last.scvmm_id
+
+    single = @client.get_vm(id: STORED_ID)
+
+    assert_equal 'mock-stored-vm', single[:name], 'the id filter matches the SCVMM ID (D3)'
+
+    named = @client.get_vm(name: 'mockvm1')
+
+    assert_equal VM_ID, named[:id]
+  end
+
   # --- the NetworkAdapter dispatch ------------------------------------------------
 
   def test_the_scvmm_client_routes_adapter_crud_through_the_scvmm_requests
