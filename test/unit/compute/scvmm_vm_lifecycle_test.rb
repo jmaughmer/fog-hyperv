@@ -315,8 +315,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_equal 8192 * 1_048_576, row[:memory_startup]
     # The whole Set line: the named change rides, and no unnamed parameter
     # does — the preamble's own `-Name VirtualMachineManager` is not the
-    # edit's, so the assertion is the line, not a bare substring.
-    assert_includes script, '$fogVM | Set-SCVirtualMachine -VMMServer $script:FogVmmServer -MemoryMB 8192'
+    # edit's, so the assertion is the line, not a bare substring. The
+    # mutating verbs carry no -VMMServer (measured); the line proves it.
+    assert_includes script, '$null = Set-SCVirtualMachine -VM $fogVM -MemoryMB 8192'
     refute_includes script, '-Description'
   end
 
@@ -352,7 +353,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     @client.remove_scvmm_vm(id: VM_ID, delete_vhd: true)
     script = last_script
 
-    assert_includes script, '$fogVM.HasCheckpoints -and $true'
+    assert_includes script, '@($fogVM.VMCheckpoints).Count -gt 0 -and $true'
     assert_includes script, 'FOG_SCVMM_REFUSED'
     assert_includes script, 'Stop-SCVirtualMachine', 'a running machine is stopped first'
     assert_includes script, 'Remove-SCVirtualMachine -VM $fogVM'
@@ -366,7 +367,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     answer('{"removed": true, "name": "mockvm1"}')
     @client.remove_scvmm_vm(id: VM_ID, force: true)
 
-    assert_includes last_script, '$fogVM.HasCheckpoints -and $false'
+    assert_includes last_script, '@($fogVM.VMCheckpoints).Count -gt 0 -and $false'
   end
 
   def test_the_refresh_reads_the_machine_and_answers_the_mapped_row

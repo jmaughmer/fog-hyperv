@@ -28,8 +28,13 @@ module Fog::Hyperv::Utils::Scvmm
   # design record names for the field mapping, and the child rows the display
   # summary rides. A library-stored machine's VMId is null until placement —
   # it resolves through ID only (the D3 async window).
-  SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, Status, Memory, CPUCount, Generation, ' \
-                    'IsHighlyAvailable, Location, CloudId, HostClusterName, HasCheckpoints'
+  # Status rides its name and HasCheckpoints derives from VMCheckpoints —
+  # the live object exposes neither as a raw property (measured).
+  SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
+                    "@{Name='Status';Expression={[string]$_.Status}}, " \
+                    'Memory, CPUCount, Generation, ' \
+                    'IsHighlyAvailable, Location, CloudId, HostClusterName, ' \
+                    "@{Name='HasCheckpoints';Expression={@($_.VMCheckpoints | Where-Object { $_ }).Count -gt 0}}"
   SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, VMNetworkId, VMNetworkName, VMSubnetId, VMSubnetName, ' \
                          'LogicalSwitchId, LogicalSwitchName, PortClassificationId, PortClassificationName, ' \
                          'MACAddress, MACAddressType, MACAddressPoolId, ' \
@@ -281,7 +286,7 @@ module Fog::Hyperv::Utils::Scvmm
     # fail-open shape as the fabric's empty sections — so an unexpected Phase 7
     # value never crashes a model merge.
     VM_STATE_MAP = {
-      'running' => :Running, 'off' => :Off, 'stopped' => :Off,
+      'running' => :Running, 'off' => :Off, 'stopped' => :Off, 'poweroff' => :Off,
       'starting' => :Starting, 'stopping' => :Stopping,
       'paused' => :Paused, 'saved' => :Saved
     }.freeze
@@ -350,7 +355,7 @@ module Fog::Hyperv::Utils::Scvmm
     def power_verb_body(id:, verb:, verdict:)
       <<~PS
         #{require_vm_snippet(id: id)}
-        $null = #{verb} -VM $fogVM -VMMServer $script:FogVmmServer
+        $null = #{verb} -VM $fogVM
         $fogOut = [PSCustomObject]@{ #{verdict} = $true }
         Fog-ScvmmJson $fogOut
       PS

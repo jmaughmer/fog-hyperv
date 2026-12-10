@@ -6,6 +6,8 @@ class Fog::Hyperv::Compute
     # machine carries checkpoints and the caller has not forced, a running
     # machine is stopped first, and the removal releases the cluster role,
     # the VHDs, and the Static MAC/IP pool grants with it.
+    # The guard derives from VMCheckpoints (the object has no HasCheckpoints)
+    # and the mutating verbs carry no -VMMServer (measured).
     # @param force [Boolean] remove a machine that carries checkpoints too
     # @param delete_vhd [Boolean] take the disks (false keeps them; the live cmdlet removes files by DEFAULT)
     # @return [Hash] the removal verdict
@@ -13,14 +15,14 @@ class Fog::Hyperv::Compute
       scvmm = Fog::Hyperv::Utils::Scvmm
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id)}
-        if ($fogVM.HasCheckpoints -and #{force ? '$false' : '$true'}) {
+        if (@($fogVM.VMCheckpoints).Count -gt 0 -and #{force ? '$false' : '$true'}) {
           Fog-ScvmmSentinel '#{scvmm::REFUSED}' "the virtual machine carries checkpoints; force the removal or take the checkpoints first"
           return
         }
         if ($fogVM.Status -match 'Running|Starting') {
-          $null = Stop-SCVirtualMachine -VM $fogVM -VMMServer $script:FogVmmServer
+          $null = Stop-SCVirtualMachine -VM $fogVM
         }
-        $null = Remove-SCVirtualMachine -VM $fogVM -VMMServer $script:FogVmmServer#{' -SkipFileRemoval' unless delete_vhd}
+        $null = Remove-SCVirtualMachine -VM $fogVM#{' -SkipFileRemoval' unless delete_vhd}
         $fogOut = [PSCustomObject]@{ removed = $true; name = $fogVM.Name }
         Fog-ScvmmJson $fogOut
       PS

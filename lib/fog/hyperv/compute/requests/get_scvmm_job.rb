@@ -6,6 +6,7 @@ class Fog::Hyperv::Compute
     # create's job row — status included — so the plugin's ScvmmJobWait can
     # reconcile scvmm_id → VMId without a second compound. A miss raises
     # Fog::Errors::NotFound through the sentinel.
+    # The Status rides the enum NAME — SCVMM serializes enums as integers.
     # @param id [String] the SCVMM job GUID
     # @return [Hash] the job row
     def get_scvmm_job(id:)
@@ -17,7 +18,7 @@ class Fog::Hyperv::Compute
           Fog-ScvmmSentinel '#{scvmm::NOT_FOUND}' "no job matches #{quoted}"
           return
         }
-        $fogOut = [PSCustomObject]@{ job = $fogJob | Select-Object Id, Name, Status }
+        $fogOut = [PSCustomObject]@{ job = $fogJob | Select-Object Id, Name, @{Name='Status';Expression={ "$($_.Status)" }} }
         Fog-ScvmmJson $fogOut
       PS
       run_scvmm_script(body)[:job]

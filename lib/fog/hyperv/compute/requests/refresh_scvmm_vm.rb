@@ -11,7 +11,7 @@ class Fog::Hyperv::Compute
       scvmm = Fog::Hyperv::Utils::Scvmm
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id)}
-        $null = Read-SCVirtualMachine -VM $fogVM -VMMServer $script:FogVmmServer
+        $null = Read-SCVirtualMachine -VM $fogVM
         #{scvmm.vm_lookup_snippet(id: id)}
         $fogOut = [PSCustomObject]@{ vm = $fogVM | Select-Object #{scvmm::SCVMM_VM_FIELDS} }
         Fog-ScvmmJson $fogOut
