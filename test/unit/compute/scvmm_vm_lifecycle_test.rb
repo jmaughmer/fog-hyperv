@@ -16,7 +16,7 @@ require_relative '../../support/winrm_budget_helper'
 
 # The VM lifecycle requests' contract: the D3 lookup (either GUID, one shell,
 # a miss as NotFound), the compound show read, the eleven-set create branching
-# with the -JobGroup child composition and the bounded sync poll, the
+# with the -JobGroup child composition and the immediate handoff answer, the
 # edit/power/refresh verbs, and the job read — every op at its declared shell
 # budget on the recording client, every interpolated value PsQuote-quoted,
 # zero Add-Type in every composed script.
@@ -117,7 +117,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, 'Add-Type'
   end
 
-  # --- the compound create: branching, JobGroup children, bounded poll ---------
+  # --- the compound create: branching, JobGroup children, the immediate handoff answer ---
 
   def test_a_blank_name_is_refused_before_any_wire
     error = assert_raises(ArgumentError) { @client.new_scvmm_vm(name: '  ') }
@@ -201,8 +201,10 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, "-VMTemplate 'lab-golden-template'", 'a raw template ref never reaches -VMTemplate'
     assert_includes script, '-RunAsynchronously'
     assert_includes script, "-JobVariable 'fogJob'"
-    assert_includes script, 'Start-Sleep', 'the sync poll is bounded in-script'
-    assert_includes script, '(Get-Date).AddSeconds(45)', 'the default window is the contract default'
+    refute_includes script, 'Start-Sleep', 'the create answers immediately — no in-window wait'
+    refute_includes script, '$fogJob.Status', 'an in-window job-status read kills the process (measured)'
+    refute_includes script, 'Get-SCJob', 'the job wait belongs to the plugin handoff'
+    assert_includes script, 'completed = $false'
     assert_includes script, '$_.Name -eq', 'the final read resolves the machine by name'
     refute_includes script, 'Add-Type'
   end
@@ -259,14 +261,19 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert reply[:completed]
   end
 
-  def test_a_job_still_running_at_the_deadline_answers_completed_false
-    answer('{"vm": null, "job": {"Id": "c3f8091a", "Status": "Running"}, "completed": false}')
+  def test_the_create_answers_immediately_with_the_job_id_for_the_handoff
+    answer(<<~JSON)
+      {"vm": {"VMId": "#{VM_ID}"}, "job": {"Id": "c3f8091a"}, "completed": false}
+    JSON
 
     reply = @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs', job_timeout: 10)
 
     refute reply[:completed], 'the ScvmmJobWait handoff shape'
-    assert_equal 'Running', reply[:job][:status]
-    assert_includes last_script, '(Get-Date).AddSeconds(10)'
+    assert_equal VM_ID, reply[:vm][:id]
+    assert_equal 'c3f8091a', reply[:job][:id]
+    refute_includes last_script, 'Start-Sleep', 'the measured wire kills any in-window wait'
+    refute_includes last_script, 'Get-SCJob', 'the job read belongs to the handoff'
+    refute_includes last_script, '(Get-Date)', 'no window is composed from the setting anymore'
   end
 
   def test_a_non_whole_job_timeout_is_refused_verbatim

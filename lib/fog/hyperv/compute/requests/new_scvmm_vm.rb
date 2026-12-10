@@ -3,7 +3,7 @@
 class Fog::Hyperv::Compute
   class Real
     # The compound create is ONE surface the probe gates: the intent
-    # branching, the set precedence, the JobGroup children, and the poll
+    # branching, the set precedence, the JobGroup children, and the
     # handoff all read against one another — splitting them across files
     # would separate the contract from its only caller.
     # rubocop:disable Metrics/ClassLength
@@ -13,12 +13,9 @@ class Fog::Hyperv::Compute
     # -Name/-VMTemplate/-VMHost/-Path, host-deployed sets mandatory
     # -VMHost/-Path, library-stored rides -LibraryServer/-SharePath. The
     # children compose under ONE -JobGroup GUID just before the VM; the create
-    # rides -RunAsynchronously -JobVariable; the sync poll is bounded — an
-    # unfinished job answers completed:false with its row, the ScvmmJobWait
-    # handoff. A blank vm_host under a named cloud/host group runs the
-    # Get-SCVMHostRating pre-step that resolves the host first.
-    # @return [Hash] vm (the mapped row, nil while unplaced), job (nil when
-    #   the seam never captured one), completed (a terminal job state reached)
+    # rides -RunAsynchronously -JobVariable; the answer is immediate — job rides its Id alone, completed false, the handoff owns the wait.
+    # @note A measured in-window job-status read kills the process — the immediate answer is the fix; an in-script poll must not return.
+    # @return [Hash] vm (mapped row; nil while unplaced), job (nil or the Id alone), completed (always false — the handoff answers the wait)
     # rubocop:disable Metrics/ParameterLists,Naming/MethodParameterName -- the wire contract names every parameter
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
                      vm_template: nil, vm: nil, virtual_hard_disk: nil, vm_configuration: nil,
@@ -35,7 +32,7 @@ class Fog::Hyperv::Compute
         memory: memory, cpu_count: cpu_count, network_adapters: network_adapters,
         hard_drives: hard_drives, dvd_drives: dvd_drives
       )
-      intent[:job_timeout] = scvmm_job_timeout(job_timeout)
+      scvmm_job_timeout(job_timeout)
       reply = run_scvmm_script(scvmm_create_body(intent))
       {
         vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm]),
@@ -128,8 +125,7 @@ class Fog::Hyperv::Compute
                            'the NIC and disk requests'
     end
 
-    # The bounded window: a whole number of seconds, refused verbatim when it
-    # is not one — the poll deadline IS the ScvmmJobWait handoff boundary.
+    # @note Validated pre-wire (the plugin's contract passes it) but composing no window — the ScvmmJobWait handoff owns the wait.
     def scvmm_job_timeout(job_timeout)
       seconds =
         case job_timeout
@@ -148,7 +144,7 @@ class Fog::Hyperv::Compute
       Fog::Hyperv::Utils::Scvmm.whole_number(value, option)
     end
 
-    # One shell: template resolution, rating pre-step, -JobGroup spine, children, create, poll, answer.
+    # One shell: template resolution, rating pre-step, -JobGroup spine, children, create, answer.
     def scvmm_create_body(intent)
       [
         scvmm_create_template_resolution(intent),
@@ -156,7 +152,6 @@ class Fog::Hyperv::Compute
         '$fogJobGroup = [Guid]::NewGuid()',
         scvmm_create_children(intent),
         scvmm_create_call(intent),
-        scvmm_create_poll(intent),
         scvmm_create_answer(intent)
       ].reject { |part| part.to_s.strip.empty? }.join("\n")
     end
@@ -363,33 +358,6 @@ class Fog::Hyperv::Compute
       end
     end
 
-    # The bounded sync window: poll the job's own status server-side (the
-    # refreshed job row, never the shell), break at the deadline, and mark
-    # completion only on a terminal state — a still-running job at the
-    # deadline answers completed:false for the plugin's handoff. The deadline
-    # comparison rides a variable, never a parenthesised condition: the
-    # if-condition scanner reads a closing paren as the condition's end. A failed
-    # re-read is "still running": one transient early-window TaskUIState read must
-    # not abort a progressing create (the plugin's job-wait rescue, mirrored).
-    def scvmm_create_poll(intent)
-      <<~PS
-        $fogDeadline = (Get-Date).AddSeconds(#{intent[:job_timeout]})
-        while ($null -ne $fogJob) {
-          break if $fogJob.Status -match 'Completed|Failed|Cancelled'
-          $fogNow = Get-Date
-          break if $fogNow -ge $fogDeadline
-          Start-Sleep -Milliseconds 500
-          try {
-            $fogRead = Get-SCJob -Id $fogJob.Id -VMMServer $script:FogVmmServer -ErrorAction Stop
-            if ($null -ne $fogRead) { $fogJob = $fogRead }
-          } catch {
-            # A transient read failure keeps the last known row and polls on.
-          }
-        }
-        $fogCompleted = $null -ne $fogJob -and $fogJob.Status -match 'Completed|Failed|Cancelled'
-      PS
-    end
-
     # The final read: the created machine by name — the host-deployed sets
     # have materialized its VMId by now; a stored machine still unplaced
     # answers its row with a null VMId (the D3 async window).
@@ -399,8 +367,8 @@ class Fog::Hyperv::Compute
           Where-Object { $_.Name -eq #{scvmm_q(intent[:name])} }) | Select-Object -First 1
         $fogOut = [PSCustomObject]@{
           vm = $(if ($fogVM) { $fogVM | Select-Object #{Fog::Hyperv::Utils::Scvmm::SCVMM_VM_FIELDS} } else { $null })
-          job = $(if ($fogJob) { $fogJob | Select-Object Id, Name, Status } else { $null })
-          completed = $fogCompleted
+          job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
+          completed = $false
         }
         Fog-ScvmmJson $fogOut
       PS
