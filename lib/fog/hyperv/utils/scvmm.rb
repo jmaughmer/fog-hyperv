@@ -40,7 +40,10 @@ module Fog::Hyperv::Utils::Scvmm
                          'MACAddress, MACAddressType, MACAddressPoolId, ' \
                          'IPV4AddressPoolId, IPV4Addresses, IPV6AddressPoolId, IPV6Addresses, ' \
                          'VlanEnabled, VlanID, IsConnected'
-  SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, Size'
+  # Measured: the drive carries no Path/Size/ControllerType — Path/Size compute via the VirtualHardDisk join; ControllerType: input only.
+  SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ' \
+                      "@{Name='Path';Expression={ \"$($_.VirtualHardDisk.Location)\" }}, " \
+                      "@{Name='Size';Expression={ $_.VirtualHardDisk.Size }}"
   SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
 
   # The sentinel protocol: a script answers a JSON object whose fog_error key

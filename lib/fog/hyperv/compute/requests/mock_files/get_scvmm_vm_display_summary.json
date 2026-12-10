@@ -31,7 +31,9 @@
       "MACAddressType": "Static",
       "MACAddressPoolId": "3ae1f2a3-b4c5-4d6e-7f80-91a2b3c4d5e6",
       "IPV4AddressPoolId": "4bf2a3b4-c5d6-4e7f-8091-a2b3c4d5e6f7",
-      "IPV4Addresses": ["192.0.2.55"],
+      "IPV4Addresses": [
+        "192.0.2.55"
+      ],
       "IPV6AddressPoolId": null,
       "IPV6Addresses": [],
       "VlanEnabled": true,
@@ -46,7 +48,6 @@
       "Name": "mockvm1-disk1",
       "Bus": 0,
       "Lun": 0,
-      "ControllerType": "IDE",
       "Path": "C:\\ClusterStorage\\Volume1\\VirtualHardDisks\\mockvm1.vhdx",
       "Size": 128849018880
     }

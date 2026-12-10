@@ -4,7 +4,6 @@
   "Name": "mockvm1-disk1",
   "Bus": 0,
   "Lun": 0,
-  "ControllerType": "IDE",
   "Path": "C:\\ClusterStorage\\Volume1\\VirtualHardDisks\\mockvm1.vhdx",
   "Size": 257698037760
 }
