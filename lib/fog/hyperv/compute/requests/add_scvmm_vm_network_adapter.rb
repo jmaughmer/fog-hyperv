@@ -18,6 +18,7 @@ class Fog::Hyperv::Compute
         port_classification: port_classification, vlans_enabled: vlans_enabled, vlan_id: vlan_id,
         mac_address: mac_address, mac_address_type: mac_address_type
       )
+      parts << '-Synthetic' # a Generation-2 machine refuses the default NIC type
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id)}
         #{scvmm.nic_object_resolutions(vm_network: vm_network, vm_subnet: vm_subnet,

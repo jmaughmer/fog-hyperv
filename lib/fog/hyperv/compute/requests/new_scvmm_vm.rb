@@ -266,6 +266,7 @@ class Fog::Hyperv::Compute
         args[:PortClassification] = '$fogNicPort' if nic[:port_classification]
         args[:IPv4AddressPool] = '$fogNicV4Pool' if nic[:ipv4_address_pool]
         args[:IPv6AddressPool] = '$fogNicV6Pool' if nic[:ipv6_address_pool]
+        args[:Synthetic] = true # a Generation-2 machine refuses the default NIC type
         lines << resolutions unless resolutions.empty?
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter', host: nil, args: args.compact)
       end
@@ -293,7 +294,7 @@ class Fog::Hyperv::Compute
       parts = ['-VMMServer $script:FogVmmServer']
       parts << "-VMHost #{host}" if host
       parts << '-JobGroup $fogJobGroup'
-      parts.concat(args.map { |key, value| "-#{key} #{value}" })
+      parts.concat(args.map { |key, value| value == true ? "-#{key}" : "-#{key} #{value}" })
       "#{cmdlet} #{parts.join(' ')}"
     end
 

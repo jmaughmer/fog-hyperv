@@ -198,6 +198,8 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork',
                     'the typed fabric ref resolves to a live object before composing'
     assert_includes script, '-VMNetwork $fogNicNetwork'
+    assert_includes script, '-VMSubnet $fogNicSubnet -Synthetic',
+                    'the NIC child rides the synthetic switch (Gen-2 refuses the default)'
     assert_includes script, 'New-SCVirtualDiskDrive'
     assert_includes script, 'New-SCVirtualDVDDrive'
     assert_includes script, 'Get-SCVMTemplate', 'the template is resolved name-or-GUID before composing'

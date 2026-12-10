@@ -65,7 +65,8 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert_includes script, '-VMSubnet $fogNicSubnet'
     assert_includes script, 'no VM network matches the name or id given'
     assert_includes script, '-VLanEnabled $true'
-    assert_includes script, '-VLanID 100'
+    assert_includes script, '-VLanID 100 -Synthetic',
+                    'the add verb rides the synthetic switch (Gen-2 refuses the default)'
     refute_includes script, '-LogicalNetwork'
     refute_includes script, 'Add-Type'
   end
@@ -91,6 +92,7 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert_includes script, 'Get-SCVirtualNetworkAdapter -VM $fogVM'
     assert_includes script, '$fogNic | Set-SCVirtualNetworkAdapter'
     assert_includes script, 'Select-Object'
+    refute_includes script, '-Synthetic', 'the set edits an existing adapter; it never re-types it'
   end
 
   def test_the_remove_costs_one_shell_and_answers_the_verdict
