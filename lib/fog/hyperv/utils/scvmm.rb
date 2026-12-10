@@ -336,6 +336,14 @@ module Fog::Hyperv::Utils::Scvmm
       }
     end
 
+    # The create answer's row: `:id` carries the D3 wire identity (VMId, or
+    # the SCVMM `ID` while unplaced) so the consumer's uuid is never blank.
+    def create_vm_row(row)
+      mapped = vm_row(row)
+      mapped[:id] = mapped[:id].presence || mapped[:scvmm_id]
+      mapped
+    end
+
     # The power-verb envelope the start/stop/restart requests share: resolve
     # the machine (the D3 rule), run the verb — suppress whatever it emits so
     # the answer stream stays ONE JSON object — and answer the verdict.

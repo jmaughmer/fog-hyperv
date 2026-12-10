@@ -276,6 +276,17 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes last_script, '(Get-Date)', 'no window is composed from the setting anymore'
   end
 
+  def test_the_create_answer_falls_back_to_the_scvmm_id_while_the_machine_is_unplaced
+    answer(<<~JSON)
+      {"vm": {"VMId": null, "ID": "#{SCVMM_ID}"}, "job": {"Id": "c3f8091a"}, "completed": false}
+    JSON
+
+    reply = @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs')
+
+    assert_equal SCVMM_ID, reply[:vm][:id], 'the immediate answer can read the machine before the VMId materializes'
+    assert_equal SCVMM_ID, reply[:vm][:scvmm_id]
+  end
+
   def test_a_non_whole_job_timeout_is_refused_verbatim
     error = assert_raises(ArgumentError) do
       @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs', job_timeout: 4.5)

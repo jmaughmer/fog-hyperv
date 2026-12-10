@@ -15,7 +15,7 @@ class Fog::Hyperv::Compute
     # children compose under ONE -JobGroup GUID just before the VM; the create
     # rides -RunAsynchronously -JobVariable; the answer is immediate — job rides its Id alone, completed false, the handoff owns the wait.
     # @note A measured in-window job-status read kills the process — the immediate answer is the fix; an in-script poll must not return.
-    # @return [Hash] vm (mapped row; nil while unplaced), job (nil or the Id alone), completed (always false — the handoff answers the wait)
+    # @return [Hash] vm (mapped row, :id = the D3 wire identity; nil while unplaced), job (Id alone or nil), completed (always false)
     # rubocop:disable Metrics/ParameterLists,Naming/MethodParameterName -- the wire contract names every parameter
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
                      vm_template: nil, vm: nil, virtual_hard_disk: nil, vm_configuration: nil,
@@ -35,7 +35,7 @@ class Fog::Hyperv::Compute
       scvmm_job_timeout(job_timeout)
       reply = run_scvmm_script(scvmm_create_body(intent))
       {
-        vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm]),
+        vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.create_vm_row(reply[:vm]),
         job: reply[:job],
         completed: reply[:completed]
       }
@@ -382,7 +382,7 @@ class Fog::Hyperv::Compute
     # VM row — the create path reads it with no machine behind the client.
     def new_scvmm_vm(**_args)
       reply = handle_mock_response(_method: 'new_scvmm_vm')
-      reply[:vm] = Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm]) if reply[:vm]
+      reply[:vm] = Fog::Hyperv::Utils::Scvmm.create_vm_row(reply[:vm]) if reply[:vm]
       reply
     end
   end

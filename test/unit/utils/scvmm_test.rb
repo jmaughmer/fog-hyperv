@@ -323,6 +323,20 @@ class UnitScvmmTest < Minitest::Test
     assert_nil Scvmm.vm_state('NoContact')
   end
 
+  def test_the_create_row_applies_the_wire_identity_while_unplaced
+    unplaced = Scvmm.create_vm_row(vm_id: nil, id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709',
+                                   name: 'mock-undercreation')
+
+    assert_equal '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', unplaced[:id],
+                 'the create answer always carries a usable uuid'
+    assert_equal '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', unplaced[:scvmm_id]
+
+    placed = Scvmm.create_vm_row(vm_id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
+                                 id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', name: 'mockvm1')
+
+    assert_equal '416e49fd-28dd-413c-9743-aa3e69e4807d', placed[:id], 'a materialized VMId wins'
+  end
+
   def test_the_whole_number_coercion_refuses_verbatim
     assert_nil Scvmm.whole_number(nil, 'size')
     assert_equal 45, Scvmm.whole_number('45', 'job_timeout')
