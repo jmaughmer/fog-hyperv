@@ -57,8 +57,13 @@ class UnitScvmmNicPoolTest < Minitest::Test
     script = last_script
 
     assert_includes script, 'New-SCVirtualNetworkAdapter -VM $fogVM'
-    assert_includes script, "-VMNetwork 'lab-vlan-network'"
-    assert_includes script, "-VMSubnet 'lab-subnet-0'"
+    # The typed-parameter family: each fabric ref resolves id-or-name to a
+    # live object ahead of the verb, and the parameter rides the variable.
+    assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
+    assert_includes script, '-VMNetwork $fogNicNetwork'
+    assert_includes script, '$fogNicSubnet = @(Get-SCVMSubnet'
+    assert_includes script, '-VMSubnet $fogNicSubnet'
+    assert_includes script, 'no VM network matches the name or id given'
     assert_includes script, '-VLanEnabled $true'
     assert_includes script, '-VLanID 100'
     refute_includes script, '-LogicalNetwork'

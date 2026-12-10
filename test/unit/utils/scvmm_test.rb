@@ -376,7 +376,8 @@ class UnitScvmmTest < Minitest::Test
   def test_the_nic_parameters_carry_only_the_named_fabric_fields
     parts = Scvmm.nic_param_parts(vm_network: 'lab-vlan-network', vlans_enabled: false, vlan_id: 100)
 
-    assert_includes parts, "-VMNetwork 'lab-vlan-network'"
+    # The typed-parameter family: the fabric refs ride the resolution variables.
+    assert_includes parts, '-VMNetwork $fogNicNetwork'
     assert_includes parts, '-VLanEnabled $false'
     assert_includes parts, '-VLanID 100'
     assert_equal 3, parts.size, 'an unnamed parameter is an absent one, never a nil write'
@@ -386,6 +387,20 @@ class UnitScvmmTest < Minitest::Test
                     "-MACAddress '00-16-D3-CC-00-1A'"
     assert_includes Scvmm.nic_param_parts(mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static'),
                     "-MACAddressType 'Static'"
+  end
+
+  def test_the_adapter_refs_resolve_to_objects_and_a_miss_answers_the_sentinel
+    assert_empty Scvmm.nic_object_resolutions(vm_network: nil, port_classification: '')
+
+    resolutions = Scvmm.nic_object_resolutions(vm_network: 'lab-vlan-network',
+                                               ipv4_address_pool: 'lab-v4-pool')
+
+    assert_includes resolutions, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
+    assert_includes resolutions, "$_.Id -eq 'lab-vlan-network' -or $_.Name -eq 'lab-vlan-network'"
+    assert_includes resolutions, "Fog-ScvmmSentinel '#{Scvmm::NOT_FOUND}' \"no VM network matches the name or id given\""
+    assert_includes resolutions, '$fogNicV4Pool = @(Get-SCStaticIPAddressPool'
+    assert_includes resolutions, 'no IPv4 address pool matches the name or id given'
+    refute_includes resolutions, 'fogNicSubnet', 'an absent ref resolves nothing'
   end
 
   def test_the_power_verb_fragment_resolves_then_answers_the_verdict

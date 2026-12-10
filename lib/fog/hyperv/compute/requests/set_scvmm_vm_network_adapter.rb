@@ -23,6 +23,8 @@ class Fog::Hyperv::Compute
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
+        #{scvmm.nic_object_resolutions(vm_network: vm_network, vm_subnet: vm_subnet,
+                                       logical_network: logical_network, port_classification: port_classification)}
         $null = $fogNic | Set-SCVirtualNetworkAdapter#{" #{parts.join(' ')}" unless parts.empty?}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
         $fogOut = [PSCustomObject]@{ network_adapter = $fogNic | Select-Object #{scvmm::SCVMM_ADAPTER_FIELDS} }

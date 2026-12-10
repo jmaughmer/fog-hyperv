@@ -46,6 +46,18 @@ module Fog::Hyperv::Utils::Scvmm
                       "@{Name='Size';Expression={ $_.VirtualHardDisk.Size }}"
   SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
 
+  # Measured on both verbs: every fabric-REFERENCE parameter of the adapter
+  # cmdlets is a TYPED object — a quoted GUID binds nowhere (key => cmdlet, var, label).
+  NIC_OBJECT_REFS = {
+    vm_network: ['Get-SCVMNetwork', 'fogNicNetwork', 'VM network'],
+    vm_subnet: ['Get-SCVMSubnet', 'fogNicSubnet', 'VM subnet'],
+    logical_switch: ['Get-SCLogicalSwitch', 'fogNicSwitch', 'logical switch'],
+    logical_network: ['Get-SCLogicalNetwork', 'fogNicLnd', 'logical network'],
+    port_classification: ['Get-SCPortClassification', 'fogNicPort', 'port classification'],
+    ipv4_address_pool: ['Get-SCStaticIPAddressPool', 'fogNicV4Pool', 'IPv4 address pool'],
+    ipv6_address_pool: ['Get-SCStaticIPAddressPool', 'fogNicV6Pool', 'IPv6 address pool']
+  }.freeze
+
   # The sentinel protocol: a script answers a JSON object whose fog_error key
   # names a miss, a refusal, or an infrastructure failure; each crosses the
   # seam as a structured fog error, never a bare RuntimeError.
@@ -266,17 +278,39 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
+    # One resolution block per ref that is present (the template-resolution
+    # pattern + the miss sentinel), composed ahead of the verb.
+    def nic_object_resolutions(refs)
+      refs.filter_map do |key, ref|
+        spec = NIC_OBJECT_REFS[key]
+        next if spec.nil? || ref.to_s.strip.empty?
+
+        cmdlet, var, label = spec
+        quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
+        <<~PS
+          $#{var} = @(#{cmdlet} -VMMServer $script:FogVmmServer |
+            Where-Object { $_.Id -eq #{quoted} -or $_.Name -eq #{quoted} }) |
+            Select-Object -First 1
+          if ($null -eq $#{var}) {
+            Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches the name or id given"
+            return
+          }
+        PS
+      end.join("\n")
+    end
+
     # The NIC wire list — the probe's VM-set surface — as ONE list of PS
     # parameter fragments; the add and set requests compose from it together,
-    # so a parameter-set drift cannot separate them.
+    # so a parameter-set drift cannot separate them. Fabric references ride
+    # the resolution VARIABLES (typed family); MAC/VLAN ride as literals.
     def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_network: nil, # rubocop:disable Metrics/ParameterLists
                         port_classification: nil, vlans_enabled: nil, vlan_id: nil,
                         mac_address: nil, mac_address_type: nil)
       parts = []
-      parts << "-VMNetwork #{Fog::Hyperv::Utils::PsQuote.quote(vm_network.to_s)}" if vm_network
-      parts << "-VMSubnet #{Fog::Hyperv::Utils::PsQuote.quote(vm_subnet.to_s)}" if vm_subnet
-      parts << "-LogicalNetwork #{Fog::Hyperv::Utils::PsQuote.quote(logical_network.to_s)}" if logical_network
-      parts << "-PortClassification #{Fog::Hyperv::Utils::PsQuote.quote(port_classification.to_s)}" if port_classification
+      parts << '-VMNetwork $fogNicNetwork' if vm_network
+      parts << '-VMSubnet $fogNicSubnet' if vm_subnet
+      parts << '-LogicalNetwork $fogNicLnd' if logical_network
+      parts << '-PortClassification $fogNicPort' if port_classification
       parts << "-VLanEnabled $#{vlans_enabled}" unless vlans_enabled.nil?
       parts << "-VLanID #{whole_number(vlan_id, 'vlan_id')}" unless vlan_id.nil?
       parts << "-MACAddress #{Fog::Hyperv::Utils::PsQuote.quote(mac_address.to_s)}" if mac_address

@@ -251,13 +251,22 @@ class Fog::Hyperv::Compute
       lines = []
       host = scvmm_create_host_expression(intent)
       intent[:network_adapters].each do |nic|
+        # The typed-parameter family: resolve the refs to live objects ahead
+        # of the child, then compose the variable refs (measured: a quoted
+        # GUID binds nowhere on the adapter cmdlets).
+        resolutions = Fog::Hyperv::Utils::Scvmm.nic_object_resolutions(
+          vm_network: nic[:vm_network], vm_subnet: nic[:vm_subnet],
+          logical_switch: nic[:logical_switch], port_classification: nic[:port_classification],
+          ipv4_address_pool: nic[:ipv4_address_pool], ipv6_address_pool: nic[:ipv6_address_pool]
+        )
         args = {}
-        args[:VMNetwork] = nic[:vm_network] && scvmm_q(nic[:vm_network])
-        args[:VMSubnet] = nic[:vm_subnet] && scvmm_q(nic[:vm_subnet])
-        args[:LogicalSwitch] = nic[:logical_switch] && scvmm_q(nic[:logical_switch])
-        args[:PortClassification] = nic[:port_classification] && scvmm_q(nic[:port_classification])
-        args[:IPv4AddressPool] = nic[:ipv4_address_pool] && scvmm_q(nic[:ipv4_address_pool])
-        args[:IPv6AddressPool] = nic[:ipv6_address_pool] && scvmm_q(nic[:ipv6_address_pool])
+        args[:VMNetwork] = '$fogNicNetwork' if nic[:vm_network]
+        args[:VMSubnet] = '$fogNicSubnet' if nic[:vm_subnet]
+        args[:LogicalSwitch] = '$fogNicSwitch' if nic[:logical_switch]
+        args[:PortClassification] = '$fogNicPort' if nic[:port_classification]
+        args[:IPv4AddressPool] = '$fogNicV4Pool' if nic[:ipv4_address_pool]
+        args[:IPv6AddressPool] = '$fogNicV6Pool' if nic[:ipv6_address_pool]
+        lines << resolutions unless resolutions.empty?
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter', host: host, args: args.compact)
       end
       intent[:dvd_drives].each do |dvd|

@@ -193,7 +193,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_equal 4, script.scan('-JobGroup $fogJobGroup').size,
                  'three children plus the VM create share the ONE GUID'
     assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -VMHost'
-    assert_includes script, '-VMNetwork \'lab-vlan-network\''
+    assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork',
+                    'the typed fabric ref resolves to a live object before composing'
+    assert_includes script, '-VMNetwork $fogNicNetwork'
     assert_includes script, 'New-SCVirtualDiskDrive'
     assert_includes script, 'New-SCVirtualDVDDrive'
     assert_includes script, 'Get-SCVMTemplate', 'the template is resolved name-or-GUID before composing'
