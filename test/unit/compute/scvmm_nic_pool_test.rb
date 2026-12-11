@@ -142,6 +142,11 @@ class UnitScvmmNicPoolTest < Minitest::Test
 
     assert_equal '192.0.2.55', granted, 'the request answers the granted address itself'
     assert_includes script, 'Get-SCStaticIPAddressPool'
+    assert_includes script,
+                    'Grant-SCIPAddress -VMMServer $script:FogVmmServer -StaticIPAddressPool $fogPool',
+                    'the measured grant surface: the pool rides its typed parameter'
+    assert_includes script, '-GrantToObjectType VirtualNetworkAdapter -GrantToObjectID $fogNic.Id',
+                    'the adapter is named by the generic grant surface (no adapter parameter exists)'
     assert_includes script, "-IPAddress '192.0.2.55'", 'Foreman named the address: it rides the grant'
 
     answer('{"ip_address": "192.0.2.56"}')
@@ -167,7 +172,17 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert verdict[:revoked]
     script = last_script
 
-    assert_includes script, 'Revoke-SCIPAddress -VMNetworkAdapter $fogNic'
-    assert_includes script, "-IPAddress '192.0.2.55'"
+    assert_includes script,
+                    "Get-SCIPAddress -VMMServer $script:FogVmmServer -IPAddress '192.0.2.55' -GrantToObjectID $fogNic.Id -Assigned"
+    assert_includes script,
+                    'Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool -Force'
+  end
+
+  def test_a_revoke_miss_answers_the_sentinel
+    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no allocated address matches gone"}')
+
+    assert_raises(Fog::Errors::NotFound) do
+      @client.revoke_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address: '192.0.2.55')
+    end
   end
 end

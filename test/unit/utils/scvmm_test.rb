@@ -398,8 +398,7 @@ class UnitScvmmTest < Minitest::Test
     assert_includes resolutions, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
     assert_includes resolutions, "$_.Id -eq 'lab-vlan-network' -or $_.Name -eq 'lab-vlan-network'"
     assert_includes resolutions, "Fog-ScvmmSentinel '#{Scvmm::NOT_FOUND}' \"no VM network matches the name or id given\""
-    assert_includes resolutions, '$fogNicV4Pool = @(Get-SCStaticIPAddressPool'
-    assert_includes resolutions, 'no IPv4 address pool matches the name or id given'
+    refute_includes resolutions, 'fogNicV4Pool', 'the pool refs left the family: they ride the grant verbs'
     refute_includes resolutions, 'fogNicSubnet', 'an absent ref resolves nothing'
   end
 

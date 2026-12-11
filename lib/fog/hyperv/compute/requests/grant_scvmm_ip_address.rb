@@ -4,7 +4,8 @@ class Fog::Hyperv::Compute
   class Real
     # The IP pool grant — Foreman-IP-first (D7): when Foreman names the NIC's
     # address, that address is the grant's -IPAddress; when it does not, the
-    # pool auto-allocates. The grant targets the ALREADY-CREATED adapter.
+    # pool auto-allocates. The grant targets the ALREADY-CREATED adapter, and
+    # the wire is the measured generic grant surface (object type + object id).
     # @param id [String] the VMId or SCVMM ID of the machine
     # @param network_adapter_id [String] the adapter's SCVMM GUID
     # @param ip_address_pool [String] the pool's name or GUID
@@ -18,7 +19,7 @@ class Fog::Hyperv::Compute
         #{scvmm.require_vm_snippet(id: id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
         #{scvmm.require_pool_snippet(cmdlet: 'Get-SCStaticIPAddressPool', name: ip_address_pool, label: 'IP address pool')}
-        $fogGrant = Grant-SCIPAddress -IPAddressPool $fogPool -VMNetworkAdapter $fogNic#{" -IPAddress #{quoted}" if quoted}
+        $fogGrant = Grant-SCIPAddress -VMMServer $script:FogVmmServer -StaticIPAddressPool $fogPool -GrantToObjectType VirtualNetworkAdapter -GrantToObjectID $fogNic.Id#{" -IPAddress #{quoted}" if quoted}
         $fogOut = [PSCustomObject]@{
           ip_address = $(if ($fogGrant -and $fogGrant.IPAddress) { $fogGrant.IPAddress } else { #{echo} })
         }

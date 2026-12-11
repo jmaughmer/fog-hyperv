@@ -15,7 +15,13 @@ class Fog::Hyperv::Compute
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
-        $null = Revoke-SCIPAddress -VMNetworkAdapter $fogNic -IPAddress #{quoted}
+        $fogAlloc = @(Get-SCIPAddress -VMMServer $script:FogVmmServer -IPAddress #{quoted} -GrantToObjectID $fogNic.Id -Assigned) |
+          Select-Object -First 1
+        if ($null -eq $fogAlloc) {
+          Fog-ScvmmSentinel '#{scvmm::NOT_FOUND}' "no allocated address matches #{quoted}"
+          return
+        }
+        $null = Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool -Force
         $fogOut = [PSCustomObject]@{ revoked = $true }
         Fog-ScvmmJson $fogOut
       PS

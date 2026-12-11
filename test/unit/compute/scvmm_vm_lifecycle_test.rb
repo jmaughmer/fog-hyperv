@@ -195,6 +195,8 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     # The NIC child rides the JobGroup set WITHOUT -VMHost (measured: the
     # VMHost set mandates -LogicalSwitch and NREs on a missing one).
     assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -JobGroup'
+    refute_includes script, 'IPv4AddressPool',
+                    'the JobGroup set has no pool parameter (measured): the pool rides the post-create grant'
     assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork',
                     'the typed fabric ref resolves to a live object before composing'
     assert_includes script, '-VMNetwork $fogNicNetwork'

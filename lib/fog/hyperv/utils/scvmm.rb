@@ -48,14 +48,14 @@ module Fog::Hyperv::Utils::Scvmm
 
   # Measured on both verbs: every fabric-REFERENCE parameter of the adapter
   # cmdlets is a TYPED object — a quoted GUID binds nowhere (key => cmdlet, var, label).
+  # The pool refs are NOT here (measured: the JobGroup adapter set has no pool
+  # parameter) — they ride the post-create grant verbs.
   NIC_OBJECT_REFS = {
     vm_network: ['Get-SCVMNetwork', 'fogNicNetwork', 'VM network'],
     vm_subnet: ['Get-SCVMSubnet', 'fogNicSubnet', 'VM subnet'],
     logical_switch: ['Get-SCLogicalSwitch', 'fogNicSwitch', 'logical switch'],
     logical_network: ['Get-SCLogicalNetwork', 'fogNicLnd', 'logical network'],
-    port_classification: ['Get-SCPortClassification', 'fogNicPort', 'port classification'],
-    ipv4_address_pool: ['Get-SCStaticIPAddressPool', 'fogNicV4Pool', 'IPv4 address pool'],
-    ipv6_address_pool: ['Get-SCStaticIPAddressPool', 'fogNicV6Pool', 'IPv6 address pool']
+    port_classification: ['Get-SCPortClassification', 'fogNicPort', 'port classification']
   }.freeze
 
   # The sentinel protocol: a script answers a JSON object whose fog_error key

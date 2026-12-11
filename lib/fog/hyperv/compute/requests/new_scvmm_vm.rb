@@ -256,16 +256,13 @@ class Fog::Hyperv::Compute
         # GUID binds nowhere on the adapter cmdlets).
         resolutions = Fog::Hyperv::Utils::Scvmm.nic_object_resolutions(
           vm_network: nic[:vm_network], vm_subnet: nic[:vm_subnet],
-          logical_switch: nic[:logical_switch], port_classification: nic[:port_classification],
-          ipv4_address_pool: nic[:ipv4_address_pool], ipv6_address_pool: nic[:ipv6_address_pool]
+          logical_switch: nic[:logical_switch], port_classification: nic[:port_classification]
         )
         args = {}
         args[:VMNetwork] = '$fogNicNetwork' if nic[:vm_network]
         args[:VMSubnet] = '$fogNicSubnet' if nic[:vm_subnet]
         args[:LogicalSwitch] = '$fogNicSwitch' if nic[:logical_switch]
         args[:PortClassification] = '$fogNicPort' if nic[:port_classification]
-        args[:IPv4AddressPool] = '$fogNicV4Pool' if nic[:ipv4_address_pool]
-        args[:IPv6AddressPool] = '$fogNicV6Pool' if nic[:ipv6_address_pool]
         args[:Synthetic] = true # a Generation-2 machine refuses the default NIC type
         lines << resolutions unless resolutions.empty?
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter', host: nil, args: args.compact)
