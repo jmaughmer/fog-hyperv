@@ -227,6 +227,7 @@ class Fog::Hyperv::Compute
 
       <<~PS
         $fogHost = @(Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates -VMTemplate $fogTemplate -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{scvmm_q(intent[:name])}) |
+          Where-Object { $_.Rating -gt 0 } |
           Sort-Object Rating -Descending |
           Select-Object -First 1
       PS

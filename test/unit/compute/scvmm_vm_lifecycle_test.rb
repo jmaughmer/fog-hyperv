@@ -158,6 +158,10 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, 'Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates',
                     'the measured rating set ranks the scoped candidates'
     assert_includes script, '-VMTemplate $fogTemplate', 'the rating rides the resolved template object'
+    assert_includes script, 'Where-Object { $_.Rating -gt 0 }',
+                    'zero-rated (unsuitable) hosts drop out — they never reach the ranking'
+    assert_operator script.index('Where-Object { $_.Rating -gt 0 }'), :<,
+                    script.index('Sort-Object Rating -Descending'), 'the filter rides ahead of the sort'
     assert_includes script, 'Sort-Object Rating -Descending', 'the top-rated host wins'
     assert_includes script, '$fogHost.Name', 'the create rides the resolved host'
     refute_includes script, "-VMHost 'node1", 'no literal host was named'
