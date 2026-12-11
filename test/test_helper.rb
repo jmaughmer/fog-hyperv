@@ -45,14 +45,13 @@ if ENV['COVERAGE']
     covered = files.sum { |file| file.lines.count(&:covered?) }
     percent = relevant.zero? ? 0.0 : (covered * 100.0 / relevant)
     files.sort_by(&:filename).each do |file|
-      puts format('SCVMM coverage: %6.2f%%  %s', file.covered_percent, file.filename.sub(%r{\A.*/lib/}, ''))
+      puts "SCVMM coverage: #{file.covered_percent.to_f.round(2)}%  #{file.filename.sub(%r{\A.*/lib/}, '')}"
     end
     if percent < SCVMM_COVERAGE_FLOOR
-      puts format('SCVMM coverage floor: %.2f%% is BELOW the %d%% floor', percent, SCVMM_COVERAGE_FLOOR)
+      puts "SCVMM coverage floor: #{percent.round(2)}% is BELOW the #{SCVMM_COVERAGE_FLOOR}% floor"
       exit(1)
     end
-    puts format('SCVMM coverage floor: %.2f%% over %d files — at or above the %d%% floor',
-                 percent, files.size, SCVMM_COVERAGE_FLOOR)
+    puts "SCVMM coverage floor: #{percent.round(2)}% over #{files.size} files — at or above the #{SCVMM_COVERAGE_FLOOR}% floor"
     result.format!
   end
 end
