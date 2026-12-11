@@ -10,9 +10,6 @@ class Fog::Hyperv::Compute
     attribute :vm_id
 
     def get(identifier, **filters)
-      # In SCVMM mode a bare adapter GUID is the identity the display summary
-      # filters on; only the direct mode's combined microsoft:GUID\GUID shape
-      # rides as before.
       guid_match = service&.scvmm? && identifier =~ /\A#{Fog::Hyperv::GUID}\z/i
       id = identifier if guid_match || identifier =~ /\Amicrosoft:#{Fog::Hyperv::GUID}\\#{Fog::Hyperv::GUID}\z/i
       name = identifier unless id

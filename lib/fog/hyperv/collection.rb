@@ -102,8 +102,6 @@ module Fog::Hyperv
       section = SCVMM_DISPLAY_SECTIONS[method]
       return nil unless section && @vm&.service&.scvmm?
 
-      # The D3 wire identity: the VMId, or the SCVMM ID while unplaced. An
-      # unsaved machine dials nothing — there is no identity to resolve.
       wire_id = @vm.id.to_s.strip.empty? ? @vm.scvmm_id : @vm.id
       return [] if wire_id.to_s.strip.empty?
 
