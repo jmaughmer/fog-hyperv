@@ -71,6 +71,20 @@ class UnitScvmmNicPoolTest < Minitest::Test
     refute_includes script, 'Add-Type'
   end
 
+  def test_the_add_resolves_and_emits_the_logical_switch_and_never_the_logical_network
+    answer(adapter_json)
+
+    @client.add_scvmm_vm_network_adapter(id: VM_ID, vm_network: 'lab-vlan-network',
+                                         logical_switch: 'lab-switch')
+    script = last_script
+
+    assert_includes script, '$fogNicSwitch = @(Get-SCLogicalSwitch -VMMServer $script:FogVmmServer'
+    assert_includes script, '-LogicalSwitch $fogNicSwitch'
+    refute_includes script, 'Get-SCLogicalNetwork',
+                    'the logical switch is a logical switch — resolving it as a logical network can never match'
+    refute_includes script, '-LogicalNetwork'
+  end
+
   def test_the_explicit_static_mac_path_rides_the_add
     answer(adapter_json(mac: '00-16-D3-CC-00-1A'))
 
@@ -93,6 +107,18 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert_includes script, '$fogNic | Set-SCVirtualNetworkAdapter'
     assert_includes script, 'Select-Object'
     refute_includes script, '-Synthetic', 'the set edits an existing adapter; it never re-types it'
+  end
+
+  def test_the_set_never_emits_a_logical_switch_parameter
+    answer(adapter_json(mac: '00-16-D3-CC-00-1A', type: 'Static'))
+
+    @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID,
+                                         vm_network: 'lab-vlan-network')
+    script = last_script
+
+    refute_includes script, '-LogicalSwitch',
+                    'Set-SCVirtualNetworkAdapter carries no logical-switch parameter (measured)'
+    refute_includes script, 'Get-SCLogicalSwitch', 'an unbindable ref resolves nothing on the edit path'
   end
 
   def test_the_remove_costs_one_shell_and_answers_the_verdict

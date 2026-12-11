@@ -79,6 +79,7 @@ class Fog::Hyperv::Compute
         id: vm_id,
         vm_network: vm_network_id,
         vm_subnet: vm_subnet_id,
+        logical_switch: logical_switch_id,
         port_classification: port_classification_id,
         vlans_enabled: vlan_enabled,
         vlan_id: vlan_id,

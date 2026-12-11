@@ -404,6 +404,15 @@ class UnitScvmmTest < Minitest::Test
     # a blank ref would emit the parameter bound to an unresolved variable.
     assert_empty Scvmm.nic_param_parts(vm_network: '', vm_subnet: '   ')
     assert_empty Scvmm.nic_param_parts(logical_network: "\t", port_classification: ' ')
+    assert_empty Scvmm.nic_param_parts(logical_switch: ' ')
+  end
+
+  def test_the_logical_switch_rides_its_own_parameter_apart_from_the_logical_network
+    parts = Scvmm.nic_param_parts(logical_switch: 'lab-switch')
+
+    assert_includes parts, '-LogicalSwitch $fogNicSwitch'
+    refute_includes parts, '-LogicalNetwork $fogNicLnd',
+                    'the logical switch and the logical network are different fabric objects'
   end
 
   def test_the_adapter_refs_resolve_to_objects_and_a_miss_answers_the_sentinel

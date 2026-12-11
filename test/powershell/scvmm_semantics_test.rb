@@ -210,6 +210,45 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_equal 1, calls_for('Get-SCVMSubnet').size, 'the blank ref resolves nothing'
   end
 
+  # ---- the logical switch (the ADD verb's own fabric reference) ---------------
+
+  def test_the_logical_switch_resolves_as_a_logical_switch_on_the_add
+    script = compose_script do
+      @client.add_scvmm_vm_network_adapter(id: SCVMM_ID, vm_network: 'net-1', logical_switch: 'sw-1')
+    end
+    fixtures = {
+      'Get-SCVirtualMachine' => [vm_row],
+      'Get-SCVMNetwork' => [{ 'Id' => 'net-1', 'Name' => 'net-1' }],
+      'Get-SCLogicalSwitch' => [{ 'Id' => '8a7b6c5d-4e3f-4201-9283-a4b5c6d7e8f9', 'Name' => 'sw-1' }]
+    }
+    out = execute(script, fixtures)
+    answer(out)
+
+    assert_equal 1, calls_for('Get-SCLogicalSwitch').size
+    adapter = calls_for('New-SCVirtualNetworkAdapter').first
+
+    assert_match(/LogicalSwitch=8a7b6c5d/, adapter, 'the name resolves the row the id addresses')
+    assert_empty calls_for('Get-SCLogicalNetwork'),
+                 'a logical switch never resolves as a logical network — the mispass class dies here'
+    refute_match(/LogicalNetwork=/, adapter)
+  end
+
+  def test_a_blank_logical_switch_ref_neither_resolves_nor_binds
+    script = compose_script do
+      @client.add_scvmm_vm_network_adapter(id: SCVMM_ID, vm_network: 'net-1', logical_switch: '  ')
+    end
+    fixtures = {
+      'Get-SCVirtualMachine' => [vm_row],
+      'Get-SCVMNetwork' => [{ 'Id' => 'net-1', 'Name' => 'net-1' }],
+      'Get-SCLogicalSwitch' => [{ 'Id' => 'sw-1', 'Name' => 'sw-1' }]
+    }
+    out = execute(script, fixtures)
+    answer(out)
+
+    assert_empty calls_for('Get-SCLogicalSwitch'), 'the blank ref resolves nothing — and emits nothing'
+    refute_match(/LogicalSwitch=/, calls_for('New-SCVirtualNetworkAdapter').first)
+  end
+
   # ---- the resolution guards (the miss-sentinel class) ----------------------
 
   def test_a_ref_the_fabric_does_not_name_refuses_before_the_adapter_verb

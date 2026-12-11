@@ -7,6 +7,8 @@ class Fog::Hyperv::Compute
     # adapter — the explicit-static-MAC path the probe records
     # (-MACAddressType Static + -MACAddress) rides here — and the answer is
     # the re-read row, so the caller merges what SCVMM now vouches for.
+    # Set- carries NO logical-switch parameter (measured: 55 parameters), so
+    # the logical switch rides the ADD verb alone — an edit never rebinds it.
     # @param id [String] the VMId or SCVMM ID of the machine
     # @param network_adapter_id [String] the adapter's SCVMM GUID
     # @return [Hash] the adapter row after the edit

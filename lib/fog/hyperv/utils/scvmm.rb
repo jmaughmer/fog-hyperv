@@ -300,15 +300,15 @@ module Fog::Hyperv::Utils::Scvmm
     end
 
     # The NIC wire list — the probe's VM-set surface — as ONE list of PS
-    # parameter fragments; the add and set requests compose from it together,
-    # so a parameter-set drift cannot separate them. Fabric references ride
-    # the resolution VARIABLES (typed family); MAC/VLAN ride as literals.
-    def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_network: nil, # rubocop:disable Metrics/ParameterLists
-                        port_classification: nil, vlans_enabled: nil, vlan_id: nil,
+    # fragments both NIC verbs compose from (shared parameters cannot drift).
+    # Fabric refs ride resolution VARIABLES; MAC/VLAN ride as literals.
+    def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_switch: nil, # rubocop:disable Metrics/ParameterLists
+                        logical_network: nil, port_classification: nil, vlans_enabled: nil, vlan_id: nil,
                         mac_address: nil, mac_address_type: nil)
       parts = []
       parts << '-VMNetwork $fogNicNetwork' unless vm_network.to_s.strip.empty?
       parts << '-VMSubnet $fogNicSubnet' unless vm_subnet.to_s.strip.empty?
+      parts << '-LogicalSwitch $fogNicSwitch' unless logical_switch.to_s.strip.empty?
       parts << '-LogicalNetwork $fogNicLnd' unless logical_network.to_s.strip.empty?
       parts << '-PortClassification $fogNicPort' unless port_classification.to_s.strip.empty?
       parts << "-VLanEnabled $#{vlans_enabled}" unless vlans_enabled.nil?
