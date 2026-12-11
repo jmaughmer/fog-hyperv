@@ -361,7 +361,8 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     @client.remove_scvmm_vm(id: VM_ID, delete_vhd: true)
     script = last_script
 
-    assert_includes script, '@($fogVM.VMCheckpoints).Count -gt 0 -and $true'
+    assert_includes script, '@($fogVM.VMCheckpoints | Where-Object { $_ }).Count -gt 0 -and $true',
+                    'PS 5.1 counts @($null) as ONE element — the guard filters falsy members first'
     assert_includes script, 'FOG_SCVMM_REFUSED'
     assert_includes script, 'Stop-SCVirtualMachine', 'a running machine is stopped first'
     assert_includes script, 'Remove-SCVirtualMachine -VM $fogVM'
@@ -375,7 +376,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     answer('{"removed": true, "name": "mockvm1"}')
     @client.remove_scvmm_vm(id: VM_ID, force: true)
 
-    assert_includes last_script, '@($fogVM.VMCheckpoints).Count -gt 0 -and $false'
+    assert_includes last_script, '@($fogVM.VMCheckpoints | Where-Object { $_ }).Count -gt 0 -and $false'
   end
 
   def test_the_refresh_reads_the_machine_and_answers_the_mapped_row

@@ -15,7 +15,7 @@ class Fog::Hyperv::Compute
       scvmm = Fog::Hyperv::Utils::Scvmm
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id)}
-        if (@($fogVM.VMCheckpoints).Count -gt 0 -and #{force ? '$false' : '$true'}) {
+        if (@($fogVM.VMCheckpoints | Where-Object { $_ }).Count -gt 0 -and #{force ? '$false' : '$true'}) {
           Fog-ScvmmSentinel '#{scvmm::REFUSED}' "the virtual machine carries checkpoints; force the removal or take the checkpoints first"
           return
         }
