@@ -80,17 +80,18 @@ class Fog::Hyperv::Compute
       when :clusters
         "$fogSections['clusters'] = @($fogClusters | Select-Object #{SCVMM_SECTION_FIELDS[:clusters].join(', ')})"
       when :hosts
+        # [string] casts are load-bearing: an uncast [Guid] objectifies in computed properties.
         <<~PS
           $fogSections['hosts'] = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
             Select-Object #{SCVMM_SECTION_FIELDS[:hosts].join(', ')},
-              @{n='HostClusterId';e={$_.Data.HostClusterID}},
-              @{n='HostGroupId';e={$_.Data.HostGroupID}})
+              @{n='HostClusterId';e={[string]$_.Data.HostClusterID}},
+              @{n='HostGroupId';e={[string]$_.Data.HostGroupID}})
         PS
       when :clouds
         <<~PS
           $fogSections['clouds'] = @(Get-SCCloud -VMMServer $script:FogVmmServer |
             Select-Object #{SCVMM_SECTION_FIELDS[:clouds].join(', ')},
-              @{n='HostGroupIds';e={@($_.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id })}})
+              @{n='HostGroupIds';e={@($_.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.Id })}})
         PS
       when :csvs
         <<~PS

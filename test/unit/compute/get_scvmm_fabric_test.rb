@@ -52,6 +52,19 @@ class UnitGetScvmmFabricTest < Minitest::Test
     assert_includes script, '$fogSections = [ordered]@{}'
   end
 
+  def test_the_computed_identity_fields_carry_their_string_casts
+    answer('{"hosts": [], "clouds": []}')
+
+    @client.get_scvmm_fabric(sections: %i[hosts clouds])
+    script = script_of(@client.recorded_shells.first)
+
+    # Measured: an uncast [Guid] inside a Select-Object computed property
+    # objectifies to a {"value","Guid"} object — no string consumer matches it.
+    assert_includes script, '[string]$_.Data.HostClusterID'
+    assert_includes script, '[string]$_.Data.HostGroupID'
+    assert_includes script, 'ForEach-Object { [string]$_.Id }'
+  end
+
   def test_a_second_read_costs_one_more_shell_and_no_probes_fan_out
     answer('{"clusters": []}')
 
