@@ -382,7 +382,8 @@ module Fog::Hyperv::Utils::Scvmm
     # the SCVMM `ID` while unplaced) so the consumer's uuid is never blank.
     def create_vm_row(row)
       mapped = vm_row(row)
-      mapped[:id] = mapped[:id].presence || mapped[:scvmm_id]
+      id = mapped[:id]
+      mapped[:id] = id.to_s.strip.empty? ? mapped[:scvmm_id] : id
       mapped
     end
 

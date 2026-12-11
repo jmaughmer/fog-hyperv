@@ -331,6 +331,16 @@ class UnitScvmmTest < Minitest::Test
                  'the create answer always carries a usable uuid'
     assert_equal '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', unplaced[:scvmm_id]
 
+    # Every blank shape the wire can answer (nil, '', whitespace) falls to the
+    # SCVMM ID — the blank test is plain Ruby, the gem's deps carry no
+    # ActiveSupport, and .presence is one of its extensions.
+    [nil, '', '   '].each do |blank|
+      row = Scvmm.create_vm_row(vm_id: blank, id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709',
+                                name: 'mock-undercreation')
+
+      assert_equal '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', row[:id]
+    end
+
     placed = Scvmm.create_vm_row(vm_id: '416e49fd-28dd-413c-9743-aa3e69e4807d',
                                  id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', name: 'mockvm1')
 
