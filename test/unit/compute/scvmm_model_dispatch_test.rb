@@ -64,6 +64,21 @@ class UnitScvmmModelDispatchTest < Minitest::Test
         { id: 'answered' }
       end
     end
+
+    # The model's collection macro builds child collections through the
+    # service; the double answers the same three so collection dispatch is
+    # observed on the same ledger.
+    def network_adapters(**args)
+      Fog::Hyperv::Compute::NetworkAdapters.new(args.merge(service: self))
+    end
+
+    def hard_drives(**args)
+      Fog::Hyperv::Compute::HardDrives.new(args.merge(service: self))
+    end
+
+    def dvd_drives(**args)
+      Fog::Hyperv::Compute::DvdDrives.new(args.merge(service: self))
+    end
   end
 
   def setup
@@ -205,6 +220,34 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     adapters = Fog::Hyperv::Compute::NetworkAdapters.new(service: faulty, vm: vm)
 
     assert_empty adapters.all, 'an unanswered display read answers empty — it never dials the direct request'
+  end
+
+  def test_the_scvmm_collection_get_recognizes_a_bare_adapter_guid
+    vm = server
+
+    nic = vm.network_adapters.get(NIC_ID)
+
+    assert_equal NIC_ID, nic.id, 'the bare SCVMM adapter GUID resolves as the id filter, not a name'
+    assert_equal 'mockvm1-nic1', nic.name
+  end
+
+  def test_an_unsaved_scvmm_vm_answers_empty_collections_without_dialing
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service)
+
+    assert_empty vm.network_adapters.all
+    assert_empty vm.hard_drives.all
+    assert_empty vm.dvd_drives.all
+    assert_empty service.calls, 'an unsaved machine has no identity to resolve — it dials nothing'
+  end
+
+  def test_an_unplaced_scvmm_vm_resolves_the_display_read_by_its_scvmm_id
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, id: nil, scvmm_id: STORED_ID)
+
+    assert_empty vm.network_adapters.all
+    assert_equal [[:get_scvmm_vm_display_summary, { id: STORED_ID }]], service.calls,
+                 'the unplaced machine rides the D3 wire identity, never a blank id'
   end
 
   # --- the listing dispatch: get_vm rides the central SCVMM read ----------------------
