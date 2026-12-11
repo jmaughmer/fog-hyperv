@@ -1,0 +1,29 @@
+name: clean-bundle
+
+# The clean-bundle gate (ADR 0003 §11.3): the suite on the gemspec's runtime
+# deps ALONE — no ActiveSupport, no rubocop toolchain, no doc gems. The dev
+# bundle carries gems the gemspec does not; only this isolation exposes a
+# Rails-environment assumption (the P1 class) before a consumer hits it.
+#
+# Local equivalent (throwaway bundle path, same invocation):
+#   BUNDLE_GEMFILE=Gemfile.clean BUNDLE_PATH=/tmp/fog-clean-bundle bundle install
+#   BUNDLE_GEMFILE=Gemfile.clean BUNDLE_PATH=/tmp/fog-clean-bundle bundle exec rake test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  clean-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+      - name: Install the clean bundle
+        run: |
+          bundle config set path vendor/clean-bundle
+          BUNDLE_GEMFILE=Gemfile.clean bundle install
+      - name: Run the suite on the clean bundle
+        run: BUNDLE_GEMFILE=Gemfile.clean bundle exec rake test

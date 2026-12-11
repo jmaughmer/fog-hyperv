@@ -1,0 +1,24 @@
+# The clean-bundle gate (ADR 0003 §11.3): the gemspec's runtime deps and
+# nothing beyond the test runner's own requires — no ActiveSupport, no
+# rubocop toolchain, no doc gems. The suite must pass on the dependency set
+# the gem actually ships; the dev bundle carries gems the gemspec does not.
+#
+# CI (.github/workflows/clean-bundle.yml) runs it; the local equivalent is
+# the same invocation against a throwaway bundle path:
+#
+#   BUNDLE_GEMFILE=Gemfile.clean BUNDLE_PATH=/tmp/fog-clean-bundle \
+#     bundle install
+#   BUNDLE_GEMFILE=Gemfile.clean BUNDLE_PATH=/tmp/fog-clean-bundle \
+#     bundle exec rake test
+source 'https://rubygems.org'
+
+gem 'fog-core', '~> 2'
+gem 'fog-json', '~> 1'
+gem 'logging', '~> 2'
+gem 'winrm', '~> 2'
+
+group :test do
+  gem 'minitest'
+  gem 'minitest-reporters', '>= 1.8.0'
+  gem 'rake'
+end
