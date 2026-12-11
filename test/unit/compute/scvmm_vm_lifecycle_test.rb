@@ -221,6 +221,27 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, 'Add-Type'
   end
 
+  def test_a_blank_ref_on_the_second_nic_emits_nothing_and_leaks_no_variable
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(
+      name: 'two-nics', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      network_adapters: [
+        { vm_subnet: 'lab-subnet-0' },
+        { vm_network: 'lab-vlan-network', vm_subnet: '' }
+      ]
+    )
+    script = last_script
+    nic_calls = script.lines.select { |line| line.include?('New-SCVirtualNetworkAdapter') }
+
+    assert_equal 2, nic_calls.size
+    assert_includes nic_calls.first, '-VMSubnet $fogNicSubnet'
+    refute_includes nic_calls.first, '-VMNetwork', 'the first NIC named no network'
+    assert_includes nic_calls.last, '-VMNetwork $fogNicNetwork'
+    refute_includes nic_calls.last, '-VMSubnet',
+                    "a blank ref emits no parameter — NIC #1's resolved object must not leak: #{nic_calls.last}"
+  end
+
   def test_a_childless_create_composes_no_children
     answer('{"vm": null, "job": null, "completed": false}')
 

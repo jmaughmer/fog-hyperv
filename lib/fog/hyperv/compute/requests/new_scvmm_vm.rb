@@ -260,10 +260,10 @@ class Fog::Hyperv::Compute
           logical_switch: nic[:logical_switch], port_classification: nic[:port_classification]
         )
         args = {}
-        args[:VMNetwork] = '$fogNicNetwork' if nic[:vm_network]
-        args[:VMSubnet] = '$fogNicSubnet' if nic[:vm_subnet]
-        args[:LogicalSwitch] = '$fogNicSwitch' if nic[:logical_switch]
-        args[:PortClassification] = '$fogNicPort' if nic[:port_classification]
+        args[:VMNetwork] = '$fogNicNetwork' unless nic[:vm_network].to_s.strip.empty?
+        args[:VMSubnet] = '$fogNicSubnet' unless nic[:vm_subnet].to_s.strip.empty?
+        args[:LogicalSwitch] = '$fogNicSwitch' unless nic[:logical_switch].to_s.strip.empty?
+        args[:PortClassification] = '$fogNicPort' unless nic[:port_classification].to_s.strip.empty?
         args[:Synthetic] = true # a Generation-2 machine refuses the default NIC type
         lines << resolutions unless resolutions.empty?
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter', host: nil, args: args.compact)

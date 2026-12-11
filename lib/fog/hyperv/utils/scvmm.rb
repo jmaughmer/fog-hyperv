@@ -307,10 +307,10 @@ module Fog::Hyperv::Utils::Scvmm
                         port_classification: nil, vlans_enabled: nil, vlan_id: nil,
                         mac_address: nil, mac_address_type: nil)
       parts = []
-      parts << '-VMNetwork $fogNicNetwork' if vm_network
-      parts << '-VMSubnet $fogNicSubnet' if vm_subnet
-      parts << '-LogicalNetwork $fogNicLnd' if logical_network
-      parts << '-PortClassification $fogNicPort' if port_classification
+      parts << '-VMNetwork $fogNicNetwork' unless vm_network.to_s.strip.empty?
+      parts << '-VMSubnet $fogNicSubnet' unless vm_subnet.to_s.strip.empty?
+      parts << '-LogicalNetwork $fogNicLnd' unless logical_network.to_s.strip.empty?
+      parts << '-PortClassification $fogNicPort' unless port_classification.to_s.strip.empty?
       parts << "-VLanEnabled $#{vlans_enabled}" unless vlans_enabled.nil?
       parts << "-VLanID #{whole_number(vlan_id, 'vlan_id')}" unless vlan_id.nil?
       parts << "-MACAddress #{Fog::Hyperv::Utils::PsQuote.quote(mac_address.to_s)}" if mac_address

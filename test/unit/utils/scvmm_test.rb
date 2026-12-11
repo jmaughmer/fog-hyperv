@@ -399,6 +399,13 @@ class UnitScvmmTest < Minitest::Test
                     "-MACAddressType 'Static'"
   end
 
+  def test_blank_fabric_refs_emit_no_wire_parameters
+    # The resolver skips blank refs; the emitter must skip them the same way —
+    # a blank ref would emit the parameter bound to an unresolved variable.
+    assert_empty Scvmm.nic_param_parts(vm_network: '', vm_subnet: '   ')
+    assert_empty Scvmm.nic_param_parts(logical_network: "\t", port_classification: ' ')
+  end
+
   def test_the_adapter_refs_resolve_to_objects_and_a_miss_answers_the_sentinel
     assert_empty Scvmm.nic_object_resolutions(vm_network: nil, port_classification: '')
 
