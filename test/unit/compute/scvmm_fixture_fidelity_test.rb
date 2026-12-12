@@ -38,10 +38,8 @@ class UnitScvmmFixtureFidelityTest < Minitest::Test
     csv = fabric['csvs'].first
 
     assert_equal %w[capacity cluster_name free_space name], csv.keys.sort
-    assert_match(%r{\A[A-Za-z]:\\ClusterStorage\\}, csv['name'],
-                 'csvs name the full mount path, not a bare volume')
-    assert_kind_of Integer, fabric['clusters'].first['VirtualizationPlatform'],
-                     'the cluster platform is the enum integer the server answers'
+    assert_match(/\A[A-Za-z]:\\ClusterStorage\\/, csv['name'])
+    assert_kind_of Integer, fabric['clusters'].first['VirtualizationPlatform']
   end
 
   def test_no_captured_fixture_leaks_a_real_identifier
@@ -49,8 +47,8 @@ class UnitScvmmFixtureFidelityTest < Minitest::Test
       all_strings(fixture(name)).each do |value|
         value.scan(DOTTED_HOST_RE) do |host|
           domain = host.split('.').last(2).join('.')
-          assert_includes PLACEHOLDER_DOMAINS, domain,
-                          "#{name} carries a non-placeholder domain: #{host}"
+
+          assert_includes PLACEHOLDER_DOMAINS, domain, "#{name} leaks #{host}"
         end
       end
     end
