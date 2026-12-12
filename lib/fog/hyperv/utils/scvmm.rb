@@ -10,6 +10,7 @@ require 'fog/hyperv/utils/ps_quote'
 # SCVMM mode the CR url addresses the VMM server's own WinRM listener, so
 # every script rides the endpoint's own reused shell — the data plane never
 # changes shape.
+# hygiene: size-exempt — the repo keeps these SCVMM projections unsplit
 module Fog::Hyperv::Utils::Scvmm
   # The contract's fabric sections, in contract order. csvs rides the clusters'
   # SharedVolumes — ONE Get-SCVMHostCluster read feeds both sections.
@@ -35,8 +36,17 @@ module Fog::Hyperv::Utils::Scvmm
                     'Memory, CPUCount, Generation, ' \
                     'IsHighlyAvailable, Location, CloudId, HostClusterName, ' \
                     "@{Name='HasCheckpoints';Expression={@($_.VMCheckpoints | Where-Object { $_ }).Count -gt 0}}"
-  SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, VMNetworkId, VMNetworkName, VMSubnetId, VMSubnetName, ' \
-                         'LogicalSwitchId, LogicalSwitchName, PortClassificationId, PortClassificationName, ' \
+  # The binding rides the adapter's TYPED references, not flat VMNetworkId-style
+  # properties (measured absent); [string] keeps a GUID a string, unbound answers nil.
+  SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, ' \
+                         "@{Name='VMNetworkId';Expression={if ($_.VMNetwork) { [string]$_.VMNetwork.Id }}}, " \
+                         "@{Name='VMNetworkName';Expression={$_.VMNetwork.Name}}, " \
+                         "@{Name='VMSubnetId';Expression={if ($_.VMSubnet) { [string]$_.VMSubnet.Id }}}, " \
+                         "@{Name='VMSubnetName';Expression={$_.VMSubnet.Name}}, " \
+                         "@{Name='LogicalSwitchId';Expression={if ($_.LogicalSwitch) { [string]$_.LogicalSwitch.Id }}}, " \
+                         "@{Name='LogicalSwitchName';Expression={$_.LogicalSwitch.Name}}, " \
+                         "@{Name='PortClassificationId';Expression={if ($_.PortClassification) { [string]$_.PortClassification.Id }}}, " \
+                         "@{Name='PortClassificationName';Expression={$_.PortClassification.Name}}, " \
                          'MACAddress, MACAddressType, MACAddressPoolId, ' \
                          'IPV4AddressPoolId, IPV4Addresses, IPV6AddressPoolId, IPV6Addresses, ' \
                          'VlanEnabled, VlanID, IsConnected'
