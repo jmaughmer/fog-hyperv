@@ -95,16 +95,19 @@ class Sanitizer:
         if original in self._cache:
             return self._cache[original]
         placeholder = '%s-%d' % (role, self._index(role))
-        # A dotted original was a FQDN; keep it a FQDN under example.com. The
-        # bare form (the part before the first dot — the machine's directory
-        # name) caches under the same index, so a path carrying it resolves to
-        # the machine's placeholder family. An existing entry (the bare form
-        # walked as its own original) is never overwritten — the derivation
-        # only fills gaps, so earlier sanitizations stay byte-identical.
+        # A dotted original was a FQDN; keep it a FQDN under example.com. In
+        # the VM modes only, the bare form (the part before the first dot —
+        # the machine's directory name) also caches under the same index, so
+        # a placement path carrying it resolves to the machine's placeholder
+        # family. The derivation only fills gaps, and the VM modes stay the
+        # only ones that run it: a fabric document walks a FQDN and the
+        # machine's bare name as separate fields, and the (a) fixtures keep
+        # them as separate placeholders — pre-caching there would move them.
         if '.' in original and not PATH_RE.match(original):
-            bare = original.split('.', 1)[0]
-            if bare not in self._cache:
-                self._cache[bare] = '%s-%d' % (role, self._counters[role])
+            if self._paths:
+                bare = original.split('.', 1)[0]
+                if bare not in self._cache:
+                    self._cache[bare] = '%s-%d' % (role, self._counters[role])
             placeholder += '.example.com'
         self._cache[original] = placeholder
         return placeholder
