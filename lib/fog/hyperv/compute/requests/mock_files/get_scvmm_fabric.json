@@ -1,179 +1,268 @@
 {
   "server": {
     "name": "scvmm.example.com",
-    "product_version": "10.25.0.0",
+    "product_version": "10.25.1439.0",
     "fqdn": "scvmm.example.com"
   },
   "clusters": [
     {
-      "Id": "7c9f4b2e-8a1d-4c6e-b3f0-5d8e2a1c9b44",
-      "Name": "hv-cluster.example.com",
-      "Description": "The lab virtualization cluster",
-      "Status": "OK",
-      "VirtualizationPlatform": "Microsoft Hyper-V"
+      "ID": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
+      "Name": "cluster-1.example.com",
+      "Description": "",
+      "Status": null,
+      "VirtualizationPlatform": 2
     }
   ],
   "hosts": [
     {
-      "Id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-      "Name": "node1.example.com",
-      "ComputerName": "node1",
-      "Fqdn": "node1.example.com",
-      "Status": "OK",
-      "MemoryCapacity": 137438953472,
-      "CpuCapacity": 16,
-      "VirtualMachinePath": "C:\\ClusterStorage\\Volume1\\VirtualMachines",
-      "HostClusterId": "7c9f4b2e-8a1d-4c6e-b3f0-5d8e2a1c9b44",
-      "HostGroupId": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f"
+      "ID": "fc59ef22-84f7-570d-84d4-7839a844fbf2",
+      "Name": "node-1.example.com",
+      "ComputerName": "node-2",
+      "FQDN": "node-1.example.com",
+      "Status": null,
+      "MemoryCapacity": null,
+      "CpuCapacity": null,
+      "VirtualMachinePath": null,
+      "HostClusterId": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
+      "HostGroupId": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     },
     {
-      "Id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
-      "Name": "node2.example.com",
-      "ComputerName": "node2",
-      "Fqdn": "node2.example.com",
-      "Status": "OK",
-      "MemoryCapacity": 137438953472,
-      "CpuCapacity": 16,
-      "VirtualMachinePath": "C:\\ClusterStorage\\Volume1\\VirtualMachines",
-      "HostClusterId": "7c9f4b2e-8a1d-4c6e-b3f0-5d8e2a1c9b44",
-      "HostGroupId": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f"
+      "ID": "f4776fb4-fd53-5ee2-b12f-dbb39382683b",
+      "Name": "node-3.example.com",
+      "ComputerName": "node-4",
+      "FQDN": "node-3.example.com",
+      "Status": null,
+      "MemoryCapacity": null,
+      "CpuCapacity": null,
+      "VirtualMachinePath": null,
+      "HostClusterId": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
+      "HostGroupId": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
+    },
+    {
+      "ID": "dc118ae4-f1ea-502d-b51c-7b2b995f86c5",
+      "Name": "node-5.example.com",
+      "ComputerName": "node-6",
+      "FQDN": "node-5.example.com",
+      "Status": null,
+      "MemoryCapacity": null,
+      "CpuCapacity": null,
+      "VirtualMachinePath": null,
+      "HostClusterId": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
+      "HostGroupId": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     }
   ],
   "host_groups": [
     {
-      "Id": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f",
-      "Name": "All Hosts",
-      "Description": "The default root host group",
-      "Path": "All Hosts",
+      "ID": "02906357-9e1c-56f1-8114-b7b132d97e70",
+      "Name": "host-group-1",
+      "Description": "",
+      "Path": "host-group-1",
+      "ParentId": null
+    },
+    {
+      "ID": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4",
+      "Name": "host-group-2",
+      "Description": "host-group description",
+      "Path": "host-group-3",
       "ParentId": null
     }
   ],
   "clouds": [
     {
-      "Id": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
-      "Name": "lab-cloud.example.com",
-      "Description": "The lab SCVMM cloud",
-      "HostGroupIds": ["c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f"],
-      "StorageClassificationIds": ["e5f6a7b8-c9d0-4e1f-2a3b-4c5d6e7f8091"],
-      "VmNetworkIds": ["f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2"]
+      "ID": "29b4ac7a-98fe-55d8-b679-530e8bad1ba5",
+      "Name": "host-group-2",
+      "Description": "cloud description",
+      "StorageClassificationIds": null,
+      "VmNetworkIds": null,
+      "HostGroupIds": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     }
   ],
   "storage_classifications": [
     {
-      "Id": "e5f6a7b8-c9d0-4e1f-2a3b-4c5d6e7f8091",
-      "Name": "lab-csv-storage",
-      "Description": "Cluster shared volume storage"
+      "ID": "09a82de5-74ab-53e7-a0b1-3b7494c20d1c",
+      "Name": "storage-classification-1",
+      "Description": "storage-classification description"
+    },
+    {
+      "ID": "715b3766-d2f1-52d6-b98c-2919c8535bc2",
+      "Name": "storage-classification-2",
+      "Description": "storage-classification description"
+    },
+    {
+      "ID": "435aa6c2-aa1b-5e6b-9126-8f5c62c610da",
+      "Name": "storage-classification-3",
+      "Description": "storage-classification description"
     }
   ],
   "csvs": [
     {
-      "cluster_name": "hv-cluster.example.com",
-      "name": "Volume1",
-      "capacity": 1099511627776,
-      "free_space": 549755813888
+      "cluster_name": "cluster-1.example.com",
+      "name": "C:\\ClusterStorage\\Volume3",
+      "capacity": 96618872832,
+      "free_space": 96504446976
     },
     {
-      "cluster_name": "hv-cluster.example.com",
-      "name": "Volume2",
-      "capacity": 1099511627776,
-      "free_space": 824633720832
+      "cluster_name": "cluster-1.example.com",
+      "name": "C:\\ClusterStorage\\Volume1",
+      "capacity": 96618872832,
+      "free_space": 85793832960
+    },
+    {
+      "cluster_name": "cluster-1.example.com",
+      "name": "C:\\ClusterStorage\\Volume2",
+      "capacity": 96618872832,
+      "free_space": 96504446976
     }
   ],
   "vm_networks": [
     {
-      "Id": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2",
-      "Name": "lab-vlan-network",
-      "Description": "A VLAN-isolated VM network",
-      "IsolationType": "VLANNetwork",
-      "LogicalNetworkId": "11aa22bb-33cc-44dd-88ee-99aabbccddee",
-      "LogicalNetworkName": "lab-logical-network",
-      "CaIpAddressPoolType": "None",
-      "PaIpAddressPoolType": "None"
-    }
-  ],
-  "vm_subnets": [
+      "ID": "5ce02810-ee27-5ba8-823b-016de2e1469b",
+      "Name": "vm-network-1",
+      "Description": "",
+      "IsolationType": 0,
+      "LogicalNetworkId": null,
+      "LogicalNetworkName": null,
+      "CAIPAddressPoolType": null,
+      "PAIPAddressPoolType": null
+    },
     {
-      "Id": "07b8c9d0-e1f2-4a3b-4c5d-6e7f8091a2b3",
-      "Name": "lab-subnet-0",
-      "VmNetworkId": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2",
-      "Subnet": "192.0.2.0/24",
-      "SubnetVlans": [100],
-      "SupportsDhcp": true,
-      "LogicalNetworkDefinitionId": "11aa22bb-33cc-44dd-88ee-99aabbccddee"
+      "ID": "20768f1b-96ed-5e69-afc5-f9d1ef6f9881",
+      "Name": "vm-network-2",
+      "Description": "",
+      "IsolationType": 0,
+      "LogicalNetworkId": null,
+      "LogicalNetworkName": null,
+      "CAIPAddressPoolType": null,
+      "PAIPAddressPoolType": null
     }
   ],
+  "vm_subnets": [],
   "logical_switches": [
     {
-      "Id": "18c9d0e1-f2a3-4b4c-5d6e-7f8091a2b3c4",
-      "Name": "lab-logical-switch",
-      "Description": "The cluster's logical switch",
+      "ID": "a5895f2b-6f98-5423-bc37-33793c67ca2e",
+      "Name": "logical-switch-1",
+      "Description": "logical-switch description",
       "EnableSriov": false,
-      "PortClassificationIds": ["29d0e1f2-a3b4-4c5d-6e7f-8091a2b3c4d5"],
-      "HostIds": [
-        "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-        "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
-      ]
+      "PortClassificationIds": null,
+      "HostIds": null
     }
   ],
   "port_classifications": [
     {
-      "Id": "29d0e1f2-a3b4-4c5d-6e7f-8091a2b3c4d5",
-      "Name": "lab-port-classification",
-      "Description": "Default port classification"
+      "ID": "7c33be11-970c-513e-ab33-f3e87e9ed6b7",
+      "Name": "port-classification-1",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "a9b64ef0-6c9d-5f57-b82e-bc4c2dff0105",
+      "Name": "port-classification-2",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "f25e6b9d-9249-5c1a-9f62-a8f81c590c57",
+      "Name": "port-classification-3",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "aa3dfcc3-3367-5a4c-8992-09725d5e33d7",
+      "Name": "port-classification-4",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "a71c0375-990f-55a6-b2a3-ac13b67ed580",
+      "Name": "port-classification-5",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "8f56eec4-ec11-5f78-a67a-bbdafe43beec",
+      "Name": "port-classification-6",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "efd31656-1e85-57f2-ac07-a0b62bed1c33",
+      "Name": "port-classification-7",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "f98c8120-e14d-5037-a671-f9ac8868338b",
+      "Name": "port-classification-8",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "147e5db5-b450-5e30-9c57-ba11289e3812",
+      "Name": "port-classification-9",
+      "Description": "port-classification description"
+    },
+    {
+      "ID": "93411669-0d84-565e-bc74-669e2e013c6a",
+      "Name": "port-classification-10",
+      "Description": "port-classification description"
     }
   ],
   "mac_pools": [
     {
-      "Id": "3ae1f2a3-b4c5-4d6e-7f80-91a2b3c4d5e6",
-      "Name": "lab-mac-pool",
-      "MacAddressRangeStart": "00-15-5D-B4-DC-00-00",
-      "MacAddressRangeEnd": "00-15-5D-B4-DC-00-FF",
-      "AvailableAddresses": 256,
-      "HostGroupIds": ["c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f"]
-    }
-  ],
-  "ip_pools": [
+      "ID": "4ec4f1da-31b1-5021-ba1b-82ce9e79589f",
+      "Name": "mac-pool-1",
+      "MACAddressRangeStart": "71:0F:F2:D2:56:3B",
+      "MACAddressRangeEnd": "B8:E9:F1:66:3A:E3",
+      "AvailableAddresses": 65536,
+      "HostGroupIds": null
+    },
     {
-      "Id": "4bf2a3b4-c5d6-4e7f-8091-a2b3c4d5e6f7",
-      "Name": "lab-ip-pool",
-      "Subnet": "192.0.2.0/24",
-      "IpAddressRangeStart": "192.0.2.10",
-      "IpAddressRangeEnd": "192.0.2.250",
-      "AvailableAddresses": 241,
-      "VlanId": 100,
-      "VmSubnetId": "07b8c9d0-e1f2-4a3b-4c5d-6e7f8091a2b3",
-      "IsIpv6": false
+      "ID": "01afe3a2-d434-5496-94e0-a551e5b7070c",
+      "Name": "mac-pool-2",
+      "MACAddressRangeStart": "08:0B:8C:C4:BB:67",
+      "MACAddressRangeEnd": "31:0B:E2:8D:24:FE",
+      "AvailableAddresses": 4194304,
+      "HostGroupIds": null
+    },
+    {
+      "ID": "e4410f7d-76f7-5766-8bb7-9537220fcb8b",
+      "Name": "mac-pool-3",
+      "MACAddressRangeStart": "4B:32:4C:2C:0D:8E",
+      "MACAddressRangeEnd": "C2:E2:1F:3A:EE:7F",
+      "AvailableAddresses": 3998720,
+      "HostGroupIds": null
     }
   ],
+  "ip_pools": [],
   "vm_templates": [
     {
-      "Id": "5ca3b4c5-d6e7-4f80-91a2-b3c4d5e6f708",
-      "Name": "lab-golden-template",
-      "Description": "The lab golden template",
+      "ID": "8e229d91-7c60-594b-bd18-6f701bf3f353",
+      "Name": "template-1",
+      "Description": null,
       "Generation": 2,
-      "OperatingSystem": "AlmaLinux 10",
+      "OperatingSystem": {
+        "Name": "template-2",
+        "Description": "template description",
+        "Version": null,
+        "Architecture": 0,
+        "Edition": null,
+        "OSType": 2,
+        "IsWindows": false,
+        "ProductType": null,
+        "IsCustomizationAllowed": false,
+        "IsShieldingAllowed": false,
+        "IsApplicationDeploymentAllowed": false,
+        "IsUpdateManagementAllowed": false,
+        "RequiresAdministratorAccountNameInSysprep": false,
+        "RequiresXMLSysprepFormat": false,
+        "AllowsOrgNameInSysprep": false,
+        "RequiresPIDInSysprep": true,
+        "ServerConnection": null,
+        "ID": "bb9e3ba6-64af-5a17-bf9d-28b3fc974e7b",
+        "IsViewOnly": false,
+        "ObjectType": 29,
+        "MarkedForDeletion": false,
+        "IsFullyCached": true
+      },
       "CPUCount": 2,
-      "MemoryMB": 4096,
+      "MemoryMB": null,
       "DynamicMemoryEnabled": false,
-      "IsHighlyAvailable": false,
-      "CloudCapable": true,
-      "HardwareProfileId": "6db4c5d6-e7f8-4091-a2b3-c4d5e6f70819"
+      "IsHighlyAvailable": true,
+      "CloudCapable": null,
+      "HardwareProfileId": null
     }
   ],
-  "hardware_profiles": [
-    {
-      "Id": "6db4c5d6-e7f8-4091-a2b3-c4d5e6f70819",
-      "Name": "lab-hardware-profile",
-      "Description": "The lab hardware profile",
-      "Generation": 2,
-      "CPUCount": 2,
-      "MemoryMB": 4096,
-      "DynamicMemoryEnabled": false,
-      "DynamicMemoryMinimumMB": 2048,
-      "DynamicMemoryMaximumMB": 8192,
-      "IsHighlyAvailable": false,
-      "SecureBootEnabled": true,
-      "TpmEnabled": true
-    }
-  ]
+  "hardware_profiles": []
 }

@@ -138,8 +138,10 @@ class UnitGetScvmmFabricTest < Minitest::Test
     fabric = mock.get_scvmm_fabric
 
     assert_equal Fog::Hyperv::Utils::Scvmm::SECTIONS, fabric.keys
-    assert_equal 'hv-cluster.example.com', fabric[:clusters].first[:name]
-    assert_equal 'Volume1', fabric[:csvs].first[:name]
+    assert_equal 'cluster-1.example.com', fabric[:clusters].first[:name]
+    # The captured csvs carry the full mount path, not the bare volume name the
+    # fabricated fixture used to invent.
+    assert_equal 'C:\ClusterStorage\Volume3', fabric[:csvs].first[:name]
     assert_equal 'scvmm.example.com', fabric[:server][:name]
   ensure
     Fog.unmock!
@@ -153,7 +155,7 @@ class UnitGetScvmmFabricTest < Minitest::Test
     fabric = mock.get_scvmm_fabric(sections: %i[clusters vm_networks])
 
     assert_equal %i[clusters vm_networks], fabric.keys
-    assert_equal 'lab-vlan-network', fabric[:vm_networks].first[:name]
+    assert_equal 'vm-network-1', fabric[:vm_networks].first[:name]
   ensure
     Fog.unmock!
   end

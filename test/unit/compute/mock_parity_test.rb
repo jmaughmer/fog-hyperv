@@ -170,7 +170,7 @@ class UnitMockParityTest < Minitest::Test
     fabric = client.get_scvmm_fabric
 
     assert_equal Fog::Hyperv::Utils::Scvmm::SECTIONS, fabric.keys
-    assert_equal 'hv-cluster.example.com', fabric[:clusters].first[:name]
+    assert_equal 'cluster-1.example.com', fabric[:clusters].first[:name]
     assert_equal 'scvmm.example.com', client.get_scvmm_server_info[:name]
     assert_predicate client, :valid?, 'the SCVMM validity probe reads the server-info fixture'
     assert_predicate client, :supports_clusters?, 'the SCVMM cluster probe reads the fabric fixture'
