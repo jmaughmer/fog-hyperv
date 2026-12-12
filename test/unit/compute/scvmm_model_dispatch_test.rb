@@ -91,12 +91,12 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     end
   end
 
-  # The kwarg ledger for the model's SCVMM NIC create: records exactly the
-  # keywords the model forwards to the ADD verb. The production mock's
+  # The kwarg ledger for the model's SCVMM NIC create/update: records exactly
+  # the keywords the model forwards to the ADD/SET verbs. The production mock's
   # **_args swallows any keyword, so a keyword outside the verb's signature
   # is invisible there — and an ArgumentError on the Real path (the §11.7
   # capstone's orphan: the model forwarded logical_switch: after the verb's
-  # signature lost it). The guard below pins the forwarded keys against the
+  # signature lost it). The guards below pin the forwarded keys against each
   # verb's own signature, introspected — not restated.
   class RecordingScvmmNicService
     attr_reader :calls
@@ -111,6 +111,11 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     end
 
     def add_scvmm_vm_network_adapter(**args)
+      @calls << args
+      @row
+    end
+
+    def set_scvmm_vm_network_adapter(**args)
       @calls << args
       @row
     end
@@ -351,6 +356,29 @@ class UnitScvmmModelDispatchTest < Minitest::Test
                  forwarded.keys.sort,
                  'the model forwards the verb\'s parameters exactly — a new keyword rides only with this pin updated'
     assert_equal ADDED_NIC_ID, nic.id
+    assert_equal VMNET_ID, forwarded[:vm_network]
+    assert_equal 'Static', forwarded[:mac_address_type]
+  end
+
+  def test_the_model_update_forwards_only_what_the_set_verb_accepts
+    service = RecordingScvmmNicService.new(row: { id: NIC_ID, mac_address: '00155DAA0B0C' })
+    nic = adapter(service)
+    nic.vm_network_id = VMNET_ID
+    nic.logical_switch_id = 'c9d0e1f2-a3b4-4c5d-8e6f-7a8b9c0d1e2f'
+    nic.mac_address_type = 'Static'
+
+    nic.update
+
+    forwarded = service.calls.fetch(0)
+    verb_params = Fog::Hyperv::Compute::Real.instance_method(:set_scvmm_vm_network_adapter).parameters
+    verb_keywords = verb_params.filter_map { |kind, name| name if %i[key keyreq].include?(kind) }
+
+    assert_empty forwarded.keys - verb_keywords,
+                 'every forwarded keyword must be one the Real verb accepts — the signature IS the wire contract'
+    assert_equal %i[id network_adapter_id vm_network vm_subnet port_classification vlans_enabled vlan_id mac_address mac_address_type].sort,
+                 forwarded.keys.sort,
+                 'the model forwards the verb\'s parameters exactly — a new keyword rides only with this pin updated'
+    assert_equal '00155DAA0B0C', nic.mac_address, 'the set answers the re-read row — the merge rides it'
     assert_equal VMNET_ID, forwarded[:vm_network]
     assert_equal 'Static', forwarded[:mac_address_type]
   end
