@@ -57,6 +57,8 @@ class UnitScvmmNicPoolTest < Minitest::Test
     script = last_script
 
     assert_includes script, 'New-SCVirtualNetworkAdapter -VM $fogVM'
+    refute_includes script, '-VM $fogVM -VMMServer',
+                    'the add rides the VM set — no -VMMServer (measured: no set binds it with -VM)'
     # The typed-parameter family: each fabric ref resolves id-or-name to a
     # live object ahead of the verb, and the parameter rides the variable.
     assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
@@ -71,18 +73,22 @@ class UnitScvmmNicPoolTest < Minitest::Test
     refute_includes script, 'Add-Type'
   end
 
-  def test_the_add_resolves_and_emits_the_logical_switch_and_never_the_logical_network
+  def test_the_add_verb_never_carries_a_logical_switch
     answer(adapter_json)
 
-    @client.add_scvmm_vm_network_adapter(id: VM_ID, vm_network: 'lab-vlan-network',
-                                         logical_switch: 'lab-switch')
+    @client.add_scvmm_vm_network_adapter(id: VM_ID, vm_network: 'lab-vlan-network')
     script = last_script
 
-    assert_includes script, '$fogNicSwitch = @(Get-SCLogicalSwitch -VMMServer $script:FogVmmServer'
-    assert_includes script, '-LogicalSwitch $fogNicSwitch'
-    refute_includes script, 'Get-SCLogicalNetwork',
-                    'the logical switch is a logical switch — resolving it as a logical network can never match'
+    refute_includes script, '-LogicalSwitch',
+                    'no parameter set binds a machine with a logical switch (measured)'
+    refute_includes script, 'Get-SCLogicalSwitch'
     refute_includes script, '-LogicalNetwork'
+  end
+
+  def test_the_add_signature_no_longer_accepts_a_logical_switch
+    assert_raises(ArgumentError) do
+      @client.add_scvmm_vm_network_adapter(id: VM_ID, logical_switch: 'lab-switch')
+    end
   end
 
   def test_the_explicit_static_mac_path_rides_the_add
