@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Drift-check and re-record for the SCVMM mock fixtures (ADR 0003 §11.4).
 #
-#   bin/... recapture/drift-check.sh --fixture fabric [--check|--write]
+#   bin/... recapture/drift-check.sh --fixture <name> [--check|--write]
 #
-# Re-records a fixture from the live lab READ-ONLY (Get-* only, through the
-# sandbox guest agent), sanitizes it (sanitize.py), and compares the canonical
-# form (canon.py) against the committed fixture. --check (the default) exits
-# non-zero when the live wire shape has drifted; --write replaces the committed
-# fixture with the fresh sanitized capture.
+# Re-records a fixture from the live lab, sanitizes it (sanitize.py), and
+# compares the canonical form (canon.py) against the committed fixture.
+# --check (the default) exits non-zero when the live wire shape has drifted;
+# --write replaces the committed fixture with the fresh sanitized capture.
+#
+# The fabric fixtures re-record READ-ONLY (Get-* only, through the sandbox
+# guest agent). The VM-level fixtures need a placed machine to read from, so
+# their capture step IS the scratch-VM lifecycle (vm_lifecycle.sh): create ONE
+# contained VM through the product API, capture, remove it again — zero residue
+# is verified (VMCOUNT=0, the CSV dirs swept, no stranded host rows). One
+# lifecycle captures all four VM fixtures; --fixture filters which are written
+# or diffed.
 #
 # This is the spine (b) extends: add a capture profile + a case below pointing
 # at the VM-level fixtures and the re-record -> sanitize -> canonicalize -> diff
@@ -19,6 +26,8 @@
 #   GUEST_PS  path to run_guest_powershell.sh
 #   LAB_ENV   path to lab.env
 #   LAB_ROOT  the sandbox root (parent of this repo's parent)
+# The VM-level lifecycle reads its lab values from lab.env / the invocation
+# environment by NAME (see vm_lifecycle.sh's header for the full list).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -45,8 +54,12 @@ case "$fixture" in
     profile="$here/server_info.capture.ps1"
     out="$mock/get_scvmm_server_info.json"
     sanitize_mode="server" ;;
+  vm_listing|vm_display_summary|vm_nic_add|vm_nic_set)
+    # The VM-level fixtures ride the scratch-VM lifecycle (a placed machine is
+    # the only honest source; the lifecycle removes it again — zero residue).
+    exec "$here/vm_lifecycle.sh" "--$mode" --fixture "$fixture" ;;
   *)
-    echo "unknown fixture '$fixture' (fabric|server_info)" >&2; exit 2 ;;
+    echo "unknown fixture '$fixture' (fabric|server_info|vm_listing|vm_display_summary|vm_nic_add|vm_nic_set)" >&2; exit 2 ;;
 esac
 
 # --- locate the lab transport + environment ---------------------------------

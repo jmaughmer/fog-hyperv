@@ -23,18 +23,33 @@ cluster and SCVMM work is in progress:
   `VirtualizationPlatform` and VM-network `IsolationType` are enum integers, a
   single cloud host group serializes as a scalar, and a template's
   `OperatingSystem` is a nested object.
+
+  The four VM-level fixtures — `get_scvmm_vm.json`,
+  `get_scvmm_vm_display_summary.json`, `add_scvmm_vm_network_adapter.json`,
+  `set_scvmm_vm_network_adapter.json` — joined them in ADR 0003 §11.4(b):
+  re-recorded through `test/recapture/vm_lifecycle.sh`, which creates ONE
+  contained scratch VM (a NIC-bearing template clone), captures from it over
+  the product's WinRM channel (the channel fog's Real path rides — the
+  agent channel's adapter enumeration hangs), and removes it again with zero
+  residue. The listing fixture carries the one machine at both measured
+  identity states: the D3 async-window row (`VMId` null, `UnderCreation` —
+  the stored-machine shape) and the placed row. The captures correct more
+  fabrications: the child rows spell their identity `ID` (the cmdlet object's
+  own casing — also `VLanEnabled`/`VLanID`/`IPv4Addresses`), unbound fabric
+  references answer `{}` (PowerShell 5.1 renders an `if`-without-`else`
+  expression's null that way), `MACAddressType` is an enum integer, the
+  adapter's own `VMId` is null (the binding rides the `-VM` association),
+  placement paths carry the machine's name components, and a benign NIC edit
+  answers the unchanged row.
 * **provisional** — written from Microsoft's documented output because the
-  surface it describes has not been reachable yet:
+  surface it describes has not been reached yet:
   * `get_cluster_shared_volume.json`, `get_cluster_virtual_machine_role.json`,
     and the `mock-node2` / `MOCK-NODE2` entries (the failover-cluster set).
-  * The Phase 2 SCVMM request fixtures — the VM listing and lookup, the display
-    summary, the compound create and its job read, the edit/power/refresh verbs,
-    the NIC CRUD, the MAC/IP grants and revocation, and the disk operations.
-    These stay provisional *until a VM exists*: recording the NIC add/set and
-    network-adapter-lookup shapes (ADR 0003 §11.4's P3 and P8) needs a placed
-    machine to read from, and the lab has none. Re-record them through
-    `test/recapture/` the same way — add a capture profile, point the drift
-    check at the fixture — once one does.
+  * The remaining Phase 2 SCVMM request fixtures — the compound create and its
+    job read, the edit/power/refresh verbs, the NIC removal, the MAC/IP grants
+    and revocation, and the disk operations. They stay provisional: each needs
+    its own live surface exercised (a create, a grant, a disk op) to re-record;
+    `test/recapture/`'s spine extends to them the same way.
 
 The provisional set describes one two-node cluster — `mock-cluster` on nodes
 `mock-host` and `mock-node2`, with shared volumes `Volume1` and `Volume2` under
@@ -45,6 +60,7 @@ one of them against the lab and keep the names, or the unit tests will keep
 passing on a shape a real cluster never produces.
 
 Nothing in the fixtures is secret. The captured SCVMM set carries no lab
-identifier: `test/recapture/sanitize.py` rewrites names, GUIDs, and MAC ranges
-to placeholders and keeps only the standard `C:\ClusterStorage` mount paths (the
+identifier: `test/recapture/sanitize.py` rewrites names, GUIDs, MACs, and the
+machine-name components inside placement paths to placeholders, and keeps the
+standard `C:\ClusterStorage` mount paths and the template-named disk file (the
 wire shape itself), so a re-record can be committed without a privacy review.

@@ -177,23 +177,24 @@ class UnitMockParityTest < Minitest::Test
   end
 
   # The Phase 2 request surface answers from fixtures with no machine behind
-  # the client: the D3 lookup by either GUID (the stored machine's null VMId
-  # resolves through ID only), the compound show, the create handoff shape,
-  # every power/edit/refresh verb, the job read, and the NIC/pool/disk rows.
+  # the client: the D3 lookup by either GUID (the async-window row's null VMId
+  # resolves through ID only — the live-captured stored-machine shape, ADR
+  # 0003 §11.4(b)), the compound show, the create handoff shape, every
+  # power/edit/refresh verb, the job read, and the NIC/pool/disk rows.
   def test_the_mocked_scvmm_client_answers_the_phase_two_request_surface
     client = scvmm_mock_client
-    vm_id = '416e49fd-28dd-413c-9743-aa3e69e4807d'
-    stored_id = '8fb4c5d6-e7f8-4091-a2b3-c4d5e6f70820'
+    vm_id = 'ba2418aa-be76-5232-b80c-9a7fa236b877'
+    stored_id = 'af5434f4-57e6-5481-82c0-7429c5fb7690'
 
     listing = client.get_scvmm_vm
 
-    assert_equal 2, listing.size
-    assert_equal 'mockvm1', listing.first[:name]
+    assert_equal 2, listing.size, 'the one machine at its two measured identity states'
+    assert_equal 'vm-1.example.com', listing.first[:name]
 
     stored = client.get_scvmm_vm(id: stored_id)
 
-    assert_nil stored[:id], 'a library-stored machine has no VMId until placement'
-    assert_equal 'mock-stored-vm', stored[:name]
+    assert_nil stored[:id], 'the async-window row has no VMId until placement'
+    assert_equal 'vm-1.example.com', stored[:name]
 
     summary = client.get_scvmm_vm_display_summary(id: vm_id)
 
@@ -213,7 +214,7 @@ class UnitMockParityTest < Minitest::Test
     assert client.remove_scvmm_vm(id: vm_id)[:removed]
     assert_equal 'mockvm1', client.refresh_scvmm_vm(id: vm_id)[:name]
 
-    assert_equal 'd4091a2b-3c4d-45e6-f708-192a3b4c5d65',
+    assert_equal '4eb3fb71-ad27-54dd-8c5b-72521e8a77a4',
                  client.add_scvmm_vm_network_adapter(id: vm_id)[:id]
     assert_equal '00-15-5D-B4-DC-00-FF',
                  client.grant_scvmm_mac_address(id: vm_id, network_adapter_id: 'nic', mac_address_pool: 'pool')[:mac_address]

@@ -10,11 +10,21 @@ require 'fog/hyperv/compute/models/network_adapter'
 # what a direct client still gets (its requests answer from the direct
 # fixtures, the SCVMM ones never fire). The mock client stands in with no
 # machine behind it, exactly like the production mock.
+#
+# The fixture constants are the LIVE-CAPTURED values (ADR 0003 §11.4(b)): the
+# listing fixture carries the one machine at its two measured identity states —
+# the D3 async-window row (VMId null, pre-placement) first, the placed row
+# second — so the SCVMM ID is the machine's identity at both states, and the
+# stored-machine lookup answers the async-window row.
 class UnitScvmmModelDispatchTest < Minitest::Test
-  VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
-  SCVMM_ID = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
-  STORED_ID = '8fb4c5d6-e7f8-4091-a2b3-c4d5e6f70820'
-  NIC_ID = '90c5d6e7-f809-41a2-b3c4-d5e6f7081921'
+  VM_ID = 'ba2418aa-be76-5232-b80c-9a7fa236b877'
+  SCVMM_ID = 'af5434f4-57e6-5481-82c0-7429c5fb7690'
+  NIC_ID = '8f58f27d-9331-5018-994e-7e64b0b30678'
+  ADDED_NIC_ID = '4eb3fb71-ad27-54dd-8c5b-72521e8a77a4'
+  VMNET_ID = '5ce02810-ee27-5ba8-823b-016de2e1469b'
+  VM_NAME = 'vm-1.example.com'
+  HOST_NAME = 'vm-2.example.com'
+  VM_PATH = 'C:\\ClusterStorage\\Volume1\\VirtualMachines\\vm-1\\vm-1.example.com'
 
   SERVER_SCVMM_ATTRIBUTES = %i[
     scvmm_id cloud_id cloud_name host_group_id host_cluster_name scvmm_job_id scvmm_status
@@ -98,7 +108,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
   def adapter(service = @client)
     Fog::Hyperv::Compute::NetworkAdapter.new(service: service, id: NIC_ID, vm_id: VM_ID,
-                                             computer_name: 'node1.example.com')
+                                             computer_name: HOST_NAME)
   end
 
   # --- the attribute schema ------------------------------------------------------
@@ -171,15 +181,15 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_equal VM_ID, vm.id
     assert_equal SCVMM_ID, vm.scvmm_id, 'the SCVMM ID rides as the attribute, the VMId IS the id'
-    assert_equal 'node1.example.com', vm.computer_name
-    assert_equal :Running, vm.state
-    assert_equal 4096 * 1_048_576, vm.memory_startup
-    assert_equal 2, vm.processor_count
+    assert_equal HOST_NAME, vm.computer_name
+    assert_equal :Off, vm.state, 'the capture caught the machine Off (PowerOff maps to :Off)'
+    assert_equal 1024 * 1_048_576, vm.memory_startup
+    assert_equal 1, vm.processor_count
     assert_equal :UEFI, vm.generation
-    refute vm.is_clustered
-    assert_equal 'C:\\ClusterStorage\\Volume1\\VirtualMachines\\mockvm1', vm.path
-    assert_equal 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80', vm.cloud_id
-    assert_equal 'hv-cluster.example.com', vm.host_cluster_name
+    assert vm.is_clustered, 'the live capture: the template HA flag rides true'
+    assert_equal VM_PATH, vm.path
+    assert_nil vm.cloud_id, 'explicit-host placement: no cloud assignment'
+    assert_nil vm.host_cluster_name
   end
 
   def test_the_scvmm_destroy_routes_through_the_removal_request
@@ -193,7 +203,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     assert_equal 1, vm.network_adapters.all.size
     assert_equal 1, vm.hard_drives.all.size
     assert_equal 1, vm.dvd_drives.all.size
-    assert_equal 'mockvm1', vm.name, 'the vm row merges first'
+    assert_equal VM_NAME, vm.name, 'the vm row merges first'
 
     faulty = Fog::Hyperv::Compute::Server.new(service: FaultyScvmmService.new, id: VM_ID)
 
@@ -209,7 +219,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_equal 1, adapters.size
     assert_equal NIC_ID, adapters.first.id, 'the display summary section answers the collection'
-    assert_equal '00-15-5D-B4-DC-01-23', adapters.first.mac_address
+    assert_nil adapters.first.mac_address, 'the live capture: the create-time NIC carries no MAC yet'
     assert_equal 1, vm.hard_drives.all.size
     assert_equal 1, vm.dvd_drives.all.size
   end
@@ -228,7 +238,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     nic = vm.network_adapters.get(NIC_ID)
 
     assert_equal NIC_ID, nic.id, 'the bare SCVMM adapter GUID resolves as the id filter, not a name'
-    assert_equal 'mockvm1-nic1', nic.name
+    assert_equal VM_NAME, nic.name
   end
 
   def test_an_unsaved_scvmm_vm_answers_empty_collections_without_dialing
@@ -243,10 +253,10 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
   def test_an_unplaced_scvmm_vm_resolves_the_display_read_by_its_scvmm_id
     service = RecordingDispatchService.new(mode: :scvmm)
-    vm = Fog::Hyperv::Compute::Server.new(service: service, id: nil, scvmm_id: STORED_ID)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, id: nil, scvmm_id: SCVMM_ID)
 
     assert_empty vm.network_adapters.all
-    assert_equal [[:get_scvmm_vm_display_summary, { id: STORED_ID }]], service.calls,
+    assert_equal [[:get_scvmm_vm_display_summary, { id: SCVMM_ID }]], service.calls,
                  'the unplaced machine rides the D3 wire identity, never a blank id'
   end
 
@@ -255,34 +265,42 @@ class UnitScvmmModelDispatchTest < Minitest::Test
   def test_the_scvmm_listing_answers_the_central_read_and_filters_by_either_guid
     listed = @client.servers.all
 
-    assert_equal %w[mockvm1 mock-stored-vm], listed.map(&:name)
-    assert_nil listed.last.id, 'the stored machine rides the D3 shape'
-    assert_equal STORED_ID, listed.last.scvmm_id
+    assert_equal 2, listed.size, 'the one machine at its two measured identity states'
+    assert_equal [VM_NAME, VM_NAME], listed.map(&:name)
+    assert_nil listed.first.id, 'the async-window row rides the D3 shape (VMId null pre-placement)'
+    assert_equal SCVMM_ID, listed.first.scvmm_id
+    assert_equal VM_ID, listed.last.id
 
-    single = @client.get_vm(id: STORED_ID)
+    by_vmid = @client.get_vm(id: VM_ID)
 
-    assert_equal 'mock-stored-vm', single[:name], 'the id filter matches the SCVMM ID (D3)'
+    assert_equal VM_ID, by_vmid[:id], 'the VMId filter answers the placed row'
 
-    named = @client.get_vm(name: 'mockvm1')
+    single = @client.get_vm(id: SCVMM_ID)
 
-    assert_equal VM_ID, named[:id]
+    assert_nil single[:id], 'the id filter matches the SCVMM ID (D3) — the stored-machine shape'
+    assert_equal VM_NAME, single[:name]
+
+    named = @client.get_vm(name: VM_NAME)
+
+    assert_equal SCVMM_ID, named[:scvmm_id]
   end
 
   # --- the NetworkAdapter dispatch ------------------------------------------------
 
   def test_the_scvmm_client_routes_adapter_crud_through_the_scvmm_requests
     nic = adapter
-    nic.vm_network_id = 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2'
+    nic.vm_network_id = VMNET_ID
 
     nic.create
 
-    assert_equal 'd4091a2b-3c4d-45e6-f708-192a3b4c5d65', nic.id, 'the add answers the created adapter'
-    assert_equal 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2', nic.vm_network_id
+    assert_equal ADDED_NIC_ID, nic.id, 'the add answers the created adapter'
+    assert_equal VMNET_ID, nic.vm_network_id
 
     nic.mac_address_type = 'Static'
     nic.update
 
-    assert_equal '00-16-D3-CC-00-1A', nic.mac_address, 'the set answers the re-read row'
+    assert_equal NIC_ID, nic.id, 'the set answers the re-read row'
+    assert_nil nic.mac_address, 'the live re-read row carries no MAC (the benign edit moved none)'
 
     assert nic.destroy
   end
@@ -299,10 +317,10 @@ class UnitScvmmModelDispatchTest < Minitest::Test
   # --- the D3 async window: the stored machine resolves by ID only ---------------
 
   def test_a_library_stored_machine_resolves_by_its_scvmm_id_only
-    stored = @client.get_scvmm_vm(id: STORED_ID)
+    stored = @client.get_scvmm_vm(id: SCVMM_ID)
 
-    assert_nil stored[:id], 'a stored machine has no VMId until placement'
-    assert_equal STORED_ID, stored[:scvmm_id]
-    assert_equal 'mock-stored-vm', stored[:name]
+    assert_nil stored[:id], 'the async-window row has no VMId until placement'
+    assert_equal SCVMM_ID, stored[:scvmm_id]
+    assert_equal VM_NAME, stored[:name]
   end
 end
