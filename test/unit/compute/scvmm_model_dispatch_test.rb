@@ -219,7 +219,8 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_equal 1, adapters.size
     assert_equal NIC_ID, adapters.first.id, 'the display summary section answers the collection'
-    assert_nil adapters.first.mac_address, 'the live capture: the create-time NIC carries no MAC yet'
+    assert_equal Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC, adapters.first.mac_address,
+                 'the live row carries no MAC (null on the wire; the model normalizes it to its fallback)'
     assert_equal 1, vm.hard_drives.all.size
     assert_equal 1, vm.dvd_drives.all.size
   end
@@ -300,7 +301,8 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     nic.update
 
     assert_equal NIC_ID, nic.id, 'the set answers the re-read row'
-    assert_nil nic.mac_address, 'the live re-read row carries no MAC (the benign edit moved none)'
+    assert_equal Fog::Hyperv::Compute::NetworkAdapter::NIC_FALLBACK_MAC, nic.mac_address,
+                 'the live re-read row carries no MAC (null on the wire; the benign edit moved none)'
 
     assert nic.destroy
   end
