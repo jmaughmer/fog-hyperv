@@ -1,5 +1,18 @@
 # frozen_string_literal: true
 
+# The suite runs on the gem's dependency surface, not the runner's. The
+# runner's gem dir carries railties, whose minitest plugin (railties'
+# minitest/rails_plugin.rb) minitest's own scan loads at Minitest.run — and
+# that file requires active_support, so every run on this runner carried the
+# full Rails test surface. The gemspec's deps ship no ActiveSupport, and a
+# Rails extension in the gem is invisible in that environment (ADR 0003
+# §11.7's P1 finding: a .presence revert stayed green on the harness and bit
+# only in the §11.3 clean bundle). minitest's documented switch turns the
+# scan off (Minitest.run honors it); the gem ships no plugins of its own —
+# the reporters below wire through Minitest::Reporters.use! and the suite's
+# own registered plugin, not the runner's gems.
+ENV['MT_NO_PLUGINS'] = '1'
+
 # Configure simplecov for coverage reporting
 if ENV['COVERAGE']
   require 'simplecov'
@@ -61,6 +74,23 @@ Minitest::Reporters.use! [
   Minitest::Reporters::DefaultReporter.new,
   Minitest::Reporters::JUnitReporter.new
 ]
+
+# The reporters above are the suite's reporting contract: the summary line
+# and the JUnit XML the evidence chain reads. The runner's plugin scan used
+# to wire them into minitest's composite at run time — minitest-reporters
+# ships a plugin that does it — but the scan is off above, so the suite owns
+# the wiring: minitest's register_plugin is the supported seam, and
+# init_plugins calls this at run time, with the composite built and the run
+# options in hand. DelegateReporter is minitest-reporters' own dispatcher
+# (loading it defines the scan's init hook too — unregistered, inert): it
+# merges Reporters.reporters into the composite, which is the chain the scan
+# produced — the suite's own, minus the runner's gems.
+module FogHypervSuitePlugin
+  def self.minitest_plugin_init(options)
+    Minitest.reporter.reporters = [Minitest::Reporters::DelegateReporter.new(Minitest.reporter.reporters, options)]
+  end
+end
+Minitest.register_plugin(FogHypervSuitePlugin)
 
 require 'minitest/mock'
 require 'minitest/autorun'
