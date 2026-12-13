@@ -250,6 +250,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
                  'the count rides the batch, so the show page gates its checkpoint card on it'
 
     plain = build_server
+
     assert plain.load_display_summary!
     assert_nil plain.checkpoint_count, 'a batch without the count answers nil — never a guessed zero'
   end

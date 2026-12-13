@@ -361,7 +361,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_equal %i[start_scvmm_vm stop_scvmm_vm restart_scvmm_vm remove_scvmm_vm],
                  service.calls.map(&:first)
-    service.calls.each do |_verb, args|
+    service.calls.each do |_verb, args| # rubocop:disable Style/HashEachMethods -- the calls are pairs, not a hash
       assert_equal VM_ID, args[:id]
       assert_equal SCVMM_ID, args[:scvmm_id],
                    'the model forwards its own SCVMM ID on every VM-targeted verb — ' \
