@@ -73,8 +73,8 @@ class Fog::Hyperv::Compute
 
     # One shell, every named section in contract order, each list section one
     # projected read. clusters and csvs share ONE Get-SCVMHostCluster read —
-    # the csvs section flattens that read's SharedVolumes, so the Phase 5
-    # storage roots cost no extra wire.
+    # the csvs section flattens that read's SharedVolumes, so the storage
+    # roots cost no extra wire.
     def scvmm_fabric_body(names)
       lines = ['$fogSections = [ordered]@{}']
       lines << '$fogClusters = @(Get-SCVMHostCluster -VMMServer $script:FogVmmServer)' \

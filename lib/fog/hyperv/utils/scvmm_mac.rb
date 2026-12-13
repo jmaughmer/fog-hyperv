@@ -50,7 +50,7 @@ module Fog::Hyperv::Utils::ScvmmMac
       end
       args[:MACAddressType] = "'Static'" if args[:MACAddress]
       unless nic[:vlan_id].nil?
-        # @note VLanEnabled is Nullable[bool] (measured) — it rides the value
+        # @note VLanEnabled is Nullable[bool] — it rides the value
         # form, never the bare switch.
         args[:VLanEnabled] = '$true'
         args[:VLanID] = nic[:vlan_id]
@@ -141,7 +141,7 @@ module Fog::Hyperv::Utils::ScvmmMac
     # finisher's resolved machine name) passes it raw via seed_expression. The
     # chosen-MAC append rides `chosen` — the finisher omits it: a compound
     # assignment with a PSCustomObject right-hand side inside a loop fails the
-    # language's operator binding (measured), and the finisher's answer never
+    # language's operator binding, and the finisher's answer never
     # reads the list (the re-read adapter rows carry the MACs).
     def scvmm_mac_walk_block(index:, seed:, on_failure: :sentinel, seed_expression: nil, chosen: true)
       seed_src = seed_expression || Fog::Hyperv::Utils::PsQuote.quote(seed.to_s)

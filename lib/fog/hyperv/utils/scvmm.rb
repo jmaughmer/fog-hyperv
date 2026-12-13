@@ -32,11 +32,11 @@ module Fog::Hyperv::Utils::Scvmm
   HOST_DEPLOYED_SETS = %i[new_vm_from_template new_vm_from_hw_profile].freeze
   GENERATION_SETS = %i[new_vm_from_hw_profile].freeze
 
-  # The projections every Phase 2 script selects: the VM object properties the
+  # The projections every SCVMM script selects: the VM object properties the
   # design record names for the field mapping, and the child rows the display
   # summary rides. A library-stored machine's VMId is null until placement —
   # it resolves through ID only (the D3 async window). Status rides its name
-  # and the live object exposes it as no raw property (measured); Description
+  # and the live object exposes it as no raw property; Description
   # rides as-is — Foreman's notes map to it.
   SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
                     "@{Name='Status';Expression={[string]$_.Status}}, " \
@@ -50,7 +50,7 @@ module Fog::Hyperv::Utils::Scvmm
   # properties (measured absent); [string] keeps a GUID a string, unbound answers nil.
   # Every unbound-reference computed property carries an explicit else { $null }:
   # PS 5.1 serializes an if-without-else that took no branch as {} — an empty
-  # object where the contract promises null (measured). The five fields whose
+  # object where the contract promises null. The five fields whose
   # names uncamelize mangles (acronym runs, IPv4/IPv6, VLan) project canonical
   # lowercase keys; @() keeps a single address from riding a bare scalar.
   SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, ' \
@@ -725,7 +725,7 @@ module Fog::Hyperv::Utils::Scvmm
 
     # The SCVMM Status strings the design record names, mapped to the model's
     # VM_STATE enum. A status this map cannot name degrades to nil — the same
-    # fail-open shape as the fabric's empty sections — so an unexpected Phase 7
+    # fail-open shape as the fabric's empty sections — so an unexpected wire
     # value never crashes a model merge.
     VM_STATE_MAP = {
       'running' => :Running, 'off' => :Off, 'stopped' => :Off, 'poweroff' => :Off,

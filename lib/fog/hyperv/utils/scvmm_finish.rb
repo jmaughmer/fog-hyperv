@@ -189,7 +189,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
             if ($fogHits.Count -eq 0) { throw "no live adapter carries the requested MAC $($fogRow.mac_address)" }
             $fogPairedIds[[string]$fogHits[0].Id] = $true
             # The paired mark rides Add-Member: a PSCustomObject literal
-            # refuses a direct new-property assignment (measured).
+            # refuses a direct new-property assignment.
             $null = $fogRow | Add-Member -NotePropertyName 'paired' -NotePropertyValue $true
             $fogState.Pairs += [PSCustomObject]@{ row = $fogRow; adapter = $fogHits[0] }
           }
@@ -295,7 +295,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     end
 
     # Step 5 — VLANs: the requested id only when it differs (the create-time
-    # VLAN as fallback — B4.3). VLanEnabled is Nullable[bool] (measured): it
+    # VLAN as fallback). VLanEnabled is Nullable[bool]: it
     # rides the value form, never the bare switch.
     def scvmm_finish_step_vlans(intent)
       count = intent[:network_adapters].count { |nic| !nic[:vlan_id].nil? }

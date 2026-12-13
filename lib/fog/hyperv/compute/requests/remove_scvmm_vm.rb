@@ -9,7 +9,7 @@ class Fog::Hyperv::Compute
     # DiscardSavedState, live -> Force; separate sets, measured), and the
     # removal releases the cluster role, the VHDs, and the MAC/IP pool grants.
     # The guard derives from VMCheckpoints (the object has no HasCheckpoints)
-    # and the mutating verbs carry no -VMMServer (measured).
+    # and the mutating verbs carry no -VMMServer — the wire proves it.
     # @param force [Boolean] remove a machine that carries checkpoints too
     # @param delete_vhd [Boolean] take the disks (false keeps them; the live cmdlet removes files by DEFAULT)
     # @return [Hash] the removal verdict

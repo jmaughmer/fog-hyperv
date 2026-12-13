@@ -6,9 +6,9 @@ class Fog::Hyperv::Compute
     # size validates as whole GiB (the wire's unit), and the drive's own
     # VirtualHardDisk join carries the current size — a drive that is already
     # at or above the target refuses, never shrinks. Expand-SCVirtualDiskDrive
-    # takes the drive object and the GB target and NO server parameter
-    # (measured); Resize-SCVirtualHardDisk does not exist on this surface at
-    # all (Stage 0-measured). The answer is the re-read drive row.
+    # takes the drive object and the GB target and NO server parameter —
+    # the wire proves it — and Resize-SCVirtualHardDisk does not exist on
+    # this surface at all. The answer is the re-read drive row.
     # @param id [String] the VMId or SCVMM ID of the machine
     # @param hard_disk_drive_id [String] the drive's SCVMM GUID
     # @param size [Integer] the new size in bytes (whole GiB)

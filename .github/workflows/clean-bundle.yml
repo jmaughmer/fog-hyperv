@@ -1,9 +1,9 @@
 name: clean-bundle
 
-# The clean-bundle gate (ADR 0003 §11.3): the suite on the gemspec's runtime
+# The clean-bundle gate: the suite on the gemspec's runtime
 # deps ALONE — no ActiveSupport, no rubocop toolchain, no doc gems. The dev
 # bundle carries gems the gemspec does not; only this isolation exposes a
-# Rails-environment assumption (the P1 class) before a consumer hits it.
+# Rails-environment assumption before a consumer hits it.
 #
 # Local equivalent (throwaway bundle path, same invocation):
 #   BUNDLE_GEMFILE=Gemfile.clean BUNDLE_PATH=/tmp/fog-clean-bundle bundle install
