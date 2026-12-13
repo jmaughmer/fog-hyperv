@@ -28,6 +28,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
   SERVER_SCVMM_ATTRIBUTES = %i[
     scvmm_id cloud_id cloud_name host_group_id host_cluster_name scvmm_job_id scvmm_status
+    scvmm_planned_macs
   ].freeze
   NIC_SCVMM_ATTRIBUTES = %i[
     vm_network_id vm_network_name vm_network_isolation_type vm_subnet_id vm_subnet_name
@@ -171,9 +172,12 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     vm = server
     vm.scvmm_id = SCVMM_ID
     vm.cloud_id = 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80'
+    vm.scvmm_planned_macs = [{ index: 0, mac_address: '00:15:5d:01:42:10' }]
 
     assert_equal SCVMM_ID, vm.scvmm_id
     assert_equal 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80', vm.cloud_id
+    assert_equal [{ index: 0, mac_address: '00:15:5d:01:42:10' }], vm.scvmm_planned_macs,
+                 'the planned MACs of the create answer round-trip on the model'
   end
 
   def test_network_adapter_carries_the_scvmm_fabric_attributes

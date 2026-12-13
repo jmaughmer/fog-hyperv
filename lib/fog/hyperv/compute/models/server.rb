@@ -116,6 +116,9 @@ class Fog::Hyperv::Compute
     # @!attribute [r] scvmm_status
     #   @return [String,nil] the SCVMM status of the machine's last job
     attribute :scvmm_status
+    # @!attribute [r] scvmm_planned_macs
+    #   @return [Array<Hash>,nil] the static MACs the create picked or carried, one row per NIC child
+    attribute :scvmm_planned_macs
     # @!attribute highly_available
     #   @return [Boolean,nil] the machine's HA state (the same wire fact as #is_clustered)
     attribute :highly_available, type: :boolean
