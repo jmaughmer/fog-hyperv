@@ -55,10 +55,6 @@ module Fog
               if ($fogVM.Generation -eq 2) {
                 try { $fogSec = $fogVM | Get-VMSecurity -ErrorAction Stop | Select-Object -Property #{fields(security_fields)} } catch { $fogSec = $null }
               }
-              # The checkpoint COUNT rides the same shell so the show page's
-              # checkpoint card can decide whether to lazy-list: zero checkpoints
-              # pay no extra shell. A failed leg answers null — the page serves
-              # the lazy read, never a guessed zero.
               $fogCkptCount = $null
               try { $fogCkpts = @($fogVM | Get-VMSnapshot -ErrorAction Stop); $fogCkptCount = $fogCkpts.Count } catch { $fogCkptCount = $null }
               $fogOut = ConvertTo-Json -Compress -Depth 5 -InputObject ([PSCustomObject]@{ firmware = $fogFw; network_adapters = $fogNic; hard_drives = $fogDsk; vhds = $fogVhd; vlans = $fogVlans; security = $fogSec; checkpoint_count = $fogCkptCount })

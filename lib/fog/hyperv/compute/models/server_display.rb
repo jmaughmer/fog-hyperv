@@ -27,9 +27,6 @@ module Fog
           load_display_vhds(reply[:vhds])
           load_display_vlans(reply[:vlans])
           load_display_security(reply[:security])
-          # The checkpoint count is the show page's gate for its checkpoint
-          # card: zero pays no extra shell; nil (a failed leg) leaves the
-          # page to the lazy read, never a guessed zero.
           self.checkpoint_count = reply[:checkpoint_count]
           true
         end

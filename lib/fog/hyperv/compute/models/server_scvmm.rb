@@ -77,9 +77,6 @@ class Fog::Hyperv::Compute
       self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
       self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
       self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
-      # The count the compound show already answered — surfaced so the show
-      # page's checkpoint card gates its lazy list on it (nil stays nil: the
-      # page serves the lazy read, never a guessed zero).
       self.checkpoint_count = reply[:checkpoints_count]
       true
     end
