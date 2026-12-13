@@ -11,6 +11,9 @@ class Fog::Hyperv::Compute
     def get_scvmm_vm_display_summary(id:)
       reply = run_scvmm_script(scvmm_display_summary_body(id), retryable: true)
       reply[:vm] = Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm])
+      reply[:network_adapters] = Fog::Hyperv.wrap_rows(reply[:network_adapters]).map do |row|
+        Fog::Hyperv::Utils::Scvmm.adapter_row(row)
+      end
       reply
     end
 
@@ -42,6 +45,9 @@ class Fog::Hyperv::Compute
     def get_scvmm_vm_display_summary(**_args)
       reply = handle_mock_response(_method: 'get_scvmm_vm_display_summary')
       reply[:vm] = Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm])
+      reply[:network_adapters] = Fog::Hyperv.wrap_rows(reply[:network_adapters]).map do |row|
+        Fog::Hyperv::Utils::Scvmm.adapter_row(row)
+      end
       reply
     end
   end

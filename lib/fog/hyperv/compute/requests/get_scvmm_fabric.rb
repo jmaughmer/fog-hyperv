@@ -5,11 +5,11 @@ class Fog::Hyperv::Compute
   # builders. utils/scvmm.rb owns the transport seam (preamble, sentinels,
   # decode); this file owns WHAT the batched read asks the VMM server for.
   #
-  # The cmdlet each list section reads; server and csvs compose from the
-  # cached server connection and the clusters' SharedVolumes instead.
+  # The cmdlet each list section reads; server, clusters, hosts, clouds, and
+  # csvs compose from the cached server connection and the clusters' reads instead.
   SCVMM_SECTION_CMDLETS = {
-    hosts: 'Get-SCVMHost', host_groups: 'Get-SCVMHostGroup',
-    clouds: 'Get-SCCloud', storage_classifications: 'Get-SCStorageClassification',
+    host_groups: 'Get-SCVMHostGroup',
+    storage_classifications: 'Get-SCStorageClassification',
     vm_networks: 'Get-SCVMNetwork', vm_subnets: 'Get-SCVMSubnet',
     logical_switches: 'Get-SCLogicalSwitch', port_classifications: 'Get-SCPortClassification',
     mac_pools: 'Get-SCMACAddressPool', ip_pools: 'Get-SCStaticIPAddressPool',
@@ -19,24 +19,36 @@ class Fog::Hyperv::Compute
   # The projected fields per section; a name the object lacks degrades to null.
   # hosts/clouds ride the measured 7.2b live shape (Data.HostClusterID/
   # Data.HostGroupID, cloud .HostGroup) as calculated properties; VmNetworkIds
-  # has no live source on SCVMM 2025 and stays a phantom null.
+  # has no live source on SCVMM 2025 and stays a phantom null. The enum fields
+  # ride [string]-cast computeds, ip_pools projects canonical is_ipv6, and
+  # logical_switches carries NO HostIds/PortClassificationIds (phantom: dropped).
   SCVMM_SECTION_FIELDS = {
-    clusters: %w[Id Name Description Status VirtualizationPlatform],
+    clusters: %w[Id Name Description Status],
     hosts: %w[Id Name ComputerName Fqdn Status MemoryCapacity CpuCapacity VirtualMachinePath],
     host_groups: %w[Id Name Description Path ParentId],
     clouds: %w[Id Name Description StorageClassificationIds VmNetworkIds],
     storage_classifications: %w[Id Name Description],
-    vm_networks: %w[Id Name Description IsolationType LogicalNetworkId LogicalNetworkName CaIpAddressPoolType PaIpAddressPoolType],
+    vm_networks: %w[Id Name Description LogicalNetworkId LogicalNetworkName],
     vm_subnets: %w[Id Name VmNetworkId Subnet SubnetVlans SupportsDhcp LogicalNetworkDefinitionId],
-    logical_switches: %w[Id Name Description EnableSriov PortClassificationIds HostIds],
+    logical_switches: %w[Id Name Description EnableSriov],
     port_classifications: %w[Id Name Description],
-    mac_pools: %w[Id Name MacAddressRangeStart MacAddressRangeEnd AvailableAddresses HostGroupIds],
-    ip_pools: %w[Id Name Subnet IpAddressRangeStart IpAddressRangeEnd AvailableAddresses VlanId VmSubnetId IsIpv6],
+    mac_pools: %w[Id Name MacAddressRangeStart MacAddressRangeEnd AvailableAddresses],
+    ip_pools: %w[Id Name Subnet IpAddressRangeStart IpAddressRangeEnd AvailableAddresses VlanId VmSubnetId],
     vm_templates: %w[Id Name Description Generation OperatingSystem CPUCount MemoryMB
                      DynamicMemoryEnabled IsHighlyAvailable CloudCapable HardwareProfileId],
     hardware_profiles: %w[Id Name Description Generation CPUCount MemoryMB DynamicMemoryEnabled
                           DynamicMemoryMinimumMB DynamicMemoryMaximumMB IsHighlyAvailable
                           SecureBootEnabled TpmEnabled]
+  }.freeze
+
+  # The computed projections sections append to their bare-field reads: the
+  # [string]-cast enums, canonical is_ipv6, and the pool's HostGroups join.
+  SCVMM_SECTION_COMPUTED = {
+    clusters: "@{n='VirtualizationPlatform';e={[string]$_.VirtualizationPlatform}}",
+    vm_networks: "@{n='IsolationType';e={[string]$_.IsolationType}}",
+    ip_pools: "@{n='is_ipv6';e={$_.IsIPv6}}",
+    mac_pools: "@{n='HostGroupIds';e={@($_.HostGroups | Where-Object { $null -ne $_ } | " \
+               'ForEach-Object { [string]$_.Id })}}'
   }.freeze
 
   class Real
@@ -78,7 +90,8 @@ class Fog::Hyperv::Compute
         'product_version = $script:FogVmmServer.ProductVersion; ' \
         "fqdn = #{Fog::Hyperv::Utils::PsQuote.quote(hyperv_scvmm_server)} }"
       when :clusters
-        "$fogSections['clusters'] = @($fogClusters | Select-Object #{SCVMM_SECTION_FIELDS[:clusters].join(', ')})"
+        "$fogSections['clusters'] = @($fogClusters | Select-Object " \
+        "#{SCVMM_SECTION_FIELDS[:clusters].join(', ')}, #{SCVMM_SECTION_COMPUTED[:clusters]})"
       when :hosts
         # [string] casts are load-bearing: an uncast [Guid] objectifies in computed properties.
         <<~PS
@@ -105,7 +118,7 @@ class Fog::Hyperv::Compute
           )
         PS
       else
-        fields = SCVMM_SECTION_FIELDS.fetch(name).join(', ')
+        fields = [SCVMM_SECTION_FIELDS.fetch(name).join(', '), SCVMM_SECTION_COMPUTED[name]].compact.join(', ')
         "$fogSections['#{name}'] = " \
           "@(#{SCVMM_SECTION_CMDLETS.fetch(name)} -VMMServer $script:FogVmmServer | Select-Object #{fields})"
       end

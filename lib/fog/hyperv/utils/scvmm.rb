@@ -38,21 +38,30 @@ module Fog::Hyperv::Utils::Scvmm
                     "@{Name='HasCheckpoints';Expression={@($_.VMCheckpoints | Where-Object { $_ }).Count -gt 0}}"
   # The binding rides the adapter's TYPED references, not flat VMNetworkId-style
   # properties (measured absent); [string] keeps a GUID a string, unbound answers nil.
+  # Every unbound-reference computed property carries an explicit else { $null }:
+  # PS 5.1 serializes an if-without-else that took no branch as {} — an empty
+  # object where the contract promises null (measured). The five fields whose
+  # names uncamelize mangles (acronym runs, IPv4/IPv6, VLan) project canonical
+  # lowercase keys; @() keeps a single address from riding a bare scalar.
   SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, ' \
-                         "@{Name='VMNetworkId';Expression={if ($_.VMNetwork) { [string]$_.VMNetwork.Id }}}, " \
+                         "@{Name='VMNetworkId';Expression={if ($_.VMNetwork) { [string]$_.VMNetwork.Id } else { $null }}}, " \
                          "@{Name='VMNetworkName';Expression={$_.VMNetwork.Name}}, " \
-                         "@{Name='VMSubnetId';Expression={if ($_.VMSubnet) { [string]$_.VMSubnet.Id }}}, " \
+                         "@{Name='VMSubnetId';Expression={if ($_.VMSubnet) { [string]$_.VMSubnet.Id } else { $null }}}, " \
                          "@{Name='VMSubnetName';Expression={$_.VMSubnet.Name}}, " \
-                         "@{Name='LogicalSwitchId';Expression={if ($_.LogicalSwitch) { [string]$_.LogicalSwitch.Id }}}, " \
+                         "@{Name='LogicalSwitchId';Expression={if ($_.LogicalSwitch) { [string]$_.LogicalSwitch.Id } else { $null }}}, " \
                          "@{Name='LogicalSwitchName';Expression={$_.LogicalSwitch.Name}}, " \
-                         "@{Name='PortClassificationId';Expression={if ($_.PortClassification) { [string]$_.PortClassification.Id }}}, " \
+                         "@{Name='PortClassificationId';Expression={if ($_.PortClassification) { " \
+                         '[string]$_.PortClassification.Id } else { $null }}}, ' \
                          "@{Name='PortClassificationName';Expression={$_.PortClassification.Name}}, " \
-                         'MACAddress, MACAddressType, MACAddressPoolId, ' \
-                         'IPV4AddressPoolId, IPV4Addresses, IPV6AddressPoolId, IPV6Addresses, ' \
-                         'VlanEnabled, VlanID, IsConnected'
+                         'MACAddress, MACAddressPoolId, IPV4AddressPoolId, IPV6AddressPoolId, IsConnected, ' \
+                         "@{Name='mac_address_type';Expression={[string]$_.MACAddressType}}, " \
+                         "@{Name='ipv4_addresses';Expression={@($_.IPv4Addresses)}}, " \
+                         "@{Name='ipv6_addresses';Expression={@($_.IPv6Addresses)}}, " \
+                         "@{Name='vlan_enabled';Expression={$_.VLanEnabled}}, " \
+                         "@{Name='vlan_id';Expression={$_.VLanID}}"
   # Measured: the drive carries no Path/Size/ControllerType — Path/Size compute via the VirtualHardDisk join; ControllerType: input only.
   SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ' \
-                      "@{Name='Path';Expression={ \"$($_.VirtualHardDisk.Location)\" }}, " \
+                      "@{Name='Path';Expression={if ($_.VirtualHardDisk) { $_.VirtualHardDisk.Location } else { $null }}}, " \
                       "@{Name='Size';Expression={ $_.VirtualHardDisk.Size }}"
   SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
 
@@ -141,14 +150,35 @@ module Fog::Hyperv::Utils::Scvmm
 
     # The answer side of the filter: ONLY the named sections answer, and a
     # section the answer omits decodes to its empty shape — never a crash.
+    # The Ruby normalization pass the contract's array fields ride: a decoded
+    # row can answer a scalar, null, or an array where the contract promises an
+    # array — and the unary comma is not the way (PS 5.1's binder mis-reads it),
+    # so wrap_rows runs HERE, on the decoded rows.
+    NORMALIZED_ARRAY_FIELDS = {
+      clouds: %i[host_group_ids],
+      mac_pools: %i[host_group_ids],
+      vm_subnets: %i[subnet_vlans]
+    }.freeze
+
     def slice_fabric(data, names)
       names.each_with_object({}) do |name, out|
         value = data[name]
-        out[name] = if value.nil?
-                      name == :server ? {} : []
-                    else
-                      value
-                    end
+        out[name] =
+          if value.nil?
+            name == :server ? {} : []
+          elsif NORMALIZED_ARRAY_FIELDS.key?(name) && value.is_a?(Array)
+            value.map { |row| normalize_array_fields(row, name) }
+          else
+            value
+          end
+      end
+    end
+
+    def normalize_array_fields(row, name)
+      return row unless row.is_a?(Hash)
+
+      NORMALIZED_ARRAY_FIELDS[name].each_with_object(row.dup) do |field, normalized|
+        normalized[field] = Fog::Hyperv.wrap_rows(row[field])
       end
     end
 
@@ -394,6 +424,21 @@ module Fog::Hyperv::Utils::Scvmm
         host_cluster_name: row[:host_cluster_name],
         has_checkpoints: row[:has_checkpoints]
       }
+    end
+
+    # The adapter-row normalizer: PS 5.1 answers {} where the contract promises
+    # null, and a single address can ride a bare scalar where the contract
+    # promises an array — every row crosses through here before the model sees
+    # it (wrap_rows is the one wrap).
+    def adapter_row(row)
+      return nil if row.nil?
+
+      normalized = row.each_with_object({}) do |(key, value), out|
+        out[key] = value == {} ? nil : value
+      end
+      normalized[:ipv4_addresses] = Fog::Hyperv.wrap_rows(normalized[:ipv4_addresses])
+      normalized[:ipv6_addresses] = Fog::Hyperv.wrap_rows(normalized[:ipv6_addresses])
+      normalized
     end
 
     # The create answer's row: `:id` carries the D3 wire identity (VMId, or

@@ -286,6 +286,44 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     refute_match(/VMSubnet=/, edit)
   end
 
+  # ---- the adapter field projection (the {} vs null class) -------------------
+
+  # PS 5.1 serializes an if-without-else computed property that took no branch
+  # as {} — an empty object where the contract promises null. The unbound refs
+  # must answer null on the wire; the address lists answer null here and the
+  # Ruby pass wraps them (unit-pinned); the enum fields answer their JSON forms.
+  def test_the_adapter_fields_answer_null_not_empty_objects_for_unbound_refs
+    script = compose_script do
+      @client.set_scvmm_vm_network_adapter(id: SCVMM_ID, network_adapter_id: ADAPTER_ID,
+                                           vm_network: 'net-1')
+    end
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID,
+                                                              'Name' => 'nic-1',
+                                                              'VMNetwork' => nil, 'VMSubnet' => nil,
+                                                              'LogicalSwitch' => nil, 'PortClassification' => nil,
+                                                              'MACAddress' => '00:1D:2D:3E:4F:50',
+                                                              'MACAddressType' => nil, 'MACAddressPoolId' => nil,
+                                                              'IPV4AddressPoolId' => nil, 'IPv4Addresses' => nil,
+                                                              'IPV6AddressPoolId' => nil, 'IPv6Addresses' => nil,
+                                                              'VLanEnabled' => false, 'VLanID' => 0,
+                                                              'IsConnected' => true }],
+                          'Get-SCVMNetwork' => [{ 'Id' => '9e8d7c6b-5a49-4837-2c1b-0a9f8e7d6c5b',
+                                                  'Name' => 'net-1' }])
+    row = answer(out)[:network_adapter]
+
+    assert_nil row[:vm_network_id], 'the unbound reference answers null, not {}'
+    assert_nil row[:vm_subnet_id]
+    assert_nil row[:logical_switch_id]
+    assert_nil row[:port_classification_id]
+    assert_nil row[:ipv4_addresses], 'the wire answers null; the Ruby pass wraps it to []'
+    assert_nil row[:ipv6_addresses]
+    # rubocop:disable-next Minitest/RefuteFalse -- the pin is the EXACT false: nil is another answer
+    assert_equal false, row[:vlan_enabled]
+    assert_equal 0, row[:vlan_id]
+    assert_equal '', row[:mac_address_type], 'the [string] cast of nothing is the empty string'
+  end
+
   private
 
   # The composed envelope: the real request composes the body and the real

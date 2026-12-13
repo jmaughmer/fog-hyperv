@@ -22,7 +22,7 @@ class Fog::Hyperv::Compute
         $fogOut = [PSCustomObject]@{ network_adapter = $fogNic | Select-Object #{scvmm::SCVMM_ADAPTER_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS
-      run_scvmm_script(body)[:network_adapter]
+      Fog::Hyperv::Utils::Scvmm.adapter_row(run_scvmm_script(body)[:network_adapter])
     end
   end
 

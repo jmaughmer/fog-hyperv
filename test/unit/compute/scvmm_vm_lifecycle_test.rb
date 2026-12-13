@@ -107,7 +107,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     end
 
     assert_equal VM_ID, reply[:vm][:id], 'the vm section is mapped at the seam'
-    assert_equal [{ id: 'a1' }], reply[:network_adapters]
+    # The adapter row crosses the normalizer at the seam: an address list the
+    # wire did not answer still promises the contract's array.
+    assert_equal [{ id: 'a1', ipv4_addresses: [], ipv6_addresses: [] }], reply[:network_adapters]
     assert_equal 0, reply[:checkpoints_count]
     script = last_script
 

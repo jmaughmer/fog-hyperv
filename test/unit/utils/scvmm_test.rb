@@ -199,6 +199,43 @@ class UnitScvmmTest < Minitest::Test
     assert_equal({}, Scvmm.slice_fabric({}, %i[server])[:server])
   end
 
+  def test_the_slice_normalizes_the_contract_array_fields_on_the_rows
+    sliced = Scvmm.slice_fabric(
+      { clouds: [{ name: 'c1', host_group_ids: 'hg-1' }],
+        mac_pools: [{ name: 'p1', host_group_ids: %w[hg-1 hg-2] }],
+        vm_subnets: [{ name: 's1', subnet_vlans: nil }],
+        logical_switches: [{ name: 'ls1' }] },
+      %i[clouds mac_pools vm_subnets logical_switches]
+    )
+
+    assert_equal ['hg-1'], sliced[:clouds].first[:host_group_ids], 'a scalar rides the one wrap'
+    assert_equal %w[hg-1 hg-2], sliced[:mac_pools].first[:host_group_ids]
+    assert_equal [], sliced[:vm_subnets].first[:subnet_vlans], 'no answer is the empty array'
+    refute sliced[:logical_switches].first.key?(:host_ids),
+           'the phantom association fields are dropped, not normalized into being'
+  end
+
+  # --- the adapter row normalizer ----------------------------------------------
+
+  def test_the_adapter_row_normalizer_answers_the_contract_shapes
+    row = Scvmm.adapter_row(id: 'a1', vm_network_id: {}, mac_address_type: 'Static',
+                            ipv4_addresses: '192.0.2.10', ipv6_addresses: nil)
+
+    assert_nil row[:vm_network_id], "PS 5.1's {} where the contract says null"
+    assert_equal 'Static', row[:mac_address_type]
+    assert_equal ['192.0.2.10'], row[:ipv4_addresses], 'a scalar address rides the one wrap'
+    assert_equal [], row[:ipv6_addresses]
+    assert_nil Scvmm.adapter_row(nil), 'an absent adapter stays absent'
+  end
+
+  def test_the_adapter_row_keeps_the_arrays_it_was_given
+    row = Scvmm.adapter_row(ipv4_addresses: %w[192.0.2.10 192.0.2.11],
+                            ipv6_addresses: ['2001:db8::1'])
+
+    assert_equal %w[192.0.2.10 192.0.2.11], row[:ipv4_addresses]
+    assert_equal ['2001:db8::1'], row[:ipv6_addresses]
+  end
+
   # --- the answer protocol: sentinels, decode, structured failures -----------
 
   def test_the_sentinels_map_to_the_fog_error_surface
