@@ -51,7 +51,7 @@ function Get-SCVMMServer {
 # The lookup and child reads: fixture rows out, the composed Where-Object
 # pipelines do the matching (the semantics under test, not the stub's).
 function Get-SCVirtualMachine {
-  [CmdletBinding()] param($VMMServer, $Name)
+  [CmdletBinding()] param($VMMServer, $Name, $ID)
   Fog-StubRecord 'Get-SCVirtualMachine' $PSBoundParameters
   Fog-StubRows 'Get-SCVirtualMachine'
 }
@@ -81,6 +81,20 @@ function Get-SCIPAddress {
   [CmdletBinding()] param($VMMServer, $IPAddress, $GrantToObjectID, [switch]$Assigned)
   Fog-StubRecord 'Get-SCIPAddress' $PSBoundParameters
   Fog-StubRows 'Get-SCIPAddress'
+}
+function Get-SCStaticIPAddressPool {
+  [CmdletBinding()] param($VMMServer)
+  Fog-StubRecord 'Get-SCStaticIPAddressPool' $PSBoundParameters
+  Fog-StubRows 'Get-SCStaticIPAddressPool'
+}
+function Grant-SCIPAddress {
+  [CmdletBinding()]
+  param($VMMServer, $StaticIPAddressPool, $GrantToObjectType, $GrantToObjectID, $IPAddress)
+  Fog-StubRecord 'Grant-SCIPAddress' $PSBoundParameters
+  $fogRows = Fog-StubRows 'Grant-SCIPAddress'
+  if ($fogRows.Count -gt 0) { return $fogRows[0] }
+  if ($IPAddress) { return [PSCustomObject]@{ IPAddress = $IPAddress } }
+  $null
 }
 
 # The fabric-reference resolutions: each records its call — a blank ref that
@@ -171,7 +185,9 @@ function New-SCVirtualMachine {
   [CmdletBinding()]
   param($Name, $VMTemplate, $VMHost, $Path, $VMMServer, $JobGroup,
         $HardwareProfile, $SecureBootTemplate, $SecureBootEnabled, $Description,
-        $MemoryMB, $CPUCount, $Generation, [switch]$RunAsynchronously, $JobVariable)
+        $MemoryMB, $CPUCount, $Generation, [switch]$RunAsynchronously, $JobVariable,
+        $GuestOSProfile, $ComputerName, $DynamicMemoryEnabled,
+        $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB)
   Fog-StubRecord 'New-SCVirtualMachine' $PSBoundParameters
   [PSCustomObject]@{ Id = '1f0e9d8c-7b6a-4958-3c2b-1a0f9e8d7c6b'; Name = $Name }
 }
@@ -221,7 +237,8 @@ function Expand-SCVirtualDiskDrive {
 function Set-SCVirtualMachine {
   [CmdletBinding()]
   param($VM, $Name, $Description, $MemoryMB, $CPUCount, $Cloud, $SecureBootTemplate,
-        $SecureBootEnabled)
+        $SecureBootEnabled, $DynamicMemoryEnabled, $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB,
+        $HighlyAvailable, $ClusterPreferredOwner)
   Fog-StubRecord 'Set-SCVirtualMachine' $PSBoundParameters
   # The capture semantics: a fixture row answers it (the capture path); none
   # answers null — the full scan is the fallback path.

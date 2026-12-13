@@ -116,6 +116,12 @@ class Fog::Hyperv::Compute
     # @!attribute [r] scvmm_status
     #   @return [String,nil] the SCVMM status of the machine's last job
     attribute :scvmm_status
+    # @!attribute highly_available
+    #   @return [Boolean,nil] the machine's HA state (the same wire fact as #is_clustered)
+    attribute :highly_available, type: :boolean
+    # @!attribute [r] preferred_owners
+    #   @return [Array<String>,nil] the cluster preferred owners, failover order kept
+    attribute :preferred_owners
 
     # @!attribute com_ports
     #   @return [Array<ComPort>] the COM ports on the VM

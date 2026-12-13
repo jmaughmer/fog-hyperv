@@ -18,5 +18,6 @@
     "Id": "c3f8091a-2b3c-44d5-e6f7-08192a3b4c54"
   },
   "completed": false,
-  "chosen_macs": []
+  "chosen_macs": [],
+  "placement_path": "C:\\ClusterStorage\\Volume1\\VirtualMachines"
 }

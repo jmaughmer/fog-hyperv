@@ -12,15 +12,18 @@ class Fog::Hyperv::Compute
     # @return [Hash] vm (mapped row, :id = the D3 wire identity; nil while unplaced), job (Id alone or nil), completed (always false)
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
-                     vm_template: nil, hardware_profile: nil,
+                     vm_template: nil, hardware_profile: nil, guest_os_profile: nil, computer_name: nil,
                      generation: nil, secure_boot_template: nil, secure_boot_enabled: nil,
-                     description: nil, memory: nil, cpu_count: nil,
+                     description: nil, memory: nil, memory_minimum: nil, memory_maximum: nil,
+                     dynamic_memory_enabled: nil, cpu_count: nil,
                      network_adapters: [], hard_drives: [], avoid_macs: [], job_timeout: nil)
       intent = scvmm_create_intent(
         name: name, vm_host: vm_host, path: path, cloud: cloud, host_group: host_group,
-        vm_template: vm_template, hardware_profile: hardware_profile, generation: generation,
+        vm_template: vm_template, hardware_profile: hardware_profile,
+        guest_os_profile: guest_os_profile, computer_name: computer_name, generation: generation,
         secure_boot_template: secure_boot_template, secure_boot_enabled: secure_boot_enabled,
-        description: description, memory: memory, cpu_count: cpu_count,
+        description: description, memory: memory, memory_minimum: memory_minimum,
+        memory_maximum: memory_maximum, dynamic_memory_enabled: dynamic_memory_enabled, cpu_count: cpu_count,
         network_adapters: network_adapters, hard_drives: hard_drives, avoid_macs: avoid_macs
       )
       scvmm_job_timeout(job_timeout)
@@ -29,7 +32,8 @@ class Fog::Hyperv::Compute
         vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.create_vm_row(reply[:vm]),
         job: reply[:job],
         completed: reply[:completed],
-        chosen_macs: Fog::Hyperv.wrap_rows(reply[:chosen_macs])
+        chosen_macs: Fog::Hyperv.wrap_rows(reply[:chosen_macs]),
+        placement_path: reply[:placement_path]
       }
     end
 
@@ -57,6 +61,17 @@ class Fog::Hyperv::Compute
       intent[:avoid_macs] = Array(intent[:avoid_macs]).map do |mac|
         Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'avoid_macs entry')
       end
+      unless intent[:dynamic_memory_enabled].nil?
+        intent[:dynamic_memory_enabled] =
+          Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:dynamic_memory_enabled], 'dynamic_memory_enabled')
+      end
+      intent[:memory_minimum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_minimum], 'memory_minimum') if intent[:memory_minimum]
+      intent[:memory_maximum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_maximum], 'memory_maximum') if intent[:memory_maximum]
+      if intent[:set] != :new_vm_from_template &&
+         (!intent[:guest_os_profile].to_s.strip.empty? || !intent[:computer_name].to_s.strip.empty?)
+        raise ArgumentError, 'guest_os_profile and computer_name ride the template set only'
+      end
+
       scvmm_require_placement!(intent)
       unless intent[:generation].nil? || Fog::Hyperv::Utils::Scvmm::GENERATION_SETS.include?(intent[:set])
         raise ArgumentError, "#{intent[:set]} takes no generation — a clone's generation comes from its template"
@@ -65,11 +80,10 @@ class Fog::Hyperv::Compute
       intent
     end
 
-    # Placement always resolves to host + path: a named host carries it, a
-    # blank host under a named cloud/host group rides the rating pre-step, and
-    # the path is the caller's placement decision, never inferred.
+    # Placement resolves to host + path: the path is the caller's decision OR
+    # auto-selected from the resolved host's volumes; a blank vm_host
+    # needs a cloud or host group to rate.
     def scvmm_require_placement!(intent)
-      raise ArgumentError, "a #{intent[:set]} create requires a path" if intent[:path].to_s.strip.empty?
       return unless intent[:vm_host].to_s.strip.empty?
       return if intent[:cloud] || intent[:host_group]
 
@@ -87,51 +101,24 @@ class Fog::Hyperv::Compute
       seconds
     end
 
-    # One shell: template + profile resolution, the duplicate guard, the
-    # rating pre-step, the MAC machinery, the -JobGroup spine, the children,
-    # the create, answer.
+    # One shell: template + profile + guest-OS-profile resolution, the
+    # duplicate guard, the rating pre-step, the auto-placement prelude, the
+    # MAC machinery, the -JobGroup spine, the children, the create, answer.
     def scvmm_create_body(intent)
+      scvmm = Fog::Hyperv::Utils::Scvmm
       children = scvmm_create_children(intent)
       [
-        scvmm_create_template_resolution(intent),
-        Fog::Hyperv::Utils::Scvmm.scvmm_hardware_profile_resolution(intent[:hardware_profile]),
-        scvmm_create_duplicate_guard(intent),
-        Fog::Hyperv::Utils::Scvmm.scvmm_create_rating_prelude(intent),
+        scvmm.scvmm_template_resolution(intent),
+        scvmm.scvmm_guest_os_profile_resolution(intent),
+        scvmm.scvmm_hardware_profile_resolution(intent[:hardware_profile]),
+        scvmm.scvmm_duplicate_guard(intent),
+        scvmm.scvmm_create_rating_prelude(intent),
+        scvmm.scvmm_placement_prelude(intent),
         Fog::Hyperv::Utils::ScvmmMac.scvmm_mac_init_block(intent),
         children.empty? ? '' : "$fogJobGroup = [Guid]::NewGuid()\n#{children}",
         scvmm_create_call(intent, children: !children.empty?),
         scvmm_create_answer(intent)
       ].reject { |part| part.to_s.strip.empty? }.join("\n")
-    end
-
-    # The -VMTemplate converter refuses a raw GUID and resolves the NAME, so
-    # the template resolves through Get-SCVMTemplate before composing.
-    def scvmm_create_template_resolution(intent)
-      return '' unless intent[:set] == :new_vm_from_template
-
-      quoted = scvmm_q(intent[:vm_template])
-      <<~PS
-        $fogTemplate = Get-SCVMTemplate -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
-        if ($null -eq $fogTemplate) {
-          #{Fog::Hyperv::Utils::Scvmm.not_found_sentinel('virtual machine template', intent[:vm_template])}
-          return
-        }
-      PS
-    end
-
-    # The duplicate-name guard: a name that already answers refuses the create
-    # BEFORE any child or the VM itself composes — zero mutations, and a collision
-    # can never bind the wrong existing machine downstream.
-    def scvmm_create_duplicate_guard(intent)
-      message = "a virtual machine named #{intent[:name]} already exists — the create refuses rather than risk binding the wrong machine"
-      <<~PS
-        $fogExisting = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{scvmm_q(intent[:name])})
-        if ($fogExisting.Count -gt 0) {
-          Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' #{scvmm_q(message)}
-          return
-        }
-      PS
     end
 
     # Every child rides the JobGroup composition set WITHOUT -VMHost, prefixed
@@ -165,7 +152,8 @@ class Fog::Hyperv::Compute
         parts = Fog::Hyperv::Utils::Scvmm.scvmm_disk_drive_args(
           bus: disk[:bus], lun: disk[:lun], controller_type: disk[:controller_type],
           path: disk[:path], file_name: disk[:file_name], size: disk[:size],
-          storage_classification: disk[:storage_classification]
+          storage_classification: disk[:storage_classification],
+          fallback_path: intent[:path].to_s.strip.empty? ? '$fogPath' : nil
         )
         lines << scvmm_child_call('New-SCVirtualDiskDrive', parts)
       end
@@ -206,6 +194,13 @@ class Fog::Hyperv::Compute
       end
       args[:Description] = scvmm_q(intent[:description]) if intent[:description]
       args[:MemoryMB] = intent[:memory] if intent[:memory]
+      args[:GuestOSProfile] = '$fogGuestProfile' unless intent[:guest_os_profile].to_s.strip.empty?
+      args[:ComputerName] = scvmm_q(intent[:computer_name]) if intent[:computer_name]
+      unless intent[:dynamic_memory_enabled].nil?
+        args[:DynamicMemoryEnabled] = intent[:dynamic_memory_enabled] ? '$true' : '$false'
+      end
+      args[:DynamicMemoryMinimumMB] = intent[:memory_minimum] if intent[:memory_minimum]
+      args[:DynamicMemoryMaximumMB] = intent[:memory_maximum] if intent[:memory_maximum]
       args[:CPUCount] = intent[:cpu_count] if intent[:cpu_count]
       args[:Generation] = intent[:generation] if intent[:generation]
       call = args.map { |key, value| "-#{key} #{value}" }.join(' ')
@@ -220,7 +215,7 @@ class Fog::Hyperv::Compute
       host = scvmm_create_host_expression(intent)
       args[:VMTemplate] = '$fogTemplate' if intent[:set] == :new_vm_from_template
       args[:VMHost] = host
-      args[:Path] = scvmm_q(intent[:path])
+      args[:Path] = intent[:path].to_s.strip.empty? ? '$fogPath' : scvmm_q(intent[:path])
     end
 
     # The final read: the job's ResultObjectID carries the created machine's
@@ -246,6 +241,7 @@ class Fog::Hyperv::Compute
           job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
           completed = $false
           chosen_macs = $(if ($fogChosenMacs) { @($fogChosenMacs) } else { @() })
+          placement_path = $(if ($fogPath) { $fogPath } else { $null })
         }
         Fog-ScvmmJson $fogOut
       PS
@@ -253,8 +249,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same {vm, job, completed} shape with the mapped
-    # VM row — the create path reads it with no machine behind the client.
+    # The fixture answers the same {vm, job, completed, chosen_macs,
+    # placement_path} shape with the mapped VM row — the create path reads it
+    # with no machine behind the client.
     def new_scvmm_vm(**args)
       requires args, :name
 

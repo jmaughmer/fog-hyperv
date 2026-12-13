@@ -110,40 +110,61 @@ module Fog::Hyperv::Utils::ScvmmMac
             return
           }
           $fogMacPoolRef = #{quoted_pool}
-          # @note The grant-row property is unmeasured (the lab pool holds no
-          # grants) — read the two candidate names defensively; every grant
-          # binds an adapter, so the live-adapter seed already covers it.
-          foreach ($row in @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogMacPool)) {
-            $value = $null
-            foreach ($prop in @('Address', 'MACAddress')) {
-              if ($row.PSObject.Properties[$prop]) { $value = $row.$prop; break }
-            }
-            $h = "$value" -replace '[:-]', ''
-            if ($h -match '^[0-9a-fA-F]{12}$') { $fogTaken[$h] = $true }
+          #{scvmm_mac_grant_seed_lines('$fogMacPool')}
+        }
+      PS
+    end
+
+    # The taken-set seeding from a pool's grant rows: @note The grant-row
+    # property is unmeasured (the lab pool holds no grants) — read the two
+    # candidate names defensively; every grant binds an adapter, so the
+    # live-adapter seed already covers it.
+    def scvmm_mac_grant_seed_lines(pool_expr)
+      <<~PS
+        foreach ($row in @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool #{pool_expr})) {
+          $value = $null
+          foreach ($prop in @('Address', 'MACAddress')) {
+            if ($row.PSObject.Properties[$prop]) { $value = $row.$prop; break }
           }
+          $h = "$value" -replace '[:-]', ''
+          if ($h -match '^[0-9a-fA-F]{12}$') { $fogTaken[$h] = $true }
         }
       PS
     end
 
     # The deterministic walk: the range validates, the seed rides the name, and
-    # the scan never materializes the range (pools hold millions).
-    def scvmm_mac_walk_block(index:, seed:)
+    # the scan never materializes the range (pools hold millions). The failure
+    # mode rides the caller: the create refuses with the sentinel (its answer
+    # is the refusal); the finisher's steps throw (its answer is ALWAYS the
+    # steps JSON — a step failure records, it never emits a sentinel). The seed
+    # is a quoted literal by default; a caller holding a live expression (the
+    # finisher's resolved machine name) passes it raw via seed_expression. The
+    # chosen-MAC append rides `chosen` — the finisher omits it: a compound
+    # assignment with a PSCustomObject right-hand side inside a loop fails the
+    # language's operator binding (measured), and the finisher's answer never
+    # reads the list (the re-read adapter rows carry the MACs).
+    def scvmm_mac_walk_block(index:, seed:, on_failure: :sentinel, seed_expression: nil, chosen: true)
+      seed_src = seed_expression || Fog::Hyperv::Utils::PsQuote.quote(seed.to_s)
+      append = if chosen
+                 "\n$fogChosenMacs += [PSCustomObject]@{ index = #{index}; mac_address = $fogPickedMac; " \
+                   'mac_address_pool_id = [string]$fogMacPool.Id }'
+               else
+                 ''
+               end
       <<~PS
         $fogRangeStart = ($fogMacPool.MACAddressRangeStart -replace '[:-]', '')
         $fogRangeEnd = ($fogMacPool.MACAddressRangeEnd -replace '[:-]', '')
         if ($fogRangeStart -notmatch '^[0-9a-fA-F]{12}$' -or $fogRangeEnd -notmatch '^[0-9a-fA-F]{12}$') {
-          Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' 'the MAC address pool carries an unusable address range'
-          return
+          #{scvmm_mac_walk_failure('the MAC address pool carries an unusable address range', on_failure)}
         }
         $fogStart = [Convert]::ToUInt64($fogRangeStart, 16)
         $fogEnd = [Convert]::ToUInt64($fogRangeEnd, 16)
         if ($fogEnd -lt $fogStart) {
-          Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' 'the MAC address pool carries an inverted address range'
-          return
+          #{scvmm_mac_walk_failure('the MAC address pool carries an inverted address range', on_failure)}
         }
         $fogSpan = $fogEnd - $fogStart
         $fogSeed = [uint64]0
-        foreach ($ch in #{Fog::Hyperv::Utils::PsQuote.quote(seed.to_s)}.ToCharArray()) {
+        foreach ($ch in #{seed_src}.ToCharArray()) {
           $fogSeed = [uint64](($fogSeed * 31 + [int][char]$ch) % ($fogSpan + 1))
         }
         $fogPickedMac = $null
@@ -159,13 +180,21 @@ module Fog::Hyperv::Utils::ScvmmMac
           $fogPickedMac = ($fogHex -replace '(.{2})', '$1:') -replace ':$', ''
         }
         if ($null -eq $fogPickedMac) {
-          Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' 'the MAC address pool is exhausted — every address in its range is taken'
-          return
-        }
-        $fogChosenMacs += [PSCustomObject]@{ index = #{index}; mac_address = $fogPickedMac; mac_address_pool_id = [string]$fogMacPool.Id }
+          #{scvmm_mac_walk_failure('the MAC address pool is exhausted — every address in its range is taken', on_failure)}
+        }#{append}
       PS
     end
 
-    private :scvmm_mac_resolve_block, :scvmm_mac_walk_block
+    # One failure exit for the walk: the sentinel plus return halts the create
+    # body before any mutation composes; the throw rides the finisher's step
+    # runner, which records the step as failed and halts the remaining steps.
+    def scvmm_mac_walk_failure(message, on_failure)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(message)
+      return "throw #{quoted}" if on_failure == :throw
+
+      "Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' #{quoted}\n  return"
+    end
+
+    private :scvmm_mac_resolve_block, :scvmm_mac_walk_failure
   end
 end

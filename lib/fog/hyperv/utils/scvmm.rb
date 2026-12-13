@@ -41,7 +41,11 @@ module Fog::Hyperv::Utils::Scvmm
   SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
                     "@{Name='Status';Expression={[string]$_.Status}}, " \
                     'Memory, CPUCount, Generation, Description, ' \
-                    'IsHighlyAvailable, Location, CloudId, HostClusterName'
+                    'IsHighlyAvailable, Location, CloudId, HostClusterName, ' \
+                    'DynamicMemoryEnabled, DynamicMemoryMinimumMB, DynamicMemoryMaximumMB, ' \
+                    "@{Name='ClusterPreferredOwner';Expression={" \
+                    '@($_.ClusterPreferredOwner | Where-Object { $null -ne $_ } | ForEach-Object { $_.Name })}}, ' \
+                    "@{Name='TPMEnabled';Expression={ if ($_.PSObject.Properties['TPMEnabled']) { $_.TPMEnabled } else { $null } }}"
   # The binding rides the adapter's TYPED references, not flat VMNetworkId-style
   # properties (measured absent); [string] keeps a GUID a string, unbound answers nil.
   # Every unbound-reference computed property carries an explicit else { $null }:
@@ -459,6 +463,160 @@ module Fog::Hyperv::Utils::Scvmm
       (bytes / 1_000_000_000.0).ceil.clamp(1, 65_535)
     end
 
+    # The create's composition builders ride here — the size-exempt home for
+    # SCVMM composition: the template and guest-OS-profile resolutions, the
+    # duplicate guard, and the auto-placement prelude.
+    def scvmm_template_resolution(intent)
+      return '' unless intent[:set] == :new_vm_from_template
+
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(intent[:vm_template])
+      <<~PS
+        $fogTemplate = Get-SCVMTemplate -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        if ($null -eq $fogTemplate) {
+          #{not_found_sentinel('virtual machine template', intent[:vm_template])}
+          return
+        }
+      PS
+    end
+
+    # The duplicate-name guard: a name that already answers refuses the create
+    # BEFORE any child or the VM itself composes — zero mutations, and a collision
+    # can never bind the wrong existing machine downstream.
+    def scvmm_duplicate_guard(intent)
+      message = "a virtual machine named #{intent[:name]} already exists — the create refuses rather than risk binding the wrong machine"
+      <<~PS
+        $fogExisting = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name])})
+        if ($fogExisting.Count -gt 0) {
+          Fog-ScvmmSentinel '#{REFUSED}' #{Fog::Hyperv::Utils::PsQuote.quote(message)}
+          return
+        }
+      PS
+    end
+
+    # The guest OS profile resolves to its live object before the create
+    # composes (the template set carries both parameters, measured); the
+    # computer name rides as a quoted literal beside it.
+    def scvmm_guest_os_profile_resolution(intent)
+      return '' if intent[:guest_os_profile].to_s.strip.empty?
+
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(intent[:guest_os_profile])
+      <<~PS
+        $fogGuestProfile = Get-SCGuestOSProfile -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        if ($null -eq $fogGuestProfile) {
+          #{not_found_sentinel('guest OS profile', intent[:guest_os_profile])}
+          return
+        }
+      PS
+    end
+
+    # The blank path auto-selects — the rated branch rides the rating's
+    # VMHost (a VMHostRating is NOT a VMHost, measured), the explicit branch
+    # resolves the live host by name/computer-name/FQDN; then the cluster's
+    # largest-free CSV that fits the need, or the first VMPath whose backing
+    # volume fits. No fit refuses, naming the need. The template's own disks
+    # stay out of the need: their size shape is unmeasured.
+    def scvmm_placement_prelude(intent)
+      return '' unless intent[:path].to_s.strip.empty?
+
+      <<~PS
+        #{scvmm_placement_target(intent)}
+        $fogNeed = [uint64]#{scvmm_placement_need(intent)}
+        $fogPath = $null
+        if ($null -ne $fogTarget.HostCluster) {
+          $fogCsv = @($fogTarget.HostCluster.SharedVolumes |
+            Where-Object { $null -ne $_ -and $_.FreeSpace -ge $fogNeed } |
+            Sort-Object FreeSpace -Descending | Select-Object -First 1)
+          if ($fogCsv.Count -gt 0) { $fogPath = $fogCsv[0].Name }
+        }
+        if ($null -eq $fogPath) {
+          foreach ($fogVmPath in @($fogTarget.VMPaths)) {
+            $fogBacking = @(
+              $fogTarget.DiskVolumes |
+                Where-Object { $null -ne $_ -and ($_.Name -eq $fogVmPath -or $fogVmPath.ToLower().StartsWith($_.Name.ToLower())) } |
+                Sort-Object { $_.Name.Length } -Descending | Select-Object -First 1
+            )
+            if ($fogBacking.Count -gt 0 -and $fogBacking[0].FreeSpace -ge $fogNeed) { $fogPath = $fogVmPath; break }
+          }
+        }
+        if ($null -eq $fogPath) {
+          $fogLargest = @($fogTarget.DiskVolumes | Where-Object { $null -ne $_ } |
+            Sort-Object FreeSpace -Descending | Select-Object -First 1)
+          $fogLargestFree = if ($fogLargest.Count -gt 0) { $fogLargest[0].FreeSpace } else { 0 }
+          Fog-ScvmmSentinel '#{REFUSED}' "no volume on host $($fogTarget.Name) fits the create — needed $fogNeed bytes, the largest free volume holds $fogLargestFree"
+          return
+        }
+      PS
+    end
+
+    # The placement target: the rating's VMHost when the pre-step ran, the
+    # resolved live host otherwise. A miss names the host and emits the
+    # sentinel before the create composes.
+    def scvmm_placement_target(intent)
+      if scvmm_create_rating?(intent)
+        <<~PS
+          $fogTarget = $fogHost.VMHost
+          if ($null -eq $fogTarget) {
+            #{not_found_sentinel('virtual machine host', intent[:name])}
+            return
+          }
+        PS
+      else
+        quoted = Fog::Hyperv::Utils::PsQuote.quote(intent[:vm_host])
+        <<~PS
+          $fogTarget = Get-SCVMHost -VMMServer $script:FogVmmServer |
+            Where-Object { $_.Name -eq #{quoted} -or $_.ComputerName -eq #{quoted} -or $_.FQDN -eq #{quoted} } | Select-Object -First 1
+          if ($null -eq $fogTarget) {
+            #{not_found_sentinel('virtual machine host', intent[:vm_host])}
+            return
+          }
+        PS
+      end
+    end
+
+    # The placement need: the requested disk bytes plus the startup memory —
+    # both validated pre-wire, the sum a volume must hold.
+    def scvmm_placement_need(intent)
+      disks = Array(intent[:hard_drives]).sum { |disk| disk[:size].to_i }
+      disks + (intent[:memory].to_i * 1_048_576)
+    end
+
+    # TPM rides no parameter on ANY New/Set set (Stage 0-measured) — the true
+    # form refuses naming the capability; the false form is a no-op, so
+    # core's rollback replay of it succeeds unchanged. The edit verb and the
+    # finisher refuse through this one builder.
+    def scvmm_refuse_tpm!(tpm_enabled)
+      return if tpm_enabled.nil? || tpm_enabled == false
+      return unless strict_bool(tpm_enabled, 'tpm_enabled')
+
+      raise ArgumentError,
+            'TPM is not supported on SCVMM 2025 — no -TPMEnabled parameter exists on any ' \
+            'New-SCVirtualMachine or Set-SCVirtualMachine set'
+    end
+
+    # The preferred owners resolve to live VMHost objects IN ORDER — the
+    # failover priority is the caller's array order verbatim, never a sort.
+    # A miss names the owner and emits the sentinel before any write composes.
+    def scvmm_owner_resolution(preferred_owners)
+      return '' if preferred_owners.empty?
+
+      lines = ['$fogOwners = @()']
+      preferred_owners.each do |owner|
+        quoted = Fog::Hyperv::Utils::PsQuote.quote(owner.to_s)
+        lines << <<~PS
+          $fogOwner = Get-SCVMHost -VMMServer $script:FogVmmServer |
+            Where-Object { $_.Name -eq #{quoted} -or $_.ComputerName -eq #{quoted} -or $_.FQDN -eq #{quoted} } | Select-Object -First 1
+          if ($null -eq $fogOwner) {
+            #{not_found_sentinel('virtual machine host', owner)}
+            return
+          }
+          $fogOwners += $fogOwner
+        PS
+      end
+      lines.join("\n")
+    end
+
     def ref_matches(ref)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
       "$_.Id -eq #{quoted} -or $_.Name -eq #{quoted}"
@@ -472,14 +630,18 @@ module Fog::Hyperv::Utils::Scvmm
     # provisioning — the Fixed/Dynamic XOR is mandatory per the probe).
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def scvmm_disk_drive_args(bus:, lun:, controller_type:, path:, file_name:, size:,
-                              storage_classification: nil)
+                              storage_classification: nil, fallback_path: nil)
       scsi = disk_controller!(controller_type)
       parts = ["-Bus #{disk_axis!(bus, 'bus', 0..3)}", "-LUN #{disk_axis!(lun, 'lun', scsi ? (0..63) : (0..1))}"]
       parts << (scsi ? '-SCSI' : '-IDE')
       parts << '-Dynamic'
       parts << "-VirtualHardDiskSizeMB #{disk_size_mb!(size)}"
       parts << "-FileName #{Fog::Hyperv::Utils::PsQuote.quote(disk_file_name!(file_name))}"
-      parts << "-Path #{Fog::Hyperv::Utils::PsQuote.quote(path.to_s)}" unless path.to_s.strip.empty?
+      if path.to_s.strip.empty?
+        parts << "-Path #{fallback_path}" unless fallback_path.to_s.strip.empty?
+      else
+        parts << "-Path #{Fog::Hyperv::Utils::PsQuote.quote(path.to_s)}"
+      end
       parts << '-StorageClassification $fogStorageClass' unless storage_classification.to_s.strip.empty?
       parts
     end
@@ -620,9 +782,15 @@ module Fog::Hyperv::Utils::Scvmm
         computer_name: row[:host_name],
         state: vm_state(row[:status]),
         memory_startup: row[:memory] && (row[:memory].to_i * 1_048_576),
+        memory_minimum: row[:dynamic_memory_minimum_mb] && (row[:dynamic_memory_minimum_mb].to_i * 1_048_576),
+        memory_maximum: row[:dynamic_memory_maximum_mb] && (row[:dynamic_memory_maximum_mb].to_i * 1_048_576),
+        dynamic_memory_enabled: row[:dynamic_memory_enabled],
         processor_count: row[:cpu_count],
         generation: vm_generation(row[:generation]),
         is_clustered: row[:is_highly_available],
+        highly_available: row[:is_highly_available],
+        preferred_owners: Fog::Hyperv.wrap_rows(row[:cluster_preferred_owner]),
+        tpm_enabled: row[:tpm_enabled],
         path: row[:location],
         cloud_id: row[:cloud_id],
         host_cluster_name: row[:host_cluster_name],

@@ -28,6 +28,7 @@ class Fog::Hyperv::Compute
     enable_vm_tpm
     expand_scvmm_vm_hard_disk_drive
     fetch_url_to_path
+    finish_scvmm_vm
     get_cluster
     get_cluster_node
     get_cluster_shared_volume

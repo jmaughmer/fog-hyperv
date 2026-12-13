@@ -127,17 +127,79 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_empty @client.recorded_shells
   end
 
-  def test_a_template_clone_missing_host_or_path_is_refused_naming_it
+  def test_a_template_clone_missing_host_is_refused_naming_it
     error = assert_raises(ArgumentError) do
       @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template', path: 'C:\\VMs')
     end
     assert_includes error.message, 'vm_host'
-
-    error = assert_raises(ArgumentError) do
-      @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template', vm_host: 'node1.example.com')
-    end
-    assert_includes error.message, 'path'
     assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  end
+
+  def test_a_template_clone_missing_path_auto_places_from_the_resolved_host
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template', vm_host: 'node1.example.com')
+    script = last_script
+
+    assert_includes script, '$fogTarget = Get-SCVMHost', 'the blank path resolves the live host first'
+    assert_includes script, '$fogPath', 'the auto-selected path rides the create and the answer'
+    assert_includes script, 'placement_path', 'the answer carries the placement'
+    assert_includes script, '-Path $fogPath', 'the create rides the auto path, not a literal'
+  end
+
+  # --- the auto-placement branches ----------------------------------------------
+
+  def test_the_blank_path_composes_the_volume_selection_and_the_named_refusal
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', memory: 2048)
+    script = last_script
+
+    assert_includes script, '$fogNeed = [uint64]2147483648', 'the need is the startup memory in bytes'
+    assert_includes script, '$fogTarget.HostCluster.SharedVolumes', 'the clustered branch picks the CSV'
+    assert_includes script, 'Sort-Object FreeSpace -Descending', 'the largest free volume wins'
+    assert_includes script, '$fogTarget.VMPaths', 'the standalone branch walks the VM paths'
+    assert_includes script, '$fogTarget.DiskVolumes', 'each path needs its backing volume to fit'
+    assert_includes script, 'no volume on host', 'the no-fit refusal names the host'
+    assert_includes script, 'the largest free volume holds', 'and the largest free space'
+  end
+
+  # --- the guest OS profile create: the profile + computer name, template-only --
+
+  def test_the_template_create_resolves_the_guest_os_profile
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'img', vm_template: 'lab-golden-template', vm_host: 'node1.example.com',
+                         path: 'C:\\VMs', guest_os_profile: 'win2022', computer_name: 'img-01')
+    script = last_script
+
+    assert_includes script, 'Get-SCGuestOSProfile'
+    assert_includes script, '$fogGuestProfile = Get-SCGuestOSProfile', 'the profile resolves to its typed object'
+    assert_includes script, '-GuestOSProfile $fogGuestProfile'
+    assert_includes script, "-ComputerName 'img-01'"
+  end
+
+  def test_the_blank_create_refuses_the_guest_os_profile_pair
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'blank', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                           guest_os_profile: 'win2022')
+    end
+    assert_includes error.message, 'template set only'
+    assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  end
+
+  # --- the create's memory-setting kwargs: they ride, HA does not --------------
+
+  def test_the_create_rides_the_dynamic_memory_settings
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         dynamic_memory_enabled: true, memory_minimum: 512, memory_maximum: 8192)
+    script = last_script
+
+    assert_includes script, '-DynamicMemoryEnabled $true'
+    assert_includes script, '-DynamicMemoryMinimumMB 512'
+    assert_includes script, '-DynamicMemoryMaximumMB 8192'
   end
 
   def test_a_blank_host_with_neither_scope_is_refused
@@ -514,6 +576,44 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     # -VMMServer (measured); the line proves it.
     assert_includes script, '$fogSet = Set-SCVirtualMachine -VM $fogVM -MemoryMB 8192'
     refute_includes script, '-Description'
+  end
+
+  # --- the edit surface: TPM, the ordered owners, the off-settings --------------
+
+  def test_the_edit_refuses_tpm_true_and_rides_false_as_a_noop
+    error = assert_raises(ArgumentError) { @client.set_scvmm_vm(id: VM_ID, tpm_enabled: true) }
+    assert_includes error.message, 'TPM'
+    assert_empty @client.recorded_shells, 'the refusal costs no wire'
+
+    answer('{"vm": null}')
+    @client.set_scvmm_vm(id: VM_ID, tpm_enabled: false)
+
+    refute_match(/-TPMEnabled/, last_script, 'the false form composes no parameter — the projection field is not the verb')
+  end
+
+  def test_the_edit_resolves_the_preferred_owners_in_order
+    answer('{"vm": null}')
+
+    @client.set_scvmm_vm(id: VM_ID, highly_available: true,
+                         preferred_owners: ['node-b.example.com', 'node-a.example.com'])
+    script = last_script
+    b_at = script.index("'node-b.example.com'")
+    a_at = script.index("'node-a.example.com'")
+
+    refute_nil b_at
+    assert_operator b_at, :<, a_at, 'the failover priority is the caller array verbatim'
+    assert_includes script, '-ClusterPreferredOwner $fogOwners'
+    assert_includes script, '-HighlyAvailable $true'
+  end
+
+  def test_the_edit_refuses_the_off_settings_while_the_machine_is_not_off
+    answer('{"vm": null}')
+
+    @client.set_scvmm_vm(id: VM_ID, dynamic_memory_enabled: true)
+    script = last_script
+
+    assert_includes script, 'require the machine Off'
+    assert_includes script, '$fogSet = Set-SCVirtualMachine -VM $fogVM -DynamicMemoryEnabled $true'
   end
 
   def test_each_power_verb_costs_one_shell_and_answers_its_verdict

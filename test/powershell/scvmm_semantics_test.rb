@@ -16,6 +16,7 @@ require 'fog/hyperv/compute/requests/grant_scvmm_mac_address'
 require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm'
+require 'fog/hyperv/compute/requests/finish_scvmm_vm'
 require 'fog/hyperv/compute/requests/refresh_scvmm_vm'
 require_relative '../support/recording_client'
 
@@ -37,6 +38,15 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
   # The picker's fixture range: 256 addresses inside one OUI block.
   PICK_RANGE_START = 0x00155D000000
   PICK_RANGE_END = 0x00155D0000FF
+  # The finisher/placement fixtures' identities.
+  CLOUD_ID = 'd4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80'
+  V4_POOL_ID = '6f7a8b9c-0d1e-4f2a-b3c4-d5e6f7a8b9c0'
+  POOL_ID = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
+  HOST_A_ID = 'b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e'
+  HOST_B_ID = 'c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f'
+  TEMPLATE_ADAPTER_ID = 'd4e5f6a7-b8c9-4d0e-9f1a-3b4c5d6e7f80'
+  TPL_ID = 'e5f6a7b8-c9d0-4e1f-8a2b-4c5d6e7f8a90'
+  GOP_ID = 'f6a7b8c9-d0e1-4f2a-9b3c-5d6e7f8a9b01'
 
   def setup
     skip 'pwsh absent — the PowerShell semantics harness runs where pwsh exists' unless PWSH
@@ -604,6 +614,402 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_equal 'Windows Server 2022', rows.first[:operating_system]
     assert_equal %i[id name operating_system], rows.first.keys.sort
     refute_match(/password|productkey/i, out, 'the secret fields never ride the wire')
+  end
+
+  # ---- the finisher: the fixed steps, the gates, the ledger ------------------
+
+  def finish_adapter(type, mac, overrides = {})
+    {
+      'Id' => ADAPTER_ID, 'VMId' => VM_ID, 'Name' => 'nic-1',
+      'MACAddress' => mac, 'MACAddressType' => type,
+      'VLanEnabled' => true, 'VLanID' => 100,
+      'IPv4Addresses' => ['192.0.2.10'], 'IPv6Addresses' => []
+    }.merge(overrides)
+  end
+
+  # Every clean finisher fixture answers a machine whose adapters already
+  # carry the settled state — the stubs answer the fixture rows, so a
+  # completed run needs the re-read to vouch for itself.
+  def test_the_finisher_settles_verifies_and_starts_a_clean_machine
+    script = compose_script do
+      @client.finish_scvmm_vm(
+        id: SCVMM_ID, cloud: 'lab-cloud', start: true,
+        network_adapters: [{ mac_address: '00:15:5D:0A:0B:0C', vlan_id: 100,
+                             ipv4_address_pool: 'v4-pool', ip_address: '192.0.2.10' }]
+      )
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row('CloudId' => CLOUD_ID)],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Static', '00-15-5D-0A-0B-0C')],
+                  'Get-SCCloud' => [{ 'Id' => CLOUD_ID, 'Name' => 'lab-cloud' }],
+                  'Get-SCStaticIPAddressPool' => [{ 'Id' => V4_POOL_ID, 'Name' => 'v4-pool' }])
+    reply = answer(out)
+
+    assert reply[:completed]
+    assert_equal VM_ID, reply[:vm][:vm_id]
+    assert_equal 'Static', reply[:network_adapters].first[:mac_address_type]
+    steps = reply[:steps].map { |step| [step[:name], step[:result]] }
+
+    assert_includes steps, %w[pair_adapters done]
+    assert_includes steps, %w[set_vlans done]
+    assert_includes steps, %w[assign_cloud skipped], 'the cloud already matches'
+    assert_includes steps, %w[verify_machine done]
+    assert_includes steps, %w[start_machine done]
+    assert_empty calls_for('Set-SCVirtualNetworkAdapter'), 'nothing differs — nothing is written'
+    assert_empty calls_for('Set-SCVirtualMachine')
+    assert_empty calls_for('Grant-SCIPAddress'), 'the family already holds the address'
+    assert_equal 1, calls_for('Start-SCVirtualMachine').size
+  end
+
+  # The stubs answer the pre-mutation rows, so a machine that NEEDS a write
+  # fails verification honestly — the run halts before the start and the
+  # ledger names the failed step.
+  def test_the_finisher_sets_a_dynamic_mac_and_halts_at_verification
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, start: true,
+                              network_adapters: [{ mac_address: '00:15:5d:0a:0b:0c' }])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Dynamic', '00-15-5D-0A-0B-0C')])
+    reply = answer(out)
+
+    refute reply[:completed]
+    assert_empty calls_for('Start-SCVirtualMachine'), 'a failed step halts before the start'
+    set_calls = calls_for('Set-SCVirtualNetworkAdapter')
+
+    assert_equal 1, set_calls.size
+    assert_match(/MACAddressType=Static/, set_calls.first)
+    steps = reply[:steps]
+
+    assert_equal 'done', steps.find { |step| step[:name] == 'pair_adapters' }[:result]
+    assert_equal 'failed', steps.find { |step| step[:name] == 'verify_machine' }[:result]
+    assert_match(/not Static|left Dynamic/, steps.find { |step| step[:name] == 'verify_machine' }[:message])
+    refute(steps.any? { |step| step[:name] == 'start_machine' }, 'the halted steps never run')
+  end
+
+  def test_the_finisher_fails_pairing_when_no_adapter_carries_the_mac
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, network_adapters: [{ mac_address: '00:15:5d:ff:ff:ff' }])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Static', '00-15-5D-0A-0B-0C')])
+    reply = answer(out)
+
+    refute reply[:completed]
+    pair = reply[:steps].first
+
+    assert_equal 'pair_adapters', pair[:name]
+    assert_equal 'failed', pair[:result]
+    assert_match(/no live adapter carries the requested MAC/, pair[:message])
+    assert_empty calls_for('Set-SCVirtualNetworkAdapter')
+    assert_empty calls_for('Grant-SCMACAddress')
+    assert_empty calls_for('Start-SCVirtualMachine')
+    assert_equal VM_ID, reply[:vm][:vm_id], 'the answer still carries the machine'
+  end
+
+  # The D6 fallback: a row without a MAC pairs with the unclaimed remainder
+  # by order (the template adapters filtered out), and the step-4 picker pins
+  # the extra template adapter from the default pool's range.
+  def test_the_finisher_pairs_a_macless_row_by_order_and_pins_the_template_adapter
+    script = compose_script do
+      @client.finish_scvmm_vm(
+        id: SCVMM_ID, default_mac_pool: 'lab-pool', existing_adapter_ids: [TEMPLATE_ADAPTER_ID],
+        network_adapters: [{ mac_address_pool: 'lab-pool' }]
+      )
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [
+                    { 'Id' => TEMPLATE_ADAPTER_ID, 'VMId' => VM_ID, 'Name' => 'template-nic',
+                      'MACAddress' => '00-15-5D-00-00-AA', 'MACAddressType' => 'Dynamic' },
+                    { 'Id' => ADAPTER_ID, 'VMId' => VM_ID, 'Name' => 'nic-1',
+                      'MACAddress' => '00-15-5D-00-00-BB', 'MACAddressType' => 'Dynamic' }
+                  ],
+                  'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'lab-pool',
+                                               'MACAddressRangeStart' => '00:15:5D:00:01:00',
+                                               'MACAddressRangeEnd' => '00:15:5D:00:01:FF' }],
+                  'Get-SCMACAddress' => [])
+    reply = answer(out)
+
+    refute reply[:completed]
+    steps = reply[:steps]
+
+    assert_equal 'done', steps.find { |step| step[:name] == 'pair_adapters' }[:result]
+    assert_equal 'done', steps.find { |step| step[:name] == 'pin_template_adapters' }[:result]
+    assert_equal 'failed', steps.find { |step| step[:name] == 'verify_machine' }[:result],
+                 'the stubs answer the pre-mutation rows — verification honestly fails'
+    grant_calls = calls_for('Grant-SCMACAddress')
+
+    assert_equal 2, grant_calls.size, 'the row grant + the pinned extra grant'
+    assert_match(/VirtualNetworkAdapter=#{TEMPLATE_ADAPTER_ID}/, grant_calls.last)
+    assert_match(/MACAddress=00:15:5d:00:01:[0-9a-f]{2}/, grant_calls.last,
+                 'the pick rides the pool range')
+  end
+
+  def test_the_finisher_skips_a_grant_the_pool_already_lists
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID,
+                              network_adapters: [{ mac_address: '00:15:5d:0a:0b:0c', mac_address_pool: 'lab-pool' }])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Static', '00-15-5D-0A-0B-0C',
+                                                                   'VLanEnabled' => nil, 'VLanID' => nil,
+                                                                   'IPv4Addresses' => [], 'IPv6Addresses' => [])],
+                  'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'lab-pool' }],
+                  'Get-SCMACAddress' => [{ 'Address' => '00:15:5D:0A:0B:0C' }])
+    reply = answer(out)
+
+    assert reply[:completed]
+    assert_empty calls_for('Grant-SCMACAddress'), 'the pool already lists the address — no re-grant'
+    assert_operator calls_for('Get-SCMACAddress').size, :>, 0, 'the idempotency read rides'
+  end
+
+  # The IP grants: the empty family auto-allocates (no named address); the
+  # family already holding the named address skips — no double allocation.
+  def test_the_finisher_grants_the_missing_address_and_skips_the_held_family
+    script = compose_script do
+      @client.finish_scvmm_vm(
+        id: SCVMM_ID,
+        network_adapters: [
+          { mac_address: '00:15:5d:0a:0b:0c', ipv4_address_pool: 'v4-pool' },
+          { mac_address: '00:15:5d:0a:0b:0d', ipv4_address_pool: 'v4-pool', ip_address: '192.0.2.10' }
+        ]
+      )
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [
+                    finish_adapter('Static', '00-15-5D-0A-0B-0C', 'VLanEnabled' => nil, 'VLanID' => nil,
+                                                                  'IPv4Addresses' => [], 'IPv6Addresses' => []),
+                    finish_adapter('Static', '00-15-5D-0A-0B-0D', 'Id' => '3a4b5c6d-7e8f-4091-a2b3-c4d5e6f70820',
+                                                                  'Name' => 'nic-2', 'IPv4Addresses' => ['192.0.2.10'],
+                                                                  'IPv6Addresses' => [], 'VLanEnabled' => nil, 'VLanID' => nil)
+                  ],
+                  'Get-SCStaticIPAddressPool' => [{ 'Id' => V4_POOL_ID, 'Name' => 'v4-pool' }])
+    answer(out)
+
+    grants = calls_for('Grant-SCIPAddress')
+
+    assert_equal 1, grants.size, 'the empty family auto-allocates; the held family skips'
+    refute_match(/ IPAddress=/, grants.first, 'the auto-allocate grant names no address')
+  end
+
+  def test_the_finisher_assigns_a_differing_cloud
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, cloud: 'lab-cloud',
+                              network_adapters: [{ mac_address: '00:15:5d:0a:0b:0c' }])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Static', '00-15-5D-0A-0B-0C',
+                                                                   'VLanEnabled' => nil, 'VLanID' => nil,
+                                                                   'IPv4Addresses' => [], 'IPv6Addresses' => [])],
+                  'Get-SCCloud' => [{ 'Id' => CLOUD_ID, 'Name' => 'lab-cloud' }])
+    reply = answer(out)
+
+    assert_equal 1, calls_for('Set-SCVirtualMachine').size
+    assert_match(/Cloud=#{CLOUD_ID}/, calls_for('Set-SCVirtualMachine').first)
+    assert_equal 'failed', reply[:steps].find { |step| step[:name] == 'verify_machine' }[:result],
+                 'the stub re-reads the pre-assignment row — verification honestly fails'
+  end
+
+  # The post-create settings: the owners ride their resolved order (never a sort),
+  # and the VM-off guard refuses the write while the machine is not Off.
+  def test_the_finisher_applies_preferred_owners_in_order
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID,
+                              preferred_owners: ['node-b.example.com', 'node-a.example.com'])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [],
+                  'Get-SCVMHost' => [
+                    { 'Id' => HOST_A_ID, 'Name' => 'node-a.example.com' },
+                    { 'Id' => HOST_B_ID, 'Name' => 'node-b.example.com' }
+                  ])
+    answer(out)
+
+    set_call = calls_for('Set-SCVirtualMachine').first
+
+    assert_match(/ClusterPreferredOwner=#{HOST_B_ID},#{HOST_A_ID}/, set_call,
+                 'the failover priority is the caller array verbatim')
+  end
+
+  def test_the_finisher_refuses_the_off_settings_while_running
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, dynamic_memory_enabled: true,
+                              network_adapters: [{ mac_address: '00:15:5d:0a:0b:0c' }])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row('Status' => 'Running')],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Static', '00-15-5D-0A-0B-0C',
+                                                                   'VLanEnabled' => nil, 'VLanID' => nil,
+                                                                   'IPv4Addresses' => [], 'IPv6Addresses' => [])])
+    reply = answer(out)
+
+    refute reply[:completed]
+    settings = reply[:steps].find { |step| step[:name] == 'post_create_settings' }
+
+    assert_equal 'failed', settings[:result]
+    assert_match(/require the machine Off/, settings[:message])
+    assert_empty calls_for('Set-SCVirtualMachine')
+  end
+
+  def test_the_finisher_needs_a_pool_to_pin_a_dynamic_extra
+    script = compose_script { @client.finish_scvmm_vm(id: SCVMM_ID, existing_adapter_ids: [TEMPLATE_ADAPTER_ID]) }
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [
+                    { 'Id' => TEMPLATE_ADAPTER_ID, 'VMId' => VM_ID, 'Name' => 'template-nic',
+                      'MACAddress' => '00-15-5D-00-00-AA', 'MACAddressType' => 'Dynamic' }
+                  ])
+    reply = answer(out)
+
+    pin = reply[:steps].find { |step| step[:name] == 'pin_template_adapters' }
+
+    assert_equal 'failed', pin[:result]
+    assert_match(/no MAC address pool/, pin[:message])
+    assert_empty calls_for('Grant-SCMACAddress')
+  end
+
+  # ---- the edit verb: the owners, the off-settings, the TPM refusal ------------
+
+  def test_the_edit_applies_the_n32_settings_and_keeps_the_owner_order
+    script = compose_script do
+      @client.set_scvmm_vm(id: SCVMM_ID, dynamic_memory_enabled: true, memory_maximum: 8192,
+                           highly_available: false,
+                           preferred_owners: ['node-b.example.com', 'node-a.example.com'])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVMHost' => [
+                    { 'Id' => HOST_A_ID, 'Name' => 'node-a.example.com' },
+                    { 'Id' => HOST_B_ID, 'Name' => 'node-b.example.com' }
+                  ])
+    answer(out)
+
+    set_call = calls_for('Set-SCVirtualMachine').first
+
+    assert_match(/ClusterPreferredOwner=#{HOST_B_ID},#{HOST_A_ID}/, set_call)
+    assert_match(/DynamicMemoryEnabled=True/, set_call)
+    assert_match(/DynamicMemoryMaximumMB=8192/, set_call)
+    assert_match(/HighlyAvailable=False/, set_call)
+  end
+
+  def test_the_edit_refuses_the_off_settings_while_the_machine_runs
+    script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, dynamic_memory_enabled: true) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row('Status' => 'Running')])
+
+    assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_empty calls_for('Set-SCVirtualMachine')
+  end
+
+  # The TPM projection: the guarded computed answers nil when the object does
+  # not answer the property (SCVMM 2025), never a crash.
+  def test_the_tpm_enabled_projection_degrades_to_nil_when_the_object_does_not_answer
+    script = compose_script { @client.get_scvmm_vm(id: SCVMM_ID) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row])
+    reply = answer(out)
+
+    assert_nil reply[:vm][:tpm_enabled]
+
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row('TPMEnabled' => true)])
+    reply = answer(out)
+
+    assert reply[:vm][:tpm_enabled]
+  end
+
+  # ---- the auto-placement: the blank path auto-selects -------------------------
+
+  def placement_host(cluster:, free_bytes: 10_737_418_240)
+    host = { 'Name' => 'node1.example.com', 'ComputerName' => 'node1',
+             'VMPaths' => ['C:\\ClusterStorage\\Volume1\\VirtualMachines'],
+             'DiskVolumes' => [{ 'Name' => 'C:\\', 'FreeSpace' => free_bytes }] }
+    if cluster
+      host['HostCluster'] = { 'SharedVolumes' => [{ 'Name' => 'C:\\ClusterStorage\\Volume1',
+                                                    'FreeSpace' => free_bytes }] }
+    end
+    host
+  end
+
+  def test_the_blank_path_places_on_the_cluster_largest_free_csv
+    script = compose_script { @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', memory: 2048) }
+    out = execute(script, 'Get-SCVirtualMachine' => [], 'Get-SCVMHost' => [placement_host(cluster: true)])
+    reply = answer(out)
+
+    assert_match(/Path=C:\\ClusterStorage\\Volume1/, calls_for('New-SCVirtualMachine').first)
+    assert_equal 'C:\\ClusterStorage\\Volume1', reply[:placement_path]
+  end
+
+  def test_the_blank_path_falls_to_the_vmpath_backing_volume_when_standalone
+    script = compose_script { @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', memory: 2048) }
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [],
+                  'Get-SCVMHost' => [{
+                    'Name' => 'node1.example.com', 'ComputerName' => 'node1',
+                    'VMPaths' => ['D:\\VMs', 'E:\\VMs'],
+                    'DiskVolumes' => [{ 'Name' => 'D:\\', 'FreeSpace' => 5_368_709_120 },
+                                      { 'Name' => 'E:\\', 'FreeSpace' => 1_073_741_824 }]
+                  }])
+    reply = answer(out)
+
+    assert_match(/Path=D:\\VMs/, calls_for('New-SCVirtualMachine').first)
+    assert_equal 'D:\\VMs', reply[:placement_path]
+  end
+
+  def test_the_blank_path_refuses_when_no_volume_fits
+    script = compose_script { @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', memory: 2048) }
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [],
+                  'Get-SCVMHost' => [placement_host(cluster: true, free_bytes: 1_073_741_824)])
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_match(/needed 2147483648 bytes/, error.message)
+    assert_empty calls_for('New-SCVirtualMachine'), 'the refusal costs the create'
+  end
+
+  # The rated branch: the placement rides the rating's VMHost object (the
+  # probe-verified shape), not the rating row itself.
+  def test_the_rated_branch_places_on_the_rating_hosts_volumes
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm', cloud: 'lab-cloud', vm_template: 'lab-golden', memory: 2048)
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [],
+                  'Get-SCCloud' => [{ 'Id' => CLOUD_ID, 'Name' => 'lab-cloud',
+                                      'HostGroup' => [{ 'Id' => 'hg-1' }] }],
+                  'Get-SCVMHost' => [{ 'Name' => 'node1.example.com', 'ComputerName' => 'node1',
+                                       'Data' => { 'HostGroupID' => 'hg-1' } }],
+                  'Get-SCVMTemplate' => [{ 'Id' => TPL_ID, 'Name' => 'lab-golden' }],
+                  'Get-SCVMHostRating' => [{ 'Rating' => 100, 'Name' => 'node1.example.com',
+                                             'VMHost' => placement_host(cluster: true) }])
+    reply = answer(out)
+
+    assert_match(/Path=C:\\ClusterStorage\\Volume1/, calls_for('New-SCVirtualMachine').first)
+    assert_equal 'C:\\ClusterStorage\\Volume1', reply[:placement_path]
+  end
+
+  # ---- the guest OS profile create: it resolves to its typed object ------------
+
+  def test_the_template_create_resolves_the_guest_os_profile_and_computer_name
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'img', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                           vm_template: 'lab-golden', guest_os_profile: 'win2022', computer_name: 'img-01')
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [],
+                  'Get-SCVMTemplate' => [{ 'Id' => TPL_ID, 'Name' => 'lab-golden' }],
+                  'Get-SCGuestOSProfile' => [{ 'Id' => GOP_ID, 'Name' => 'win2022' }])
+    answer(out)
+
+    assert_equal 1, calls_for('Get-SCGuestOSProfile').size
+    create_call = calls_for('New-SCVirtualMachine').first
+
+    assert_match(/GuestOSProfile=#{GOP_ID}/, create_call)
+    assert_match(/ComputerName=img-01/, create_call)
   end
 
   private

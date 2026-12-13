@@ -154,13 +154,15 @@ class UnitRetryableRequestsTest < Minitest::Test
     client.refresh_scvmm_vm(id: VM_ID)
     client.start_scvmm_vm(id: VM_ID)
     client.remove_scvmm_vm(id: VM_ID)
+    client.finish_scvmm_vm(id: VM_ID)
 
     read_flags, write_flags = client.recorded_shells.each_with_object([[], []]) do |(_kind, _subject, options), (reads, writes)|
       (options[:_retryable] ? reads : writes) << options[:_retryable]
     end
 
     assert_equal Array.new(6, true), read_flags, 'every SCVMM read opts into the one retry'
-    assert_equal Array.new(2, false), write_flags, 'every SCVMM mutator rides the default: unretryable'
+    assert_equal Array.new(3, false), write_flags,
+                 'every SCVMM mutator rides the default: unretryable — the finisher included'
   end
 
   # --- a read keeps the retry (it is idempotent) --------------------------------

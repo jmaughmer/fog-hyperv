@@ -33,6 +33,7 @@ class UnitRequestRegistrationTest < Minitest::Test
     eject_vm_dvd_drive
     expand_scvmm_vm_hard_disk_drive
     fetch_url_to_path
+    finish_scvmm_vm
     get_scvmm_fabric
     get_scvmm_job
     get_scvmm_server_info
