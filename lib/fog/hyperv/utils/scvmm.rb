@@ -270,13 +270,13 @@ module Fog::Hyperv::Utils::Scvmm
         # The hint IS the ref: the indexed lookup answers it (a miss answers
         # in 0.06 s — the fallback exists for a stale hint, not a slow miss).
         <<~PS
-          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint}
+          $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint} -ErrorAction Stop } catch { $null }
         PS
       else
         # The indexed -ID lookup first, VERIFIED under both GUIDs — a stale
         # hint falls back to the full scan, never binds the wrong machine.
         <<~PS
-          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint}
+          $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint} -ErrorAction Stop } catch { $null }
           if ($null -eq $fogVM -or ([string]$fogVM.VMId -ne #{quoted} -and [string]$fogVM.ID -ne #{quoted})) {
             $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
               Where-Object { $_.VMId -eq #{quoted} -or $_.ID -eq #{quoted} } |

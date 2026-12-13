@@ -579,6 +579,19 @@ class UnitScvmmTest < Minitest::Test
     assert_includes body, "no virtual machine matches #{SCVMM_HINT}", 'a miss names the hint'
   end
 
+  # A stale hint makes the indexed -ID lookup throw a TERMINATING miss (SCVMM
+  # answers "VMM cannot find VM object", not null) — without a guard that error
+  # crosses the sentinel protocol as a ServiceError, and a host destroy for an
+  # already-gone machine rolls back instead of answering the miss contract. The
+  # guard catches it to null so the miss sentinel (Fog::Errors::NotFound) does.
+  def test_the_indexed_lookup_guards_a_terminating_miss
+    body = Scvmm.require_vm_snippet(id: GUID, scvmm_id: SCVMM_HINT)
+
+    assert_includes body, 'try { Get-SCVirtualMachine', 'the indexed lookup rides a guard'
+    assert_includes body, 'catch { $null }', 'a terminating miss answers null, never a ServiceError'
+    assert_includes body, "-ErrorAction Stop", 'the guard forces the terminating form'
+  end
+
   def test_a_non_guid_hint_never_rides_the_wire
     body = Scvmm.require_vm_snippet(id: GUID, scvmm_id: 'not-a-guid')
 
