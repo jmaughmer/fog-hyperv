@@ -17,7 +17,7 @@ class Fog::Hyperv::Compute
                           'recurse: is a caller dial; the path and -Force are this request\'s promise'
       end
 
-      run_cmd 'Remove-Item', _target_computer: computer_name, _skip_json: true,
+      run_cmd 'Remove-Item', _target_computer: computer_name, _skip_json: true, _retryable: false,
                              **{ recurse: recurse }.compact, literal_path: literal, force: true
     end
   end

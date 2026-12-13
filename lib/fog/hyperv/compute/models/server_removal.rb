@@ -49,7 +49,8 @@ module Fog
           out = service.run_cmd(
             teardown_script(vhd_paths, folder_present),
             _target_computer: computer_name,
-            _skip_json: true
+            _skip_json: true,
+            _retryable: false
           )
           # The VM is already unregistered here, so a keep is reported, never raised:
           # the machine is gone either way, and re-running the teardown re-asks.

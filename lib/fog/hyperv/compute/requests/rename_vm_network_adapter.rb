@@ -20,7 +20,7 @@ class Fog::Hyperv::Compute
       end
       cmdlist << ['$NIC | Rename-VMNetworkAdapter', { new_name: new_name, **options }]
 
-      run_cmdlist(cmdlist, target_computer: computer_name, skip_json: true)
+      run_cmdlist(cmdlist, target_computer: computer_name, skip_json: true, retryable: false)
     end
   end
 end

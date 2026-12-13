@@ -386,10 +386,14 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     @client.remove_scvmm_vm(id: VM_ID, delete_vhd: true)
     script = last_script
 
-    assert_includes script, '@($fogVM.VMCheckpoints | Where-Object { $_ }).Count -gt 0 -and $true',
+    assert_includes script, '@($fogVM.VMCheckpoints | Where-Object { $_ }).Count -gt 0',
                     'PS 5.1 counts @($null) as ONE element — the guard filters falsy members first'
+    refute_includes script, '-and $true', 'the guard is a plain if — no dead clause rides the non-forced shape'
     assert_includes script, 'FOG_SCVMM_REFUSED'
-    assert_includes script, 'Stop-SCVirtualMachine', 'a running machine is stopped first'
+    assert_includes script, 'Stop-SCVirtualMachine -VM $fogVM -DiscardSavedState',
+                    'a Saved machine takes the discard-saved-state set (the flags are separate sets, measured)'
+    assert_includes script, 'Stop-SCVirtualMachine -VM $fogVM -Force',
+                    'a live machine takes the force set'
     assert_includes script, 'Remove-SCVirtualMachine -VM $fogVM'
     refute_includes script, '-SkipFileRemoval', 'delete_vhd rides the live cmdlet default file removal'
 
@@ -401,7 +405,8 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     answer('{"removed": true, "name": "mockvm1"}')
     @client.remove_scvmm_vm(id: VM_ID, force: true)
 
-    assert_includes last_script, '@($fogVM.VMCheckpoints | Where-Object { $_ }).Count -gt 0 -and $false'
+    refute_includes last_script, 'VMCheckpoints',
+                    'a forced removal composes no checkpoint guard at all — the dead -and clause is gone'
   end
 
   def test_the_refresh_reads_the_machine_and_answers_the_mapped_row

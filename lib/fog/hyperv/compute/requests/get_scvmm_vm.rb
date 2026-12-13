@@ -12,7 +12,7 @@ class Fog::Hyperv::Compute
     # @return [Hash,Array<Hash>] the mapped row, or every mapped row
     def get_scvmm_vm(id: nil)
       body = id ? scvmm_vm_lookup_body(id) : scvmm_vm_listing_body
-      reply = run_scvmm_script(body)
+      reply = run_scvmm_script(body, retryable: true)
       return Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm]) if id
 
       Array(reply[:vms]).map { |row| Fog::Hyperv::Utils::Scvmm.vm_row(row) }

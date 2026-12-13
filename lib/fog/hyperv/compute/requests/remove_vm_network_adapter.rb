@@ -23,7 +23,8 @@ class Fog::Hyperv::Compute
       run_cmdlist(
         cmdlist,
         skip_json: true,
-        target_computer: computer_name
+        target_computer: computer_name,
+        retryable: false
       )
     end
   end

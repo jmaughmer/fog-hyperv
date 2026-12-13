@@ -111,6 +111,12 @@ class UnitScvmmTest < Minitest::Test
     assert_includes script, 'Get-SCVMMServer -ComputerName $fogServer -TCPPort 8100'
     assert_includes script, '$script:FogVmmServer'
     assert_includes script, '$script:FogVmmServerName'
+    # The cached connection re-checks its port and its live state every run: a
+    # warm session never serves a connection built for another port or dropped
+    # by the server.
+    assert_includes script, '$script:FogVmmServerPort -ne 8100'
+    assert_includes script, '-not $script:FogVmmServer.IsConnected'
+    assert_includes script, '$script:FogVmmServerPort = 8100'
   end
 
   def test_the_preamble_refuses_a_port_outside_the_contract
@@ -407,6 +413,19 @@ class UnitScvmmTest < Minitest::Test
     assert_empty Scvmm.nic_param_parts(logical_switch: ' ')
   end
 
+  # A boolean flag rides as the literal $true/$false or nothing — a truthy
+  # string, an integer, or an injection payload is refused naming the option,
+  # never composed into the wire.
+  def test_a_non_boolean_vlan_flag_is_refused_naming_the_option
+    ['true; calc', 1, 0, 'yes', 'FALSE'].each do |bad|
+      error = assert_raises(ArgumentError) { Scvmm.nic_param_parts(vlans_enabled: bad) }
+      assert_includes error.message, 'vlans_enabled'
+    end
+
+    assert_includes Scvmm.nic_param_parts(vlans_enabled: true), '-VLanEnabled $true'
+    assert_includes Scvmm.nic_param_parts(vlans_enabled: false), '-VLanEnabled $false'
+  end
+
   def test_the_logical_switch_rides_its_own_parameter_apart_from_the_logical_network
     parts = Scvmm.nic_param_parts(logical_switch: 'lab-switch')
 
@@ -423,7 +442,7 @@ class UnitScvmmTest < Minitest::Test
 
     assert_includes resolutions, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
     assert_includes resolutions, "$_.Id -eq 'lab-vlan-network' -or $_.Name -eq 'lab-vlan-network'"
-    assert_includes resolutions, "Fog-ScvmmSentinel '#{Scvmm::NOT_FOUND}' \"no VM network matches the name or id given\""
+    assert_includes resolutions, "Fog-ScvmmSentinel '#{Scvmm::NOT_FOUND}' 'no VM network matches lab-vlan-network'"
     refute_includes resolutions, 'fogNicV4Pool', 'the pool refs left the family: they ride the grant verbs'
     refute_includes resolutions, 'fogNicSubnet', 'an absent ref resolves nothing'
   end

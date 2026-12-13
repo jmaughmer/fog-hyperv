@@ -12,7 +12,8 @@ class Fog::Hyperv::Compute
           ['$Switch | Remove-VMSwitch', { force: true, **options }]
         ],
         target_computer: computer_name,
-        skip_json: true
+        skip_json: true,
+        retryable: false
       )
     end
   end

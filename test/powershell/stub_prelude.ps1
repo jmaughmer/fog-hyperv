@@ -65,6 +65,16 @@ function Get-SCVirtualDiskDrive {
   Fog-StubRecord 'Get-SCVirtualDiskDrive' $PSBoundParameters
   Fog-StubRows 'Get-SCVirtualDiskDrive'
 }
+function Get-SCJob {
+  [CmdletBinding()] param($Id, $VMMServer)
+  Fog-StubRecord 'Get-SCJob' $PSBoundParameters
+  Fog-StubRows 'Get-SCJob'
+}
+function Get-SCIPAddress {
+  [CmdletBinding()] param($VMMServer, $IPAddress, $GrantToObjectID, [switch]$Assigned)
+  Fog-StubRecord 'Get-SCIPAddress' $PSBoundParameters
+  Fog-StubRows 'Get-SCIPAddress'
+}
 
 # The fabric-reference resolutions: each records its call — a blank ref that
 # never resolves must never call its cmdlet at all.

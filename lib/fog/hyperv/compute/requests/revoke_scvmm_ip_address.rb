@@ -18,7 +18,7 @@ class Fog::Hyperv::Compute
         $fogAlloc = @(Get-SCIPAddress -VMMServer $script:FogVmmServer -IPAddress #{quoted} -GrantToObjectID $fogNic.Id -Assigned) |
           Select-Object -First 1
         if ($null -eq $fogAlloc) {
-          Fog-ScvmmSentinel '#{scvmm::NOT_FOUND}' "no allocated address matches #{quoted}"
+          #{scvmm.not_found_sentinel('allocated address', ip_address)}
           return
         }
         $null = Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool -Force

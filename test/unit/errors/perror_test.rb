@@ -50,4 +50,16 @@ class UnitPSErrorTest < Minitest::Test
 
     assert_equal "Get-VM : Cannot bind argument to parameter 'Name' because it is an empty string.", message
   end
+
+  # A bootdisk pull URL carries a per-pull nonce; the script text that rides
+  # the error payload (and the debug log) never carries it whole.
+  def test_bootdisk_pull_nonces_are_redacted_from_the_error_payload
+    nonce = '0123456789abcdef0123456789abcdef'
+    script = "$r = Invoke-WebRequest -Uri 'http://192.0.2.1:8000/bootdisk-pull/#{nonce}.iso' -OutFile 'C:\\VMs\\x'"
+    redacted = Fog::Hyperv::Utils::Winrm.redact_script_secrets(script)
+    error = Fog::Hyperv::Errors::PSError.new(Response.new('', 'boom', 1), "When executing #{redacted}")
+
+    refute_includes error.info, nonce, 'the per-pull nonce never rides the payload'
+    assert_includes error.info, '/bootdisk-pull/[REDACTED].iso'
+  end
 end

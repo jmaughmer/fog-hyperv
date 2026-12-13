@@ -194,9 +194,10 @@ module Fog::Hyperv::Utils::Scvmm
         if (-not (Get-Module -Name VirtualMachineManager)) {
           Import-Module -Name VirtualMachineManager -ErrorAction Stop | Out-Null
         }
-        if (-not $script:FogVmmServer -or $script:FogVmmServerName -ne $fogServer) {
+        if (-not $script:FogVmmServer -or $script:FogVmmServerName -ne $fogServer -or $script:FogVmmServerPort -ne #{port} -or -not $script:FogVmmServer.IsConnected) {
           $script:FogVmmServer = Get-SCVMMServer -ComputerName $fogServer -TCPPort #{port} -ErrorAction Stop
           $script:FogVmmServerName = $fogServer
+          $script:FogVmmServerPort = #{port}
         }
       PS
     end
@@ -228,16 +229,39 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
+    # The miss sentinel as ONE single-quoted literal: composed in Ruby, PsQuote-quoted
+    # whole — a hostile id/name never rides a subexpression (a double-quoted message would).
+    def not_found_sentinel(label, ref)
+      "Fog-ScvmmSentinel '#{NOT_FOUND}' #{Fog::Hyperv::Utils::PsQuote.quote("no #{label} matches #{ref}")}"
+    end
+
+    # The shared resolve-and-refuse block every lookup rides: ONE cmdlet, ONE
+    # variable, ONE ref. The match fragment interpolates only the PsQuote-quoted
+    # ref (single-quoted — never interpolated), the sentinel rides
+    # not_found_sentinel's whole-string quoting.
+    def require_object_snippet(cmdlet:, var:, ref:, label:, matches: nil)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
+      matches ||= "$_.Id -eq #{quoted}"
+      <<~PS
+        $#{var} = @(#{cmdlet} |
+          Where-Object { #{matches} }) |
+          Select-Object -First 1
+        if ($null -eq $#{var}) {
+          #{not_found_sentinel(label, ref)}
+          return
+        }
+      PS
+    end
+
     # The lookup PLUS the miss sentinel: every VM-targeted body resolves the
     # machine first, and a miss answers FOG_SCVMM_NOT_FOUND — the sentinel
     # protocol turns it into Fog::Errors::NotFound, never a nil-dereference
     # deeper in the script.
     def require_vm_snippet(id:, label: 'virtual machine')
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
       <<~PS
         #{vm_lookup_snippet(id: id)}
         if ($null -eq $fogVM) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
+          #{not_found_sentinel(label, id)}
           return
         }
       PS
@@ -246,30 +270,14 @@ module Fog::Hyperv::Utils::Scvmm
     # The adapter resolved INSIDE the already-resolved VM, with the same miss
     # sentinel: the child's identity never dangles into a nil-dereference.
     def require_adapter_snippet(id:, label: 'virtual network adapter')
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
-      <<~PS
-        $fogNic = @(Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Id -eq #{quoted} }) |
-          Select-Object -First 1
-        if ($null -eq $fogNic) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
-        }
-      PS
+      require_object_snippet(cmdlet: 'Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer',
+                             var: 'fogNic', ref: id, label: label)
     end
 
     # The disk drive resolved INSIDE the already-resolved VM, same protocol.
     def require_disk_snippet(id:, label: 'virtual hard disk drive')
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
-      <<~PS
-        $fogDisk = @(Get-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Id -eq #{quoted} }) |
-          Select-Object -First 1
-        if ($null -eq $fogDisk) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
-        }
-      PS
+      require_object_snippet(cmdlet: 'Get-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer',
+                             var: 'fogDisk', ref: id, label: label)
     end
 
     # A fabric pool resolved by name OR GUID with the same miss sentinel: the
@@ -277,15 +285,9 @@ module Fog::Hyperv::Utils::Scvmm
     # fabric object is named — the caller's choice of either identity shape.
     def require_pool_snippet(cmdlet:, name:, label:)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(name.to_s)
-      <<~PS
-        $fogPool = @(#{cmdlet} -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} }) |
-          Select-Object -First 1
-        if ($null -eq $fogPool) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
-        }
-      PS
+      require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer",
+                             var: 'fogPool', ref: name, label: label,
+                             matches: "$_.Name -eq #{quoted} -or $_.Id -eq #{quoted}")
     end
 
     # One resolution block per ref that is present (the template-resolution
@@ -297,15 +299,9 @@ module Fog::Hyperv::Utils::Scvmm
 
         cmdlet, var, label = spec
         quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
-        <<~PS
-          $#{var} = @(#{cmdlet} -VMMServer $script:FogVmmServer |
-            Where-Object { $_.Id -eq #{quoted} -or $_.Name -eq #{quoted} }) |
-            Select-Object -First 1
-          if ($null -eq $#{var}) {
-            Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches the name or id given"
-            return
-          }
-        PS
+        require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer",
+                               var: var, ref: ref, label: label,
+                               matches: "$_.Id -eq #{quoted} -or $_.Name -eq #{quoted}")
       end.join("\n")
     end
 
@@ -321,7 +317,10 @@ module Fog::Hyperv::Utils::Scvmm
       parts << '-LogicalSwitch $fogNicSwitch' unless logical_switch.to_s.strip.empty?
       parts << '-LogicalNetwork $fogNicLnd' unless logical_network.to_s.strip.empty?
       parts << '-PortClassification $fogNicPort' unless port_classification.to_s.strip.empty?
-      parts << "-VLanEnabled $#{vlans_enabled}" unless vlans_enabled.nil?
+      unless vlans_enabled.nil?
+        flag = strict_bool(vlans_enabled, 'vlans_enabled')
+        parts << (flag ? '-VLanEnabled $true' : '-VLanEnabled $false')
+      end
       parts << "-VLanID #{whole_number(vlan_id, 'vlan_id')}" unless vlan_id.nil?
       parts << "-MACAddress #{Fog::Hyperv::Utils::PsQuote.quote(mac_address.to_s)}" if mac_address
       parts << "-MACAddressType #{Fog::Hyperv::Utils::PsQuote.quote(mac_address_type.to_s)}" if mac_address_type
@@ -348,6 +347,15 @@ module Fog::Hyperv::Utils::Scvmm
 
     def vm_generation(value)
       VM_GENERATION_MAP[value.is_a?(String) ? value.strip : value]
+    end
+
+    # Strict booleans only — a truthy string or injection payload is refused
+    # naming the option; the flag rides as the literal $true/$false or nothing.
+    def strict_bool(value, option)
+      return true if value == true
+      return false if value == false
+
+      raise ArgumentError, "#{option} must be true or false, not #{value.inspect}"
     end
 
     # Whole-number coercion for the wire's numeric parameters: nil stays nil,
@@ -442,13 +450,17 @@ module Fog::Hyperv::Utils::Scvmm
   # the endpoint in this mode, so the script rides the primary connection and
   # the shell registry like every other request. The preamble's import and
   # connection are paid once per shell; this call pays one RTT.
+  # A mutating script is NEVER retried on a dead shell (a lost response after
+  # the host ran it would run it again); only reads opt in, and a non-retryable
+  # shell-lost error evicts the dead shell for the next caller.
   # @param body [String] the PowerShell body, composed by this module's builders
+  # @param retryable [Boolean] may a lost FIRST round trip repeat the call
   # @return [Hash] the decoded, uncamelized answer
-  def run_scvmm_script(body)
+  def run_scvmm_script(body, retryable: false)
     script = Fog::Hyperv::Utils::Scvmm.wrap_script(body, server: hyperv_scvmm_server, port: hyperv_scvmm_port)
     out =
       begin
-        run_cmd(script, _skip_json: true)
+        run_cmd(script, _skip_json: true, _retryable: retryable)
       rescue Fog::Hyperv::Errors::ServiceError
         raise
       rescue StandardError => e

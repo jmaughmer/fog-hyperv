@@ -240,4 +240,33 @@ class UnitLongOperationConnectionTest < Minitest::Test
     assert_raises(ArgumentError) { @client.send(:long_operation_connection, base, '300') }
     assert_raises(ArgumentError) { @client.send(:long_operation_connection, base, nil) }
   end
+
+  # The window must stay BELOW its receive partner: a widened window that the
+  # receive timeout does not cover kills the transfer mid-window. The builder
+  # lifts the receive timeout to at least window + 30 itself (the gem lifts to
+  # + 10 only when the value is BELOW the window — the lift here is the floor
+  # the builder guarantees, not the gem's rescue).
+  def test_the_widened_window_always_carries_a_receive_partner_above_it
+    base = @client.send(:connection, '.')
+
+    opts = @client.send(:long_operation_connection, base, 300).instance_variable_get(:@connection_opts)
+
+    assert_operator opts[:receive_timeout], :>=, 330, 'receive_timeout >= operation_timeout + 30'
+  end
+
+  # The registry is bounded by teardown: every variant the client built leaves
+  # with it (winrm 2.x connections own no closeable socket — their shells ride
+  # the shell registry — so dropping the map IS the clean close), and closing
+  # a client that built none is a no-op, never an error.
+  def test_teardown_drops_every_long_operation_variant
+    base = @client.send(:connection, '.')
+    @client.send(:long_operation_connection, base, 300)
+
+    refute_nil @client.instance_variable_get(:@long_operation_connections)
+
+    @client.send(:close_long_operation_connections)
+
+    assert_nil @client.instance_variable_get(:@long_operation_connections)
+    @client.send(:close_long_operation_connections) # second close on an empty registry is a no-op
+  end
 end

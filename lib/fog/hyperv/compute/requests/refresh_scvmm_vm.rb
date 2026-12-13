@@ -16,7 +16,7 @@ class Fog::Hyperv::Compute
         $fogOut = [PSCustomObject]@{ vm = $fogVM | Select-Object #{scvmm::SCVMM_VM_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS
-      scvmm.vm_row(run_scvmm_script(body)[:vm])
+      scvmm.vm_row(run_scvmm_script(body, retryable: true)[:vm])
     end
   end
 

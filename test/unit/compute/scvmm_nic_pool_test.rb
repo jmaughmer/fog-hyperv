@@ -65,7 +65,8 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert_includes script, '-VMNetwork $fogNicNetwork'
     assert_includes script, '$fogNicSubnet = @(Get-SCVMSubnet'
     assert_includes script, '-VMSubnet $fogNicSubnet'
-    assert_includes script, 'no VM network matches the name or id given'
+    assert_includes script, "Fog-ScvmmSentinel 'FOG_SCVMM_NOT_FOUND' 'no VM network matches lab-vlan-network'",
+                    'the miss sentinel is ONE single-quoted literal — a hostile ref never rides a subexpression'
     assert_includes script, '-VLanEnabled $true'
     assert_includes script, '-VLanID 100 -Synthetic',
                     'the add verb rides the synthetic switch (Gen-2 refuses the default)'

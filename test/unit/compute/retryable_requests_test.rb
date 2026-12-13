@@ -51,6 +51,20 @@ class UnitRetryableRequestsTest < Minitest::Test
     end
   end
 
+  # A connection whose shell can be swapped between calls — the eviction test
+  # replaces the corpse with a fresh runspace on the SAME connection object.
+  class SwappableConn
+    attr_writer :shell
+
+    def initialize(shell)
+      @shell = shell
+    end
+
+    def shell(_type)
+      @shell
+    end
+  end
+
   # connect is stubbed: the guard under test never dials, it drives the shell
   # registry directly. The guard is a private mixin method with no public seam
   # that can lose a response mid-call — the send is the test, as the AST file's
@@ -101,6 +115,54 @@ class UnitRetryableRequestsTest < Minitest::Test
     assert_equal false, options[:_retryable]
   end
 
+  # The removal/rename/switch family and the destructive file delete are all
+  # writes a lost response must never repeat: each declares itself explicitly.
+  def test_the_removal_rename_and_switch_family_declares_itself_unretryable
+    @client.remove_vm(id: VM_ID)
+    @client.remove_vm_switch(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
+    @client.remove_vm_dvd_drive(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', vm_id: VM_ID)
+    @client.remove_vm_hard_disk_drive(vm_id: VM_ID, id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
+    @client.remove_vm_network_adapter(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', vm_id: VM_ID)
+    @client.rename_vm_network_adapter(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', new_name: 'nic1', vm_id: VM_ID)
+    @client.rename_vm_switch(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', new_name: 'sw1')
+    @client.restart_vm(id: VM_ID)
+    @client.remove_item(path: 'C:\\VMs\\vm1\\a.vhdx')
+    @client.new_vm_switch(name: 'sw1', switch_type: 'Private')
+    @client.add_cluster_virtual_machine_role(id: VM_ID)
+
+    flags = @client.recorded_shells.map { |_kind, _subject, options| options.fetch(:_retryable) { options[:retryable] } }
+
+    assert_equal 11, @client.recorded_shells.size, 'one call per mutator'
+    assert_equal Array.new(11, false), flags, 'every mutator is declared unretryable'
+  end
+
+  # --- the SCVMM seam declares both sides ---------------------------------------
+
+  def test_the_scvmm_seam_declares_reads_retryable_and_mutators_unretryable
+    client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+    client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{}', '', 0)
+
+    client.get_scvmm_server_info
+    client.get_scvmm_fabric
+    client.get_scvmm_vm(id: VM_ID)
+    client.get_scvmm_vm_display_summary(id: VM_ID)
+    client.get_scvmm_job(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
+    client.refresh_scvmm_vm(id: VM_ID)
+    client.start_scvmm_vm(id: VM_ID)
+    client.remove_scvmm_vm(id: VM_ID)
+
+    read_flags, write_flags = client.recorded_shells.each_with_object([[], []]) do |(_kind, _subject, options), (reads, writes)|
+      (options[:_retryable] ? reads : writes) << options[:_retryable]
+    end
+
+    assert_equal Array.new(6, true), read_flags, 'every SCVMM read opts into the one retry'
+    assert_equal Array.new(2, false), write_flags, 'every SCVMM mutator rides the default: unretryable'
+  end
+
   # --- a read keeps the retry (it is idempotent) --------------------------------
 
   def test_a_plain_read_does_not_declare_itself_unretryable
@@ -134,5 +196,25 @@ class UnitRetryableRequestsTest < Minitest::Test
 
     assert_equal 'OK', answer, 'the reopened shell answered the retry'
     assert_equal 2, shell.runs, 'an idempotent caller may take the one retry'
+  end
+
+  # A dead runspace is evicted on the spot whether or not THIS call may retry:
+  # the next caller opens a fresh shell instead of inheriting the corpse.
+  def test_an_unretryable_shell_lost_error_evicts_the_dead_shell
+    dead = FlakyShell.new(failures: 100)
+    conn = SwappableConn.new(dead)
+    client = GuardClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+                             hyperv_username: 'test', hyperv_password: 'test')
+
+    assert_raises(Errno::ECONNRESET) do
+      client.send(:with_reusable_shell, conn, retryable: false) { |run| run.call('x') }
+    end
+
+    fresh = FlakyShell.new(failures: 0)
+    conn.shell = fresh
+    answer = client.send(:with_reusable_shell, conn, retryable: false) { |run| run.call('x') }
+
+    assert_equal 'OK', answer, 'the second call rode a fresh shell'
+    assert_equal 1, fresh.runs, 'the fresh shell ran exactly once — the dead one was gone, not retried'
   end
 end

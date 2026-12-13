@@ -15,13 +15,13 @@ class Fog::Hyperv::Compute
       body = <<~PS
         $fogJob = @(Get-SCJob -Id #{quoted} -VMMServer $script:FogVmmServer) | Select-Object -First 1
         if ($null -eq $fogJob) {
-          Fog-ScvmmSentinel '#{scvmm::NOT_FOUND}' "no job matches #{quoted}"
+          #{scvmm.not_found_sentinel('job', id)}
           return
         }
         $fogOut = [PSCustomObject]@{ job = $fogJob | Select-Object Id, Name, @{Name='Status';Expression={ "$($_.Status)" }} }
         Fog-ScvmmJson $fogOut
       PS
-      run_scvmm_script(body)[:job]
+      run_scvmm_script(body, retryable: true)[:job]
     end
   end
 

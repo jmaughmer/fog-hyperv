@@ -24,9 +24,11 @@ require 'fog/hyperv/compute/requests/fetch_url_to_path'
 # object a buffering pull parked in wsmprovhost's working set), a dead socket
 # resumes with HTTP Range instead of starting the fifteen-minute ride over, a
 # PROGRESS heartbeat every ~30 s keeps the WinRM Receive stream and any NAT
-# alive, and the script's own wall-clock deadline — padded into the call's
-# operation window — keeps the verdict the script names rather than the host's
-# kill. The progress bar that measurably throttles PowerShell 5.1 downloads is
+# alive, and the script's own wall-clock deadline keeps the verdict the
+# script names rather than the host's kill — the transport keeps its bounded
+# operation window (a widened one above the receive timeout kills a WAN pull
+# mid-transfer), so the script, not the window, carries the duration. The
+# progress bar that measurably throttles PowerShell 5.1 downloads is
 # off at the runspace opening, ahead of every script that runs on it.
 class UnitFetchUrlToPathTest < Minitest::Test
   # The OfflineClient shape: connect dials nothing and run_cmdlist records —
@@ -370,15 +372,6 @@ class UnitFetchUrlToPathTest < Minitest::Test
                     'the cmdlet costs a pipeline element per call inside the chunk loop'
   end
 
-  def test_a_named_pull_timeout_rides_both_the_script_and_the_window
-    call_fetch(size: 245, pull_timeout_seconds: 90)
-
-    assert_includes script, '$fogDeadline = [DateTime]::UtcNow.AddSeconds(90)'
-    assert_equal 390, last_options[:operation_timeout],
-                 'the window outlasts the script deadline by the margin: the script verdicts, ' \
-                 'the host does not kill'
-  end
-
   def test_an_unusable_pull_timeout_is_refused_before_any_call
     assert_raises(ArgumentError) { call_fetch(pull_timeout_seconds: 0) }
     assert_raises(ArgumentError) { call_fetch(pull_timeout_seconds: 'soon') }
@@ -454,72 +447,60 @@ class UnitFetchUrlToPathTest < Minitest::Test
     assert_empty @client.list_calls, 'refused at the signature, no traffic'
   end
 
-  # --- the operation window this one call rides ---------------------------------------
+  # --- the transport window this call rides (or rather: does not touch) ----------
 
-  # The WinRM operation timeout is a PER-CONNECTION setting (the gem answers 60 s
-  # when nobody configures it; this fork's plugin pins 90), and the whole pull
-  # script must finish inside it. This request computes the window from the size
-  # it carries — one MiB/s of budget, clamped to [90, 3600] seconds, never below
-  # the operation timeout the client itself was configured with — and the window
-  # additionally never falls below the script's own wall-clock deadline plus a
-  # margin: on the slowest lawful pull the verdict is the script's (named
-  # refusal, .part removed, heartbeats seen by the NAT) rather than the WinRM
-  # service killing the shell mid-retry with the .part left behind.
+  # The WinRM operation timeout is a PER-CONNECTION setting that must stay
+  # BELOW the receive timeout — raising it above the partner kills a WAN pull
+  # mid-transfer, which is exactly the regression this shape replaces. The old
+  # "deadline + margin widened the window" composition is gone: the pull's
+  # total duration rides the script's own 30 s heartbeat + wall-clock
+  # $fogDeadline (the heartbeat is what keeps the WinRM Receive stream and any
+  # NAT alive), and the transport keeps the connection's bounded window at
+  # every size.
 
   def last_options
     @client.list_calls.last.last
   end
 
-  def window_for(size, client = @client, **rest)
-    client.fetch_url_to_path(url: URL, path: DEST, sha256: SHA, size: size,
-                             computer_name: 'NODE2', **rest)
-    client.list_calls.last.last[:operation_timeout]
+  def test_a_named_pull_timeout_rides_the_script_and_never_the_window
+    call_fetch(size: 245, pull_timeout_seconds: 90)
+
+    assert_includes script, '$fogDeadline = [DateTime]::UtcNow.AddSeconds(90)'
+    assert_nil last_options[:operation_timeout],
+               'the transport window belongs to the connection; the duration rides the script'
   end
 
-  def test_the_pull_window_scales_with_the_size_it_carries
-    # The 128 KiB/s deadline budget outlasts the 1 MiB/s window budget by 8x,
-    # so the deadline + 300 s margin is what rides for every pull big enough
-    # to matter; the MiB/s computation and its clamps keep working underneath
-    # (and decide the floor for tiny files whose deadline is short).
-    assert_equal 601, window_for(245), '301 s default deadline for 245 bytes, plus the 300 s margin'
+  def test_the_pull_never_widens_the_transport_window
+    call_fetch
 
-    # The full-host ISO: deadline is 1872 budget-seconds + 300 s,
-    # the window answers 2472 — the arithmetic (245 MB against a
-    # fixed 90 s needs ~2.8 MB/s) is not just uncliffed, it is padded past the
-    # script's own worst lawful run.
-    assert_equal 2472, window_for(245_366_784)
+    assert_nil last_options[:operation_timeout], 'a 245-byte pull widens nothing'
 
-    assert_equal 7_500, window_for(10 * (1024**3)),
-                 'the deadline cap (7200 s) + margin bounds the window even past the hour cap'
-  end
-
-  def test_the_window_never_lowers_a_configured_operation_timeout
-    # rubocop:disable Minitest/MultipleAssertions
-    pinned = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman', hyperv_operation_timeout: 120)
-
-    assert_equal 601, window_for(245, pinned),
-                 'the deadline + margin beats an operator-pinned 120: this call may widen the window, never narrow'
-    assert_equal 2472, window_for(245_366_784, pinned),
-                 'and the padded deadline beats a smaller configured value for the big ride — max, not override'
-
-    wide = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman', hyperv_operation_timeout: 7_200)
-
-    assert_equal 7_200, window_for(245_366_784, wide),
-                 'an explicit pin above the padded deadline is respected as-is'
-    assert_equal 7_500, window_for(10 * (1024**3), wide),
-                 'even a 7200 s pin yields to the capped deadline plus margin: the script verdicts first'
-    # rubocop:enable Minitest/MultipleAssertions
-  end
-
-  def test_the_window_rides_the_one_call_and_leaks_nothing_into_the_args
     call_fetch(size: 245_366_784)
 
-    assert_equal 1, @client.list_calls.size, 'the window is an option on the pull, not an extra round trip'
+    assert_nil last_options[:operation_timeout], 'a full-host ISO rides the same bounded window'
+
+    call_fetch(size: 10 * (1024**3), pull_timeout_seconds: 7_200)
+
+    assert_nil last_options[:operation_timeout], 'an explicit deadline is the script side, not the window'
+  end
+
+  def test_a_configured_operation_timeout_is_neither_raised_nor_lowered_by_the_pull
+    pinned = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman', hyperv_operation_timeout: 120)
+
+    pinned.fetch_url_to_path(url: URL, path: DEST, sha256: SHA, size: 245_366_784, computer_name: 'NODE2')
+
+    assert_nil pinned.list_calls.last.last[:operation_timeout],
+               'the transport window stays as configured — always below the receive timeout'
+  end
+
+  def test_the_pull_costs_one_call_and_leaks_nothing_into_the_args
+    call_fetch(size: 245_366_784)
+
+    assert_equal 1, @client.list_calls.size, 'the pull is one call, not an extra round trip'
 
     commands, = @client.list_calls.first
     _command, args = commands.first
 
-    assert_empty args, 'the meta-argument is consumed by the plumbing; the pscall args stay clean'
-    assert_equal 2472, last_options[:operation_timeout]
+    assert_empty args, 'no meta-arguments leak into the pscall args'
   end
 end

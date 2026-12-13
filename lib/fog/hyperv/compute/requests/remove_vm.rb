@@ -9,7 +9,8 @@ class Fog::Hyperv::Compute
           ['$VM | Remove-VM', { force: true, **options }]
         ],
         skip_json: true,
-        target_computer: computer_name
+        target_computer: computer_name,
+        retryable: false
       )
     end
   end

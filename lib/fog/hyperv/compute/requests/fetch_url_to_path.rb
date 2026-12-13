@@ -2,6 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
+    require 'uri'
     require 'fog/hyperv/utils/contained_path'
     require 'fog/hyperv/utils/file_pull'
 
@@ -10,9 +11,19 @@ class Fog::Hyperv::Compute
     # resume), the streamed sha256, the size on disk. A dead socket or early body end
     # resumes with Range under a deadline; checks ride WinRM, not the URL. No Mock:
     # the answer is a marker the script prints, not a drive shape a fixture carries.
+    # The WS-Man operation timeout stays bounded — raising it above the receive
+    # timeout kills a WAN pull mid-transfer; the heartbeat + deadline govern duration.
     def fetch_url_to_path(url:, path:, sha256:, size:, computer_name: nil, # rubocop:disable Metrics/ParameterLists
                           pull_timeout_seconds: nil)
-      raise ArgumentError, "url must be an http(s) URL the host can reach; got #{url.inspect}" unless url.to_s.match?(%r{\Ahttps?://})
+      uri =
+        begin
+          URI.parse(url.to_s)
+        rescue URI::InvalidURIError
+          nil
+        end
+      unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty? && !url.to_s.match?(/[\s\x00-\x1f]/)
+        raise ArgumentError, "url must be an http(s) URL the host can reach; got #{url.inspect}"
+      end
 
       dest = Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(path, __method__)
 
@@ -27,8 +38,7 @@ class Fog::Hyperv::Compute
       out = run_cmd(
         Fog::Hyperv::Utils::FilePull.build_script(url: url, path: dest, sha256: sha256, size: size, deadline: deadline),
         _skip_json: true,
-        _target_computer: computer_name,
-        _operation_timeout: [deadline + PULL_WINDOW_MARGIN_SECONDS, @hyperv_operation_timeout.to_i].max
+        _target_computer: computer_name
       )
 
       # Anything other than PULLED=<bytes> means the script stopped short of its checks.
@@ -42,12 +52,12 @@ class Fog::Hyperv::Compute
       end
     end
 
-    # Deadline budget: size at a 128 KiB/s floor plus slack, capped; the window margin covers overshoot.
+    # Deadline budget: size at a 128 KiB/s floor plus slack, capped.
     PULL_DEADLINE_BYTES_PER_SECOND = 131_072
     PULL_DEADLINE_SLACK_SECONDS = 300
     PULL_DEADLINE_CEILING_SECONDS = 7_200
 
-    PULL_WINDOW_MARGIN_SECONDS = 300
+    private
 
     def default_pull_deadline(size)
       [size.fdiv(PULL_DEADLINE_BYTES_PER_SECOND).ceil + PULL_DEADLINE_SLACK_SECONDS,

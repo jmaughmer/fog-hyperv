@@ -7,6 +7,8 @@ require 'fileutils'
 require 'timeout'
 require 'fog/hyperv/compute/requests/remove_scvmm_vm'
 require 'fog/hyperv/compute/requests/new_scvmm_vm'
+require 'fog/hyperv/compute/requests/get_scvmm_job'
+require 'fog/hyperv/compute/requests/revoke_scvmm_ip_address'
 require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require_relative '../support/recording_client'
@@ -113,6 +115,38 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       assert_includes error.message, SCVMM_ID
     end
     assert_empty calls_for('Remove-SCVirtualMachine')
+  end
+
+  # ---- the sentinel quoting (the subexpression class) ------------------------
+
+  # A hostile id rides the miss sentinel as ONE single-quoted literal — the
+  # message is composed in Ruby and PsQuote-quoted whole, so the shell never
+  # evaluates it. On a double-quoted message the payload WOULD run (the
+  # envelope's catch would answer FOG_SCVMM_ERROR instead), so the NotFound
+  # assertion below is the mutation gate: revert the quoting and it reddens.
+  def test_a_hostile_id_never_rides_a_subexpression_into_the_shell
+    ['$(throw "pwned")', '"; throw "pwned"; "'].each do |payload|
+      script = compose_script { @client.get_scvmm_vm(id: payload) }
+      out = execute(script, 'Get-SCVirtualMachine' => [])
+
+      error = assert_raises(Fog::Errors::NotFound) { answer(out) }
+      assert_includes error.message, payload, 'the payload rides the message as text, never as code'
+
+      script = compose_script { @client.get_scvmm_job(id: payload) }
+      out = execute(script, 'Get-SCJob' => [])
+
+      error = assert_raises(Fog::Errors::NotFound) { answer(out) }
+      assert_includes error.message, payload
+
+      script = compose_script do
+        @client.revoke_scvmm_ip_address(id: payload, network_adapter_id: 'ad-1', ip_address: '192.0.2.10')
+      end
+      out = execute(script, 'Get-SCVirtualMachine' => [])
+
+      error = assert_raises(Fog::Errors::NotFound) { answer(out) }
+      assert_includes error.message, payload
+      assert_empty calls_for('Revoke-SCIPAddress'), 'a miss stops before any mutation'
+    end
   end
 
   # ---- the rating pre-step (the filter-position class) ----------------------

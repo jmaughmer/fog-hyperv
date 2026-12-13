@@ -49,7 +49,7 @@ class Fog::Hyperv::Compute
     def get_scvmm_fabric(sections: nil)
       names = Fog::Hyperv::Utils::Scvmm.section_names(sections)
       body = scvmm_fabric_body(names)
-      Fog::Hyperv::Utils::Scvmm.slice_fabric(run_scvmm_script(body), names)
+      Fog::Hyperv::Utils::Scvmm.slice_fabric(run_scvmm_script(body, retryable: true), names)
     end
 
     private

@@ -9,7 +9,7 @@ class Fog::Hyperv::Compute
     # @param id [String] the VMId or SCVMM ID to resolve
     # @return [Hash] vm, network_adapters, hard_drives, dvd_drives, checkpoints_count
     def get_scvmm_vm_display_summary(id:)
-      reply = run_scvmm_script(scvmm_display_summary_body(id))
+      reply = run_scvmm_script(scvmm_display_summary_body(id), retryable: true)
       reply[:vm] = Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm])
       reply
     end

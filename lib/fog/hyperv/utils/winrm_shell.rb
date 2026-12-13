@@ -21,52 +21,62 @@ module Fog
         ].join('; ').freeze
 
         def close
-          keys = shell_registry_mutex.synchronize { (@shells ||= {}).keys }
+          keys = shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity).keys }
           keys.each do |key|
-            mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] }
+            mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] }
             if mutex
               mutex.synchronize { close_cached_shell_unlocked(key) }
             else
               close_cached_shell_unlocked(key)
             end
           end
+          shell_registry_mutex.synchronize do
+            (@shell_mutexes ||= {}.compare_by_identity).clear
+            (@shell_settings_applied ||= {}.compare_by_identity).clear
+          end
+          close_long_operation_connections
           nil
         end
 
         private
 
         def with_reusable_shell(conn, retryable: true)
-          key = conn.object_id
-          mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {})[key] ||= Mutex.new }
+          # Identity-keyed: a recycled object_id must never hand a new connection an old shell.
+          key = conn
+          mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] ||= Mutex.new }
           mutex.synchronize do
             reopened = false
             begin
               runs = 0
-              shell = shell_registry_mutex.synchronize { (@shells ||= {})[key] }
+              shell = shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] }
               unless shell
                 shell = open_reusable_shell(conn)
-                shell_registry_mutex.synchronize { (@shells ||= {})[key] = shell }
+                shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] = shell }
               end
               run = lambda do |script|
                 payload = shell_settings_applied?(key) ? script : "#{SHELL_SETTINGS}\n#{script}"
                 result = shell.run(payload)
-                shell_registry_mutex.synchronize { (@shell_settings_applied ||= {})[key] = true }
+                shell_registry_mutex.synchronize { (@shell_settings_applied ||= {}.compare_by_identity)[key] = true }
                 runs += 1
                 result
               end
               yield run
             rescue StandardError => e
-              raise unless retryable && runs.zero? && !reopened && shell_lost?(e)
+              # A lost shell is EVICTED whether or not this call may retry — a
+              # dead runspace never stays cached — and the retry only ever
+              # repeats a call that returned nothing.
+              lost = shell_lost?(e)
+              close_cached_shell_unlocked(key) if lost
+              raise unless retryable && runs.zero? && !reopened && lost
 
               reopened = true
-              close_cached_shell_unlocked(key)
               retry
             end
           end
         end
 
         def shell_settings_applied?(key)
-          shell_registry_mutex.synchronize { (@shell_settings_applied ||= {})[key] ? true : false }
+          shell_registry_mutex.synchronize { (@shell_settings_applied ||= {}.compare_by_identity)[key] ? true : false }
         end
 
         # A fresh runspace; settings ride the first script sent through it.

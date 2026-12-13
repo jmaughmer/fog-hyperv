@@ -56,7 +56,7 @@ class UnitVhdDestroyTest < Minitest::Test
 
     assert_equal 1, @service.cmdlists.size
     assert_equal 1, commands.size
-    assert_equal({ skip_json: true, target_computer: 'NODE1' }, options)
+    assert_equal({ skip_json: true, target_computer: 'NODE1', retryable: false }, options)
   end
 
   # The glob was the sibling-deletion mechanism: web[12].vhdx.* through -Path

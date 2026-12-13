@@ -39,6 +39,14 @@ module Fog::Hyperv::Utils::Winrm
   # Matches a verb-noun cmdlet or a single-variable pipe, so the redirect binds to the last command.
   CMDLET_SOURCE = /\A(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
 
+  # Bootdisk pull URLs carry a per-pull nonce; the script text that rides
+  # debug logs and error payloads never carries it whole.
+  def redact_script_secrets(text)
+    text.to_s.gsub(%r{/bootdisk-pull/[0-9a-f]{32}\.iso}i, '/bootdisk-pull/[REDACTED].iso')
+  end
+
+  module_function :redact_script_secrets
+
   # Run a command on the Hyper-V system
   # @param cmd [String] the PowerShell command to execute
   # @param _skip_json [Boolean] should the return data be returned as-is, instead of being sent as JSON
@@ -94,7 +102,8 @@ module Fog::Hyperv::Utils::Winrm
       with_reusable_shell(conn, retryable: retryable) do |run|
         pscalls.each do |pscall|
           script = Array(pscall).join("\n")
-          Fog::Logger.debug "PS; >>> \"#{script.split("\n").join("\n\t")}\""
+          redacted = redact_script_secrets(script)
+          Fog::Logger.debug "PS; >>> \"#{redacted.split("\n").join("\n\t")}\""
 
           out = run.call(script)
           Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
@@ -102,7 +111,7 @@ module Fog::Hyperv::Utils::Winrm
           is_success = out.exitcode.zero? &&
                        (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
 
-          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{script}") unless is_success
+          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{redacted}") unless is_success
         end
       end
     end

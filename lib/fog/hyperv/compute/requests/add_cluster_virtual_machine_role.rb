@@ -18,6 +18,7 @@ class Fog::Hyperv::Compute
       # property of the group across the wire for a caller that reads none of them).
       run_cmd 'Add-ClusterVirtualMachineRole',
               _target_computer: computer_name,
+              _retryable: false,
               _return_fields: %i[name owner_node state],
               vm_id: id,
               **options

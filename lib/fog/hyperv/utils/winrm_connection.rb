@@ -122,6 +122,9 @@ module Fog
         end
 
         # A connection carrying ONE wider OperationTimeout window, cached per endpoint-and-window.
+        # The window must stay BELOW the receive timeout or the transport dies mid-window — a
+        # custom window lifts receive_timeout to at least window + 30 — and the registry is
+        # mutex-guarded (one racer-built connection per key) and bounded by close.
         # @param base [WinRM::Connection] the connection the call already routed through
         # @param operation_timeout [Integer] the window in seconds, positive
         # @return [WinRM::Connection] the lazily-built variant
@@ -132,15 +135,25 @@ module Fog
           end
 
           endpoint = connection_endpoint(base) || @hyperv_endpoint
-          @long_operation_connections ||= {}
-          @long_operation_connections[[endpoint, operation_timeout]] ||= begin
+          registry = shell_registry_mutex.synchronize { @long_operation_connections ||= {} }
+          registry[[endpoint, operation_timeout]] ||= begin
             require 'winrm'
             opts = winrm_connection_opts(endpoint).merge(operation_timeout: operation_timeout)
+            opts[:receive_timeout] = [opts[:receive_timeout].to_i, operation_timeout + 30].max
             Fog::Logger.debug "Creating long-operation WinRM connection with #{opts.merge password: '<REDACTED>', key_pass: '<REDACTED>'}"
             connection = WinRM::Connection.new opts
             connection.logger.level = :error
             connection
           end
+        end
+
+        # Drop every long-operation variant the client built (client teardown). winrm 2.x's
+        # Connection owns no closeable resource of its own: its shells ride the shell
+        # registry (closed by the sweep in close), its transport is lazy — dropping the
+        # map IS the clean close.
+        def close_long_operation_connections
+          shell_registry_mutex.synchronize { @long_operation_connections = nil }
+          nil
         end
       end
     end

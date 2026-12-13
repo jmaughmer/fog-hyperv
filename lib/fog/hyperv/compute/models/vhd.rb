@@ -181,7 +181,8 @@ class Fog::Hyperv::Compute
       answer = service.run_cmdlist(
         [[build_removal_script(exact, vmpath, clean_folder: vm && components[-2] == vm.name), {}]],
         skip_json: true,
-        target_computer: computer_name
+        target_computer: computer_name,
+        retryable: false
       ).stdout.to_s.strip
       verdict, *detail = answer.lines.map(&:strip).reject(&:empty?)
       return true if verdict == 'DELETED'

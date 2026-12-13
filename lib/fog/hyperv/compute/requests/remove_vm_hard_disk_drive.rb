@@ -10,7 +10,8 @@ class Fog::Hyperv::Compute
           ['$HDD | Remove-VMHardDiskDrive', options]
         ],
         skip_json: true,
-        target_computer: computer_name
+        target_computer: computer_name,
+        retryable: false
       )
     end
   end

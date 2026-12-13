@@ -34,11 +34,14 @@ module Fog
 
         # Build the preferred-owners-write shell: Set-ClusterOwnerNode after triple identification,
         # proved by re-reading Get-ClusterOwnerNode. The set comparison stays inside the if parens.
+        # Every name rides PsQuote as a whole single-quoted literal — the gate's host-shape
+        # validation is the first line, the quoting is the line that cannot be bypassed.
         def build_owner_nodes_script(id:, owner_nodes:)
           id = Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
           names = validate_owner_nodes!(owner_nodes, __method__)
-          owners_literal = names.empty? ? "''" : "@('#{names.join("','")}')"
-          wanted_literal = names.map { |name| "'#{name}'" }.join(', ')
+          quoted_names = names.map { |name| Fog::Hyperv::Utils::PsQuote.quote(name) }
+          owners_literal = quoted_names.empty? ? "''" : "@(#{quoted_names.join(',')})"
+          wanted_literal = quoted_names.join(', ')
 
           <<~SCRIPT
             & {
