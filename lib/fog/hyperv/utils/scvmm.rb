@@ -781,6 +781,7 @@ module Fog::Hyperv::Utils::Scvmm
         name: row[:name],
         computer_name: row[:host_name],
         state: vm_state(row[:status]),
+        scvmm_status: row[:status],
         memory_startup: row[:memory] && (row[:memory].to_i * 1_048_576),
         memory_minimum: row[:dynamic_memory_minimum_mb] && (row[:dynamic_memory_minimum_mb].to_i * 1_048_576),
         memory_maximum: row[:dynamic_memory_maximum_mb] && (row[:dynamic_memory_maximum_mb].to_i * 1_048_576),

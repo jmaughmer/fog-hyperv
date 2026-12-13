@@ -346,6 +346,7 @@ class UnitScvmmTest < Minitest::Test
     assert_equal '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', row[:scvmm_id]
     assert_equal 'node1.example.com', row[:computer_name]
     assert_equal :Running, row[:state]
+    assert_equal 'Running', row[:scvmm_status], 'the raw wire status rides for the fail-fast reads'
     assert_equal 4096 * 1_048_576, row[:memory_startup], 'Memory is MB; the model carries bytes'
     assert_equal 2, row[:processor_count]
     assert_equal :UEFI, row[:generation]
@@ -361,6 +362,7 @@ class UnitScvmmTest < Minitest::Test
 
     assert_nil row[:id], 'a library-stored machine has no VMId until placement'
     assert_nil row[:state], 'a status the map cannot name degrades to nil'
+    assert_equal 'OK', row[:scvmm_status], 'the raw status survives the degrade the fail-fast reads ride'
     assert_nil row[:generation]
     assert_nil row[:memory_startup]
     assert_equal :BIOS, Scvmm.vm_generation('1'), 'the string form maps too'
