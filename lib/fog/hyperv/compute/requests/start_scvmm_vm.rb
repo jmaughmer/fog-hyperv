@@ -6,8 +6,9 @@ class Fog::Hyperv::Compute
     # D3 rule — either GUID). The hybrid bootdisk seam routes its ride
     # power-on through this request.
     # @return [Hash] the start verdict
-    def start_scvmm_vm(id:)
-      run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: 'Start-SCVirtualMachine', verdict: 'started'))
+    def start_scvmm_vm(id:, scvmm_id: nil)
+      run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: 'Start-SCVirtualMachine',
+                                                                 verdict: 'started', scvmm_id: scvmm_id))
     end
   end
 

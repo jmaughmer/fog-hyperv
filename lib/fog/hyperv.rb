@@ -151,10 +151,23 @@ module Fog
     autoload :ModelExtends, File.expand_path('hyperv/model', __dir__)
     autoload :ModelIncludes, File.expand_path('hyperv/model', __dir__)
 
-    # Attributes a model carries for its own bookkeeping and no cmdlet
-    # property names: they must never ride a Select projection, where every
-    # name asks the host for a property it does not have.
-    NON_WIRE_ATTRIBUTES = %i[placement_path allow_unverified_paths basename].freeze
+    # SCVMM-mode fields that exist on no direct WMI surface: never ride a
+    # direct Hyper-V Select projection, where every name asks the host for a
+    # property it does not have. A model whose SCVMM-only names collide with
+    # another model's wire names declares its own SCVMM_ONLY_ATTRIBUTES.
+    NON_WIRE_ATTRIBUTES = %i[
+      placement_path allow_unverified_paths basename
+      scvmm_id cloud_id cloud_name host_group_id host_cluster_name
+      scvmm_job_id scvmm_status scvmm_planned_macs image_id guest_os_profile_id
+      vm_network_id vm_network_name vm_network_isolation_type
+      vm_subnet_id vm_subnet_name
+      logical_switch_id logical_switch_name
+      port_classification_id port_classification_name
+      mac_address_type mac_address_pool_id
+      ipv4_address_type ipv4_address_pool_id ipv4_addresses
+      ipv6_address_type ipv6_address_pool_id ipv6_addresses
+      vlan_enabled vlan_id
+    ].freeze
 
     service(:compute, 'Compute')
 

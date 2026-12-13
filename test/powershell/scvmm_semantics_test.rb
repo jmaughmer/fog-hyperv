@@ -8,10 +8,15 @@ require 'timeout'
 require 'fog/hyperv/compute/requests/remove_scvmm_vm'
 require 'fog/hyperv/compute/requests/new_scvmm_vm'
 require 'fog/hyperv/compute/requests/get_scvmm_job'
+require 'fog/hyperv/compute/requests/get_scvmm_fabric'
+require 'fog/hyperv/compute/requests/get_scvmm_vm_states'
+require 'fog/hyperv/compute/requests/get_scvmm_vm_network_adapters'
 require 'fog/hyperv/compute/requests/revoke_scvmm_ip_address'
 require 'fog/hyperv/compute/requests/grant_scvmm_mac_address'
 require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
+require 'fog/hyperv/compute/requests/set_scvmm_vm'
+require 'fog/hyperv/compute/requests/refresh_scvmm_vm'
 require_relative '../support/recording_client'
 
 # The SCVMM semantics harness EXECUTES the composed PowerShell instead of
@@ -456,6 +461,149 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_equal false, row[:vlan_enabled]
     assert_equal 0, row[:vlan_id]
     assert_equal '', row[:mac_address_type], 'the [string] cast of nothing is the empty string'
+  end
+
+  # ---- the batch reads (the fan-out source class) ----------------------------
+
+  # The shared power-status fan-out source: ONE scan answers every machine —
+  # 50 hosts never pay 50 reads. The unplaced machine's null VMId rides as
+  # null, never an empty string that would match nothing by luck.
+  def test_the_states_read_answers_every_machine_in_one_scan
+    script = compose_script { @client.get_scvmm_vm_states }
+    out = execute(script, 'Get-SCVirtualMachine' => [
+                    { 'VMId' => VM_ID, 'ID' => SCVMM_ID, 'Status' => 'Off' },
+                    { 'VMId' => nil, 'ID' => SCVMM_ID, 'Status' => 'UnderCreation' }
+                  ])
+    rows = answer(out)[:states]
+
+    assert_equal 2, rows.size, 'one scan, every machine'
+    assert_equal 'Off', rows.first[:state]
+    assert_equal SCVMM_ID, rows.first[:scvmm_id]
+    assert_nil rows.last[:id], 'the unplaced machine answers a null VMId'
+  end
+
+  # The batch adapter MAC read: every machine's NIC addresses in ONE shell,
+  # each row naming the machine by both identity shapes.
+  def test_the_adapter_mac_read_answers_every_machine_in_one_shell
+    script = compose_script { @client.get_scvmm_vm_network_adapters }
+    out = execute(script, 'Get-SCVirtualNetworkAdapter' => [
+                    { 'VMId' => VM_ID, 'VM' => { 'ID' => SCVMM_ID }, 'MACAddress' => '00-15-5D-B4-DC-01' },
+                    { 'VMId' => nil, 'VM' => { 'ID' => SCVMM_ID }, 'MACAddress' => '00-15-5D-B4-DC-02' }
+                  ])
+    rows = answer(out)[:network_adapters]
+
+    assert_equal 2, rows.size
+    assert_equal VM_ID, rows.first[:vm_id]
+    assert_equal SCVMM_ID, rows.first[:scvmm_id]
+    assert_equal '00-15-5D-B4-DC-01', rows.first[:mac_address]
+    assert_nil rows.last[:vm_id], 'the unplaced machine answers a null VMId'
+  end
+
+  # The job read's error details: the measured ErrorInfo shape first, the flat
+  # fallbacks second — a field that is absent or throws answers null, never a
+  # crash.
+  def test_the_job_read_answers_the_measured_error_details
+    script = compose_script { @client.get_scvmm_job(id: SCVMM_ID) }
+    out = execute(script, 'Get-SCJob' => [{
+                    'Id' => SCVMM_ID, 'Name' => 'Create vm-1', 'Status' => 'Failed', 'Progress' => 45,
+                    'ErrorInfo' => { 'Code' => 'FailedToAcquireLock', 'Problem' => 'the lock could not be acquired',
+                                     'RecommendedAction' => 'retry the operation' }
+                  }])
+    job = answer(out)[:job]
+
+    assert_equal 'Failed', job[:status]
+    assert_equal '45', job[:progress]
+    assert_equal 'FailedToAcquireLock', job[:error_code]
+    assert_equal 'the lock could not be acquired', job[:error_message]
+    assert_equal 'retry the operation', job[:recommended_action]
+  end
+
+  def test_the_job_read_falls_back_to_the_flat_error_fields
+    script = compose_script { @client.get_scvmm_job(id: SCVMM_ID) }
+    out = execute(script, 'Get-SCJob' => [{ 'Id' => SCVMM_ID, 'Status' => 'Failed',
+                                            'ErrorCodeString' => 'Locked',
+                                            'CSMMessageString' => 'locked out' }])
+    job = answer(out)[:job]
+
+    assert_equal 'Locked', job[:error_code]
+    assert_equal 'locked out', job[:error_message]
+    assert_nil job[:recommended_action]
+  end
+
+  # ---- the write-leg captures (the no-second-scan class) ---------------------
+
+  def test_the_edit_capture_answers_the_written_row_without_a_second_scan
+    script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, memory: 8192) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Set-SCVirtualMachine' => [vm_row('Name' => 'vm-1')])
+    row = answer(out)[:vm]
+
+    assert_equal 'vm-1', row[:name], 'the written row IS the answer'
+    assert_equal 1, calls_for('Get-SCVirtualMachine').size, 'the capture rides; no second scan'
+  end
+
+  def test_the_edit_falls_back_to_the_scan_when_the_write_answers_nothing
+    script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, memory: 8192) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row])
+    answer(out)
+
+    assert_equal 2, calls_for('Get-SCVirtualMachine').size, 'the null capture falls back to the scan'
+    assert_equal 1, calls_for('Set-SCVirtualMachine').size, 'the write still rode'
+  end
+
+  def test_the_refresh_capture_answers_the_read_row_without_a_second_scan
+    script = compose_script { @client.refresh_scvmm_vm(id: SCVMM_ID) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Read-SCVirtualMachine' => [vm_row('Name' => 'renamed')])
+    row = answer(out)[:vm]
+
+    assert_equal 'renamed', row[:name], 'the read answer IS the row'
+    assert_equal 1, calls_for('Read-SCVirtualMachine').size
+    assert_equal 1, calls_for('Get-SCVirtualMachine').size, 'the capture rides; no second scan'
+  end
+
+  def test_the_refresh_falls_back_to_the_scan_when_the_read_answers_nothing
+    script = compose_script { @client.refresh_scvmm_vm(id: SCVMM_ID) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row])
+    answer(out)
+
+    assert_equal 2, calls_for('Get-SCVirtualMachine').size, 'the null capture falls back to the scan'
+  end
+
+  def test_the_adapter_set_capture_answers_the_written_adapter_without_a_re_resolve
+    script = compose_script do
+      @client.set_scvmm_vm_network_adapter(id: SCVMM_ID, network_adapter_id: ADAPTER_ID,
+                                           vm_network: 'net-1')
+    end
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID,
+                                                              'Name' => 'nic-1' }],
+                          'Get-SCVMNetwork' => [{ 'Id' => '9e8d7c6b-5a49-4837-2c1b-0a9f8e7d6c5b',
+                                                  'Name' => 'net-1' }],
+                          'Set-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID,
+                                                              'Name' => 'nic-1',
+                                                              'MACAddress' => '00-15-5D-B4-DC-01' }])
+    answer(out)
+
+    assert_equal 1, calls_for('Get-SCVirtualNetworkAdapter').size,
+                 'the capture rides; no second adapter resolve'
+  end
+
+  # The profile section projects the OS name and nothing else — the
+  # zero-secrets bound holds on the wire, not only in the projection list.
+  def test_the_guest_os_profile_section_projects_the_os_name_and_nothing_else
+    script = compose_script { @client.get_scvmm_fabric(sections: [:guest_os_profiles]) }
+    out = execute(script, 'Get-SCGuestOSProfile' => [{
+                    'Id' => 'bb9e3ba6-64af-5a17-bf9d-28b3fc974e7b', 'Name' => 'Windows Server 2022',
+                    'OperatingSystem' => { 'Name' => 'Windows Server 2022' },
+                    'Password' => 'a-secret-that-never-rides', 'ProductKey' => 'another-one'
+                  }])
+    rows = answer(out)[:guest_os_profiles]
+
+    assert_equal 1, rows.size
+    assert_equal 'Windows Server 2022', rows.first[:operating_system]
+    assert_equal %i[id name operating_system], rows.first.keys.sort
+    refute_match(/password|productkey/i, out, 'the secret fields never ride the wire')
   end
 
   private

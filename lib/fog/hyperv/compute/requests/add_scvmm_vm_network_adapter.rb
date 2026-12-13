@@ -11,7 +11,7 @@ class Fog::Hyperv::Compute
     # @return [Hash] the created adapter row
     def add_scvmm_vm_network_adapter(id:, vm_network: nil, vm_subnet: nil,
                                      logical_network: nil, port_classification: nil, vlans_enabled: nil,
-                                     vlan_id: nil, mac_address: nil, mac_address_type: nil)
+                                     vlan_id: nil, mac_address: nil, mac_address_type: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       parts = scvmm.nic_param_parts(
         vm_network: vm_network, vm_subnet: vm_subnet,
@@ -21,10 +21,10 @@ class Fog::Hyperv::Compute
       )
       parts << '-Synthetic' # a Generation-2 machine refuses the default NIC type
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
-        #{scvmm.nic_object_resolutions(vm_network: vm_network, vm_subnet: vm_subnet,
-                                       logical_network: logical_network,
-                                       port_classification: port_classification)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
+        #{scvmm.nic_object_resolutions({ vm_network: vm_network, vm_subnet: vm_subnet,
+                                         logical_network: logical_network,
+                                         port_classification: port_classification })}
         $fogNic = New-SCVirtualNetworkAdapter -VM $fogVM#{" #{parts.join(' ')}" unless parts.empty?}
         $fogOut = [PSCustomObject]@{ network_adapter = $fogNic | Select-Object #{scvmm::SCVMM_ADAPTER_FIELDS} }
         Fog-ScvmmJson $fogOut

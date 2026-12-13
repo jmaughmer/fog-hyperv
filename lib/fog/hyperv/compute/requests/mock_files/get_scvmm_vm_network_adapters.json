@@ -1,0 +1,12 @@
+[
+  {
+    "vm_id": "ba2418aa-be76-5232-b80c-9a7fa236b877",
+    "scvmm_id": "af5434f4-57e6-5481-82c0-7429c5fb7690",
+    "MACAddress": "00-15-5D-B4-DC-01"
+  },
+  {
+    "vm_id": null,
+    "scvmm_id": "af5434f4-57e6-5481-82c0-7429c5fb7690",
+    "MACAddress": "00-15-5D-B4-DC-02"
+  }
+]

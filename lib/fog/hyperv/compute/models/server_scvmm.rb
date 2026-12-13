@@ -47,6 +47,7 @@ class Fog::Hyperv::Compute
     # model — the same identity rule the request answers.
     def scvmm_reload
       merge_attributes(service.get_scvmm_vm(id: id))
+      @scvmm_summary_loaded = false
       self
     end
 
@@ -55,20 +56,36 @@ class Fog::Hyperv::Compute
     # fails open exactly like the direct display read — a page must never die
     # on a display read.
     def scvmm_load_display_summary!
-      return false unless persisted?
+      # The unplaced window resolves through the SCVMM ID — the stored
+      # machine's VMId is null until placement.
+      wire_id = id.to_s.strip.empty? ? scvmm_id : id
+      return false if wire_id.to_s.strip.empty?
+      return true if @scvmm_summary_loaded
 
       reply = begin
-        service.get_scvmm_vm_display_summary(id: id)
-      rescue StandardError
+        service.get_scvmm_vm_display_summary(id: wire_id)
+      rescue StandardError => e
+        logger.debug "the SCVMM display summary read failed open: #{e.class}: #{e.message}"
         nil
       end
       return false if reply.nil?
 
+      @scvmm_summary = reply
+      @scvmm_summary_loaded = true
       merge_attributes(reply[:vm]) if reply[:vm]
       self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
       self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
       self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
       true
+    end
+
+    # The lazy collection read: ONE display-summary read per model state —
+    # the first access hydrates, the rest ride the answer; a failed read
+    # answers the empty section (fail open), and the reload resets the memo.
+    def scvmm_summary_rows(section)
+      scvmm_load_display_summary! unless @scvmm_summary_loaded
+
+      @scvmm_summary_loaded ? Fog::Hyperv.wrap_rows(@scvmm_summary[section]) : []
     end
 
     # The unplaced stored-VM window: the wire's VMId is null until placement,

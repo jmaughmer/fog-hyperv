@@ -107,6 +107,44 @@ class UnitGetScvmmFabricTest < Minitest::Test
     refute_includes script, 'PortClassificationIds'
   end
 
+  def test_the_confirmed_phantom_fields_are_dropped_from_their_sections
+    answer('{}')
+
+    @client.get_scvmm_fabric
+    script = script_of(@client.recorded_shells.first)
+
+    # The review's confirmed always-null fields: a projection that asks for
+    # them answers nulls the plugin's cache would serve as real — dropped,
+    # never null-projected.
+    %w[VmNetworkIds StorageClassificationIds MemoryCapacity CpuCapacity
+       VirtualMachinePath ParentId MemoryMB CloudCapable HardwareProfileId].each do |phantom|
+      refute_includes script, phantom
+    end
+  end
+
+  def test_the_template_section_projects_the_operating_system_as_a_name_string
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[vm_templates])
+    script = script_of(@client.recorded_shells.first)
+
+    assert_includes script, "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}",
+                    'the template row carries the OS name, never the object the JSON cannot name'
+  end
+
+  def test_the_guest_os_profile_section_carries_nothing_but_the_os_name
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[guest_os_profiles])
+    script = script_of(@client.recorded_shells.first)
+
+    assert_includes script, 'Get-SCGuestOSProfile'
+    assert_includes script, "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}"
+    # The zero-secrets bound: a profile row never carries a password, a
+    # product key, or an answer file — not even projected as null.
+    refute_match(/Password|ProductKey|AnswerFile|Sysprep|Credential/i, script)
+  end
+
   def test_the_fabric_answers_the_contract_array_fields_as_arrays
     answer('{"clouds": [{"Name": "c1", "HostGroupIds": "hg-1"}], ' \
            '"mac_pools": [{"Name": "p1"}], ' \

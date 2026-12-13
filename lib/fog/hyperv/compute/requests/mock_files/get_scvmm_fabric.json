@@ -20,9 +20,6 @@
       "ComputerName": "node-2",
       "FQDN": "node-1.example.com",
       "Status": null,
-      "MemoryCapacity": null,
-      "CpuCapacity": null,
-      "VirtualMachinePath": null,
       "HostClusterId": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
       "HostGroupId": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     },
@@ -32,9 +29,6 @@
       "ComputerName": "node-4",
       "FQDN": "node-3.example.com",
       "Status": null,
-      "MemoryCapacity": null,
-      "CpuCapacity": null,
-      "VirtualMachinePath": null,
       "HostClusterId": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
       "HostGroupId": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     },
@@ -44,9 +38,6 @@
       "ComputerName": "node-6",
       "FQDN": "node-5.example.com",
       "Status": null,
-      "MemoryCapacity": null,
-      "CpuCapacity": null,
-      "VirtualMachinePath": null,
       "HostClusterId": "5e327d77-eace-5aaa-b9bc-535d0d8890d5",
       "HostGroupId": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     }
@@ -56,15 +47,13 @@
       "ID": "02906357-9e1c-56f1-8114-b7b132d97e70",
       "Name": "host-group-1",
       "Description": "",
-      "Path": "host-group-1",
-      "ParentId": null
+      "Path": "host-group-1"
     },
     {
       "ID": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4",
       "Name": "host-group-2",
       "Description": "host-group description",
-      "Path": "host-group-3",
-      "ParentId": null
+      "Path": "host-group-3"
     }
   ],
   "clouds": [
@@ -72,8 +61,6 @@
       "ID": "29b4ac7a-98fe-55d8-b679-530e8bad1ba5",
       "Name": "host-group-2",
       "Description": "cloud description",
-      "StorageClassificationIds": null,
-      "VmNetworkIds": null,
       "HostGroupIds": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     }
   ],
@@ -232,37 +219,12 @@
       "Name": "template-1",
       "Description": null,
       "Generation": 2,
-      "OperatingSystem": {
-        "Name": "template-2",
-        "Description": "template description",
-        "Version": null,
-        "Architecture": 0,
-        "Edition": null,
-        "OSType": 2,
-        "IsWindows": false,
-        "ProductType": null,
-        "IsCustomizationAllowed": false,
-        "IsShieldingAllowed": false,
-        "IsApplicationDeploymentAllowed": false,
-        "IsUpdateManagementAllowed": false,
-        "RequiresAdministratorAccountNameInSysprep": false,
-        "RequiresXMLSysprepFormat": false,
-        "AllowsOrgNameInSysprep": false,
-        "RequiresPIDInSysprep": true,
-        "ServerConnection": null,
-        "ID": "bb9e3ba6-64af-5a17-bf9d-28b3fc974e7b",
-        "IsViewOnly": false,
-        "ObjectType": 29,
-        "MarkedForDeletion": false,
-        "IsFullyCached": true
-      },
+      "OperatingSystem": "template-2",
       "CPUCount": 2,
-      "MemoryMB": null,
       "DynamicMemoryEnabled": false,
-      "IsHighlyAvailable": true,
-      "CloudCapable": null,
-      "HardwareProfileId": null
+      "IsHighlyAvailable": true
     }
   ],
-  "hardware_profiles": []
+  "hardware_profiles": [],
+  "guest_os_profiles": []
 }

@@ -78,7 +78,7 @@ module Fog::Hyperv
 
     def search_attributes
       attributes.merge(
-        _return_fields: model.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+        _return_fields: model.wire_attributes
       )
     end
 
@@ -96,22 +96,15 @@ module Fog::Hyperv
     private
 
     # The SCVMM-mode collection read: the display summary's section for this
-    # collection's request, filtered the way a named get would be. nil answers
-    # "not an SCVMM collection read" and the direct request runs.
+    # collection's request, filtered the way a named get would be. The model
+    # owns the read: one hydration per model state feeds every
+    # collection, a failed read answers empty. nil answers "not an SCVMM
+    # collection read" and the direct request runs.
     def scvmm_display_rows(filters)
       section = SCVMM_DISPLAY_SECTIONS[method]
       return nil unless section && @vm&.service&.scvmm?
 
-      wire_id = @vm.id.to_s.strip.empty? ? @vm.scvmm_id : @vm.id
-      return [] if wire_id.to_s.strip.empty?
-
-      reply = begin
-        @vm.service.get_scvmm_vm_display_summary(id: wire_id)
-      rescue StandardError
-        nil
-      end
-      rows = reply.nil? ? [] : Fog::Hyperv.wrap_rows(reply[section])
-      filter_scvmm_rows(rows, filters)
+      filter_scvmm_rows(@vm.scvmm_summary_rows(section), filters)
     end
 
     def filter_scvmm_rows(rows, filters)

@@ -21,13 +21,5 @@ class Fog::Hyperv::Compute
 
       super(name: name, _by_id: id, **filters)
     end
-
-    protected
-
-    def search_attributes
-      super.merge(
-        _return_fields: model.attributes
-      )
-    end
   end
 end

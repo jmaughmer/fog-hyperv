@@ -19,7 +19,7 @@ class Fog::Hyperv::Compute
         [
           ['$VM = Get-VM', { id: vm_id }],
           [Fog::Hyperv::Utils::NicConvert.build_script(id: id, switch_name: switch_name), {}],
-          ['$FogResult', { _return_fields: Fog::Hyperv::Compute::NetworkAdapter.attributes }]
+          ['$FogResult', { _return_fields: Fog::Hyperv::Compute::NetworkAdapter.wire_attributes }]
         ],
         target_computer: computer_name,
         retryable: false

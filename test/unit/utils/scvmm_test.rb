@@ -14,6 +14,7 @@ class UnitScvmmTest < Minitest::Test
   Scvmm = Fog::Hyperv::Utils::Scvmm
   ScvmmMac = Fog::Hyperv::Utils::ScvmmMac
   GUID = '1c51c4ee-df90-4cee-a9f7-218888711248'
+  SCVMM_HINT = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
 
   # The recording client with a settable shell fault: the transport leg needs
   # a wire that fails the way a WAN link does (or answers with raw output the
@@ -174,8 +175,8 @@ class UnitScvmmTest < Minitest::Test
 
   # --- the sections filter contract -----------------------------------------
 
-  def test_a_blank_filter_names_all_fifteen_sections
-    assert_equal 15, Scvmm::SECTIONS.size
+  def test_a_blank_filter_names_all_sixteen_sections
+    assert_equal 16, Scvmm::SECTIONS.size
     assert_equal Scvmm::SECTIONS, Scvmm.section_names(nil)
     assert_equal Scvmm::SECTIONS, Scvmm.section_names([])
   end
@@ -473,16 +474,51 @@ class UnitScvmmTest < Minitest::Test
   end
 
   def test_the_adapter_refs_resolve_to_objects_and_a_miss_answers_the_sentinel
-    assert_empty Scvmm.nic_object_resolutions(vm_network: nil, port_classification: '')
+    assert_empty Scvmm.nic_object_resolutions({ vm_network: nil, port_classification: '' })
 
-    resolutions = Scvmm.nic_object_resolutions(vm_network: 'lab-vlan-network',
-                                               ipv4_address_pool: 'lab-v4-pool')
+    resolutions = Scvmm.nic_object_resolutions({ vm_network: 'lab-vlan-network',
+                                                 ipv4_address_pool: 'lab-v4-pool' })
 
-    assert_includes resolutions, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
+    assert_includes resolutions, '$fogNicNetwork = Get-SCVMNetwork -VMMServer $script:FogVmmServer'
     assert_includes resolutions, "$_.Id -eq 'lab-vlan-network' -or $_.Name -eq 'lab-vlan-network'"
     assert_includes resolutions, "Fog-ScvmmSentinel '#{Scvmm::NOT_FOUND}' 'no VM network matches lab-vlan-network'"
     refute_includes resolutions, 'fogNicV4Pool', 'the pool refs left the family: they ride the grant verbs'
     refute_includes resolutions, 'fogNicSubnet', 'an absent ref resolves nothing'
+  end
+
+  def test_seen_refs_resolve_once_across_the_creates_nics
+    refs = { vm_network: 'lab-vlan-network' }
+    seen = {}
+
+    first = Scvmm.nic_object_resolutions(refs, seen: seen)
+    second = Scvmm.nic_object_resolutions(refs, seen: seen)
+
+    assert_includes first, 'Get-SCVMNetwork', 'the first NIC resolves its ref'
+    assert_empty second, 'the identical ref resolves once — the second NIC rides the resolved variable'
+  end
+
+  # The direct wire projection never carries the SCVMM-only fields —
+  # the direct WMI surface answers no such property, and a projection that
+  # asks for one degrades the whole row. The per-class exclusions hold: the
+  # drive geometry leaves the HARD DRIVE's projection only.
+  def test_the_direct_wire_projection_never_carries_the_scvmm_only_fields
+    adapter_wire = Fog::Hyperv::Compute::NetworkAdapter.wire_attributes
+
+    refute_includes adapter_wire, :vm_network_id
+    refute_includes adapter_wire, :mac_address_type
+    refute_includes adapter_wire, :vlan_id
+    refute_includes adapter_wire, :ipv4_addresses
+    assert_includes adapter_wire, :mac_address, 'the direct adapter keeps its own wire fields'
+
+    refute_includes Fog::Hyperv::Compute::Server.wire_attributes, :scvmm_id
+    refute_includes Fog::Hyperv::Compute::Server.wire_attributes, :cloud_id
+    refute_includes Fog::Hyperv::Compute::HardDrive.wire_attributes, :bus
+    refute_includes Fog::Hyperv::Compute::HardDrive.wire_attributes, :lun
+    refute_includes Fog::Hyperv::Compute::HardDrive.wire_attributes, :size
+    # `size` is another model's wire name — the shared-volume capacity: the
+    # per-class exclusion keeps it OFF the drive's projection and ON every
+    # other model's.
+    assert_includes Fog::Hyperv::Compute::ClusterSharedVolume.wire_attributes, :size
   end
 
   def test_the_power_verb_fragment_resolves_then_answers_the_verdict
@@ -517,5 +553,35 @@ class UnitScvmmTest < Minitest::Test
     [0, 4095, -1, 'abc', 4.2].each do |bad|
       assert_raises(ArgumentError, "expected vlan_id #{bad.inspect} to refuse") { ScvmmMac.scvmm_vlan_id(bad) }
     end
+  end
+
+  # The cached-SCVMM-ID hint rides the indexed -ID lookup — verified
+  # against the caller's ref under both GUIDs, so a stale hint falls back to
+  # the full scan instead of binding the wrong machine. A non-GUID hint never
+  # reaches the wire at all (the binder would fail on it).
+  def test_a_guid_hint_rides_the_indexed_lookup_with_a_verified_fallback
+    body = Scvmm.require_vm_snippet(id: GUID, scvmm_id: SCVMM_HINT)
+
+    assert_includes body, "-ID '#{SCVMM_HINT}'", 'the indexed lookup rides the hint'
+    assert_includes body, "[string]$fogVM.VMId -ne '#{GUID}'", 'the answer verifies under both GUIDs'
+    assert_includes body, "[string]$fogVM.ID -ne '#{GUID}'"
+    assert_includes body, "Where-Object { $_.VMId -eq '#{GUID}' -or $_.ID -eq '#{GUID}' }",
+                    'the full scan is the fallback, not the normal path'
+  end
+
+  def test_a_blank_id_resolves_the_hint_itself
+    body = Scvmm.require_vm_snippet(id: '', scvmm_id: SCVMM_HINT)
+
+    assert_includes body, "-ID '#{SCVMM_HINT}'"
+    refute_includes body, 'Where-Object', 'the hint alone needs no scan'
+    assert_includes body, "no virtual machine matches #{SCVMM_HINT}", 'a miss names the hint'
+  end
+
+  def test_a_non_guid_hint_never_rides_the_wire
+    body = Scvmm.require_vm_snippet(id: GUID, scvmm_id: 'not-a-guid')
+
+    refute_includes body, '-ID'
+    assert_includes body, "Where-Object { $_.VMId -eq '#{GUID}' -or $_.ID -eq '#{GUID}' }",
+                    'the full scan answers alone — the refused hint rides nowhere'
   end
 end

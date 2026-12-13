@@ -213,7 +213,7 @@ class Fog::Hyperv::Compute
 
         **args,
 
-        _return_fields: self.class.attributes
+        _return_fields: self.class.wire_attributes
       )
       post_save_changes = {
         mac_address_spoofing: mac_address_spoofing,
@@ -269,7 +269,7 @@ class Fog::Hyperv::Compute
             **changes,
 
             _always_include: changes.keys,
-            _return_fields: self.class.attributes
+            _return_fields: self.class.wire_attributes
           ) || {}
         )
       end
@@ -312,7 +312,7 @@ class Fog::Hyperv::Compute
         id: id,
         management_os: is_management_os,
 
-        _return_fields: self.class.attributes
+        _return_fields: self.class.wire_attributes
       )
       return unless data
 

@@ -8,8 +8,8 @@ class Fog::Hyperv::Compute
     # machine the lookup cannot find raises Fog::Errors::NotFound.
     # @param id [String] the VMId or SCVMM ID to resolve
     # @return [Hash] vm, network_adapters, hard_drives, dvd_drives, checkpoints_count
-    def get_scvmm_vm_display_summary(id:)
-      reply = run_scvmm_script(scvmm_display_summary_body(id), retryable: true)
+    def get_scvmm_vm_display_summary(id:, scvmm_id: nil)
+      reply = run_scvmm_script(scvmm_display_summary_body(id, scvmm_id), retryable: true)
       reply[:vm] = Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm])
       reply[:network_adapters] = Fog::Hyperv.wrap_rows(reply[:network_adapters]).map do |row|
         Fog::Hyperv::Utils::Scvmm.adapter_row(row)
@@ -19,10 +19,10 @@ class Fog::Hyperv::Compute
 
     private
 
-    def scvmm_display_summary_body(id)
+    def scvmm_display_summary_body(id, scvmm_id = nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         $fogCheckpoints = @(Get-SCVMCheckpoint -VM $fogVM -VMMServer $script:FogVmmServer)
         $fogOut = [PSCustomObject]@{
           vm = $fogVM | Select-Object #{scvmm::SCVMM_VM_FIELDS}

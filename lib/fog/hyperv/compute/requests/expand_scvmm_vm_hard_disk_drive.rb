@@ -21,9 +21,8 @@ class Fog::Hyperv::Compute
       raise ArgumentError, "size must be whole GiB, not #{size.inspect}" unless (bytes % 1_073_741_824).zero?
 
       gb = bytes / 1_073_741_824
-      resolve_id = id.to_s.strip.empty? ? scvmm_id : id
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: resolve_id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_disk_snippet(id: hard_disk_drive_id)}
         if ($null -ne $fogDisk.VirtualHardDisk -and $fogDisk.VirtualHardDisk.Size -ge #{bytes}) {
           Fog-ScvmmSentinel '#{scvmm::REFUSED}' 'the drive already holds the requested size — the expand never shrinks'

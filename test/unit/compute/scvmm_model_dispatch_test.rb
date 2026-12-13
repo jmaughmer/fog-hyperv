@@ -37,7 +37,27 @@ class UnitScvmmModelDispatchTest < Minitest::Test
   ].freeze
 
   # A service whose display read fails: the page must never die on it.
+  # The model logs its fail-open display reads through the service's logger —
+  # the fake answers a recorder so the debug leg stays observable.
+  class RecordingDebugLogger
+    attr_reader :messages
+
+    def initialize
+      @messages = []
+    end
+
+    def debug(message)
+      @messages << message
+    end
+  end
+
   class FaultyScvmmService
+    attr_reader :logger
+
+    def initialize
+      @logger = RecordingDebugLogger.new
+    end
+
     def scvmm?
       true
     end
@@ -261,6 +281,38 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     adapters = Fog::Hyperv::Compute::NetworkAdapters.new(service: faulty, vm: vm)
 
     assert_empty adapters.all, 'an unanswered display read answers empty — it never dials the direct request'
+    assert faulty.logger.messages.any? { |message| message.include?('display summary') },
+           'the fail-open read logs at debug — the page stays alive, the operator sees why'
+  end
+
+  # Every lazy SCVMM collection rides ONE display-summary read per model
+  # state — the page's N collections pay one summary, not N — until a reload
+  # resets the memo.
+  def test_the_lazy_collections_hydrate_once_per_model_state
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID)
+
+    vm.network_adapters.all
+    vm.hard_drives.all
+    vm.dvd_drives.all
+    vm.network_adapters.all
+
+    summaries = service.calls.count { |verb, _| verb == :get_scvmm_vm_display_summary }
+
+    assert_equal 1, summaries, 'one hydration feeds every collection access'
+  end
+
+  def test_the_reload_resets_the_hydration_memo
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID)
+
+    vm.network_adapters.all
+    vm.scvmm_reload
+    vm.network_adapters.all
+
+    summaries = service.calls.count { |verb, _| verb == :get_scvmm_vm_display_summary }
+
+    assert_equal 2, summaries, 'a reload re-arms the hydration — the next read follows the mutation'
   end
 
   def test_the_scvmm_collection_get_recognizes_a_bare_adapter_guid

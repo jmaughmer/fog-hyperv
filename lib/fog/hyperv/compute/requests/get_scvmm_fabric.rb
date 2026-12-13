@@ -13,20 +13,21 @@ class Fog::Hyperv::Compute
     vm_networks: 'Get-SCVMNetwork', vm_subnets: 'Get-SCVMSubnet',
     logical_switches: 'Get-SCLogicalSwitch', port_classifications: 'Get-SCPortClassification',
     mac_pools: 'Get-SCMACAddressPool', ip_pools: 'Get-SCStaticIPAddressPool',
-    vm_templates: 'Get-SCVMTemplate', hardware_profiles: 'Get-SCHardwareProfile'
+    vm_templates: 'Get-SCVMTemplate', hardware_profiles: 'Get-SCHardwareProfile',
+    guest_os_profiles: 'Get-SCGuestOSProfile'
   }.freeze
 
   # The projected fields per section; a name the object lacks degrades to null.
   # hosts/clouds ride the measured 7.2b live shape (Data.HostClusterID/
-  # Data.HostGroupID, cloud .HostGroup) as calculated properties; VmNetworkIds
-  # has no live source on SCVMM 2025 and stays a phantom null. The enum fields
-  # ride [string]-cast computeds, ip_pools projects canonical is_ipv6, and
-  # logical_switches carries NO HostIds/PortClassificationIds (phantom: dropped).
+  # Data.HostGroupID, cloud .HostGroup) as calculated properties; the confirmed
+  # always-null phantom fields are DROPPED — nulls the cache would serve as real.
+  # The enum fields ride [string]-cast computeds; ip_pools the canonical is_ipv6;
+  # vm_templates' OS rides as a name STRING; logical_switches has no HostIds.
   SCVMM_SECTION_FIELDS = {
     clusters: %w[Id Name Description Status],
-    hosts: %w[Id Name ComputerName Fqdn Status MemoryCapacity CpuCapacity VirtualMachinePath],
-    host_groups: %w[Id Name Description Path ParentId],
-    clouds: %w[Id Name Description StorageClassificationIds VmNetworkIds],
+    hosts: %w[Id Name ComputerName Fqdn Status],
+    host_groups: %w[Id Name Description Path],
+    clouds: %w[Id Name Description],
     storage_classifications: %w[Id Name Description],
     vm_networks: %w[Id Name Description LogicalNetworkId LogicalNetworkName],
     vm_subnets: %w[Id Name VmNetworkId Subnet SubnetVlans SupportsDhcp LogicalNetworkDefinitionId],
@@ -34,19 +35,23 @@ class Fog::Hyperv::Compute
     port_classifications: %w[Id Name Description],
     mac_pools: %w[Id Name MacAddressRangeStart MacAddressRangeEnd AvailableAddresses],
     ip_pools: %w[Id Name Subnet IpAddressRangeStart IpAddressRangeEnd AvailableAddresses VlanId VmSubnetId],
-    vm_templates: %w[Id Name Description Generation OperatingSystem CPUCount MemoryMB
-                     DynamicMemoryEnabled IsHighlyAvailable CloudCapable HardwareProfileId],
-    hardware_profiles: %w[Id Name Description Generation CPUCount MemoryMB DynamicMemoryEnabled
+    vm_templates: %w[Id Name Description Generation CPUCount DynamicMemoryEnabled IsHighlyAvailable],
+    hardware_profiles: %w[Id Name Description Generation CPUCount DynamicMemoryEnabled
                           DynamicMemoryMinimumMB DynamicMemoryMaximumMB IsHighlyAvailable
-                          SecureBootEnabled TpmEnabled]
+                          SecureBootEnabled TpmEnabled],
+    # The OS name and nothing else — never passwords, keys, or answer files.
+    guest_os_profiles: %w[Id Name]
   }.freeze
 
   # The computed projections sections append to their bare-field reads: the
-  # [string]-cast enums, canonical is_ipv6, and the pool's HostGroups join.
+  # [string]-cast enums, canonical is_ipv6, the pool's HostGroups join, and
+  # the template's OperatingSystem as its name.
   SCVMM_SECTION_COMPUTED = {
     clusters: "@{n='VirtualizationPlatform';e={[string]$_.VirtualizationPlatform}}",
     vm_networks: "@{n='IsolationType';e={[string]$_.IsolationType}}",
     ip_pools: "@{n='is_ipv6';e={$_.IsIPv6}}",
+    vm_templates: "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}",
+    guest_os_profiles: "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}",
     mac_pools: "@{n='HostGroupIds';e={@($_.HostGroups | Where-Object { $null -ne $_ } | " \
                'ForEach-Object { [string]$_.Id })}}'
   }.freeze

@@ -8,10 +8,10 @@ class Fog::Hyperv::Compute
     # @param id [String] the VMId or SCVMM ID of the machine
     # @param hard_disk_drive_id [String] the drive's SCVMM GUID
     # @return [Hash] the removal verdict
-    def remove_scvmm_vm_hard_disk_drive(id:, hard_disk_drive_id:)
+    def remove_scvmm_vm_hard_disk_drive(id:, hard_disk_drive_id:, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_disk_snippet(id: hard_disk_drive_id)}
         $null = $fogDisk | Remove-SCVirtualDiskDrive
         $fogOut = [PSCustomObject]@{ removed = $true }

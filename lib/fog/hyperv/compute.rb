@@ -70,6 +70,28 @@ module Fog::Hyperv
 
       protected
 
+      # The SCVMM listing/listen: the central Get-SCVirtualMachine answers
+      # every machine in ONE shell (the SCVMM server IS the listing surface —
+      # no per-node fan-out). A name or id routes DIRECTLY to the single-VM
+      # lookup — native -Name filter, indexed hint, never a client-side scan —
+      # the id matching EITHER GUID (the D3 rule). A miss answers nil as the
+      # old scan did; a name alongside an id still filters the resolved row.
+      def scvmm_vm_list(options)
+        id = options[:id].to_s
+        name = options[:name].to_s
+        return get_scvmm_vm if id.empty? && name.empty?
+
+        row =
+          begin
+            id.empty? ? get_scvmm_vm(name: name) : get_scvmm_vm(id: id)
+          rescue Fog::Errors::NotFound
+            nil
+          end
+        return row if row && (name.empty? || row[:name].to_s.casecmp(name).zero?)
+
+        nil
+      end
+
       def requires(opts, *args)
         missing = args - opts.keys
         return if missing.none?

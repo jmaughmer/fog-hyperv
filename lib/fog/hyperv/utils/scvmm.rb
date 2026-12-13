@@ -11,13 +11,14 @@ require 'fog/hyperv/utils/ps_quote'
 # every script rides the endpoint's own reused shell — the data plane never
 # changes shape.
 # hygiene: size-exempt — the repo keeps these SCVMM projections unsplit
+# rubocop:disable-next Metrics/ModuleLength -- the size-exempt decision above: the one SCVMM wire surface stays unsplit
 module Fog::Hyperv::Utils::Scvmm
   # The contract's fabric sections, in contract order. csvs rides the clusters'
   # SharedVolumes — ONE Get-SCVMHostCluster read feeds both sections.
   SECTIONS = %i[
     server clusters hosts host_groups clouds storage_classifications csvs
     vm_networks vm_subnets logical_switches port_classifications
-    mac_pools ip_pools vm_templates hardware_profiles
+    mac_pools ip_pools vm_templates hardware_profiles guest_os_profiles
   ].freeze
 
   DEFAULT_SERVER = 'localhost'
@@ -255,11 +256,36 @@ module Fog::Hyperv::Utils::Scvmm
     # the match is client-side — EITHER the Hyper-V VMId or the SCVMM ID
     # resolves, which is how a direct-mode bootdisk vm_id and an in-flight
     # scvmm_id both find their machine.
-    def vm_lookup_snippet(id:)
+    def vm_lookup_snippet(id:, scvmm_id: nil)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
+      hint = scvmm_id.to_s
+      return vm_lookup_scan(quoted) unless Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE.match?(hint)
+
+      quoted_hint = Fog::Hyperv::Utils::PsQuote.quote(hint)
+      if id.to_s.strip.empty?
+        # The hint IS the ref: the indexed lookup answers it (a miss answers
+        # in 0.06 s — the fallback exists for a stale hint, not a slow miss).
+        <<~PS
+          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint}
+        PS
+      else
+        # The indexed -ID lookup first, VERIFIED under both GUIDs — a stale
+        # hint falls back to the full scan, never binds the wrong machine.
+        <<~PS
+          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint}
+          if ($null -eq $fogVM -or ([string]$fogVM.VMId -ne #{quoted} -and [string]$fogVM.ID -ne #{quoted})) {
+            $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
+              Where-Object { $_.VMId -eq #{quoted} -or $_.ID -eq #{quoted} } |
+              Select-Object -First 1
+          }
+        PS
+      end
+    end
+
+    def vm_lookup_scan(quoted)
       <<~PS
-        $fogVM = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
-          Where-Object { $_.VMId -eq #{quoted} -or $_.ID -eq #{quoted} }) |
+        $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
+          Where-Object { $_.VMId -eq #{quoted} -or $_.ID -eq #{quoted} } |
           Select-Object -First 1
       PS
     end
@@ -278,8 +304,8 @@ module Fog::Hyperv::Utils::Scvmm
       quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
       matches ||= "$_.Id -eq #{quoted}"
       <<~PS
-        $#{var} = @(#{cmdlet} |
-          Where-Object { #{matches} }) |
+        $#{var} = #{cmdlet} |
+          Where-Object { #{matches} } |
           Select-Object -First 1
         if ($null -eq $#{var}) {
           #{not_found_sentinel(label, ref)}
@@ -292,11 +318,12 @@ module Fog::Hyperv::Utils::Scvmm
     # machine first, and a miss answers FOG_SCVMM_NOT_FOUND — the sentinel
     # protocol turns it into Fog::Errors::NotFound, never a nil-dereference
     # deeper in the script.
-    def require_vm_snippet(id:, label: 'virtual machine')
+    def require_vm_snippet(id:, scvmm_id: nil, label: 'virtual machine')
+      ref = id.to_s.strip.empty? ? scvmm_id : id
       <<~PS
-        #{vm_lookup_snippet(id: id)}
+        #{vm_lookup_snippet(id: id, scvmm_id: scvmm_id)}
         if ($null -eq $fogVM) {
-          #{not_found_sentinel(label, id)}
+          #{not_found_sentinel(label, ref)}
           return
         }
       PS
@@ -384,6 +411,10 @@ module Fog::Hyperv::Utils::Scvmm
       <<~PS
         $fogCloud = Get-SCCloud -VMMServer $script:FogVmmServer |
           Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        if ($null -eq $fogCloud) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' 'no virtual machine host matches the placement scope'
+          return
+        }
         $fogCloudGroupIds = @($fogCloud.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id })
         $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
           Where-Object { $null -ne $fogCloud -and $null -ne $_.Data -and $fogCloudGroupIds -contains $_.Data.HostGroupID })
@@ -395,6 +426,10 @@ module Fog::Hyperv::Utils::Scvmm
       <<~PS
         $fogGroup = Get-SCVMHostGroup -VMMServer $script:FogVmmServer |
           Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        if ($null -eq $fogGroup) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' 'no virtual machine host matches the placement scope'
+          return
+        }
         $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
           Where-Object { $null -ne $fogGroup -and $null -ne $_.Data -and $_.Data.HostGroupID -eq $fogGroup.Id })
       PS
@@ -405,7 +440,7 @@ module Fog::Hyperv::Utils::Scvmm
       return scvmm_rating_refusal unless intent[:vm_template]
 
       <<~PS
-        $fogHost = @(Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates -VMTemplate $fogTemplate -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)}) |
+        $fogHost = Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates -VMTemplate $fogTemplate -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)} |
           Where-Object { $_.Rating -gt 0 } |
           Sort-Object Rating -Descending |
           Select-Object -First 1
@@ -485,12 +520,18 @@ module Fog::Hyperv::Utils::Scvmm
 
     # One resolution block per ref that is present (the template-resolution
     # pattern + the miss sentinel), composed ahead of the verb.
-    def nic_object_resolutions(refs)
+    def nic_object_resolutions(refs, seen: nil)
       refs.filter_map do |key, ref|
         spec = NIC_OBJECT_REFS[key]
         next if spec.nil? || ref.to_s.strip.empty?
 
         cmdlet, var, label = spec
+        # Identical refs across the create's NICs resolve ONCE — the second
+        # NIC's child rides the first's resolved variable.
+        pair = [cmdlet, ref.to_s]
+        next if seen&.key?(pair)
+
+        seen[pair] = true if seen
         quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
         require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer",
                                var: var, ref: ref, label: label,
@@ -615,9 +656,9 @@ module Fog::Hyperv::Utils::Scvmm
     # The power-verb envelope the start/stop/restart requests share: resolve
     # the machine (the D3 rule), run the verb — suppress whatever it emits so
     # the answer stream stays ONE JSON object — and answer the verdict.
-    def power_verb_body(id:, verb:, verdict:)
+    def power_verb_body(id:, verb:, verdict:, scvmm_id: nil)
       <<~PS
-        #{require_vm_snippet(id: id)}
+        #{require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         $null = #{verb} -VM $fogVM
         $fogOut = [PSCustomObject]@{ #{verdict} = $true }
         Fog-ScvmmJson $fogOut

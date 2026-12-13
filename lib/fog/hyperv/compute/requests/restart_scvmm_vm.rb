@@ -5,8 +5,9 @@ class Fog::Hyperv::Compute
     # The reset verb: Reset-SCVirtualMachine is a hard power cycle — the
     # direct-mode restart twin, never a guest ACPI shutdown.
     # @return [Hash] the restart verdict
-    def restart_scvmm_vm(id:)
-      run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: 'Reset-SCVirtualMachine', verdict: 'restarted'))
+    def restart_scvmm_vm(id:, scvmm_id: nil)
+      run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: 'Reset-SCVirtualMachine',
+                                                                 verdict: 'restarted', scvmm_id: scvmm_id))
     end
   end
 

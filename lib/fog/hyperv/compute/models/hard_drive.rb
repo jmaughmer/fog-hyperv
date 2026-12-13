@@ -5,6 +5,13 @@ require 'fog/hyperv/model'
 class Fog::Hyperv::Compute
   # A hard drive attached to a VM
   class HardDrive < Fog::Hyperv::Model
+    # The drive geometry only the SCVMM disk-adapter surface answers: the
+    # direct WMI surface identifies the drive by path and controller, never
+    # by bus/lun coordinates or a byte size. Declared per class — `size` is
+    # another model's wire name (the shared-volume capacity), so a flat
+    # global list would drop it from those projections too.
+    SCVMM_ONLY_ATTRIBUTES = %i[bus lun size].freeze
+
     # @!attribute [r] id
     #   @return [String] the GUID of this hard drive
     identity :id

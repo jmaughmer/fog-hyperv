@@ -1,5 +1,9 @@
 {
   "Id": "c3f8091a-2b3c-44d5-e6f7-08192a3b4c54",
   "Name": "Create mockvm2",
-  "Status": "Completed"
+  "Status": "Completed",
+  "Progress": "100",
+  "ErrorCode": null,
+  "ErrorMessage": null,
+  "RecommendedAction": null
 }

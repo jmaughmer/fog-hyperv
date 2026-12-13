@@ -99,6 +99,22 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     refute_includes @client.cmd_calls.map(&:first), '$PSVersionTable.PSVersion'
   end
 
+  # build_call ignores the version entirely when the args are empty —
+  # the bare cmdlet rides — so a call with nothing to bind must not pay the
+  # cold host-discovery RTT for a version it will never use.
+  def test_a_bare_call_never_pays_the_version_probe
+    @client.send(:build_pscall, 'Get-VM')
+
+    assert_empty probes(@client), 'no options: no version lookup: no discovery'
+  end
+
+  # A call with options to bind still asks — the version rides the one probe.
+  def test_a_call_with_options_rides_the_version_probe
+    @client.send(:build_pscall, 'Get-VM', name: 'vm-1')
+
+    assert_equal 1, probes(@client).size, 'the bind needs the version; the probe answers it once'
+  end
+
   # The probe answers once per client: a second named ask, and a later
   # version read, both live off what the first one said.
   def test_the_self_report_is_asked_once_per_client

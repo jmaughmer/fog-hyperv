@@ -14,7 +14,7 @@ class Fog::Hyperv::Compute
     # @param mac_address_pool [String] the pool's name or GUID
     # @param mac_address [String, nil] the exact MAC to grant (12 hex, any separator)
     # @return [Hash] the adapter row after the grant
-    def grant_scvmm_mac_address(id:, network_adapter_id:, mac_address_pool:, mac_address: nil)
+    def grant_scvmm_mac_address(id:, network_adapter_id:, mac_address_pool:, mac_address: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       grant_args = '-MACAddressPool $fogPool -VirtualNetworkAdapter $fogNic'
       unless mac_address.nil?
@@ -22,7 +22,7 @@ class Fog::Hyperv::Compute
         grant_args += " -MACAddress #{Fog::Hyperv::Utils::PsQuote.quote(canonical)}"
       end
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
         #{scvmm.require_pool_snippet(cmdlet: 'Get-SCMACAddressPool', name: mac_address_pool, label: 'MAC address pool')}
         $null = Grant-SCMACAddress #{grant_args}

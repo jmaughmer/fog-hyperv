@@ -16,13 +16,5 @@ class Fog::Hyperv::Compute
 
       super(_by_id: id, **filters)
     end
-
-    protected
-
-    def search_attributes
-      super.merge(
-        _return_fields: model.attributes - %i[allow_unverified_paths vhd]
-      )
-    end
   end
 end

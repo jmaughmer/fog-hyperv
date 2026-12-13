@@ -103,8 +103,8 @@ module Fog::Hyperv::Utils::ScvmmMac
       quoted_pool = Fog::Hyperv::Utils::PsQuote.quote(pool.to_s)
       <<~PS
         if ($null -eq $fogMacPool -or $fogMacPoolRef -ne #{quoted_pool}) {
-          $fogMacPool = @(Get-SCMACAddressPool -VMMServer $script:FogVmmServer |
-            Where-Object { $_.Name -eq #{quoted_pool} -or $_.Id -eq #{quoted_pool} }) | Select-Object -First 1
+          $fogMacPool = Get-SCMACAddressPool -VMMServer $script:FogVmmServer |
+            Where-Object { $_.Name -eq #{quoted_pool} -or $_.Id -eq #{quoted_pool} } | Select-Object -First 1
           if ($null -eq $fogMacPool) {
             #{Fog::Hyperv::Utils::Scvmm.not_found_sentinel('MAC address pool', pool)}
             return

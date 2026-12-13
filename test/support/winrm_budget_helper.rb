@@ -54,6 +54,8 @@ module WinRmBudgetHelper
     scvmm_fabric_warm: { max_shells: 0 },
     scvmm_vm_lookup: { max_shells: 1 },
     scvmm_vm_display_summary: { max_shells: 1 },
+    scvmm_vm_states: { max_shells: 1 },
+    scvmm_vm_adapters: { max_shells: 1 },
     scvmm_new_vm: { max_shells: 2 },
     scvmm_vm_verbs: { max_shells: 1 },
     scvmm_nic_requests: { max_shells: 1 },

@@ -44,8 +44,12 @@ class UnitScvmmParamContractTest < Minitest::Test
       c.get_scvmm_fabric
       c.get_scvmm_vm(id: VM_ID)
       c.get_scvmm_vm(id: nil)
+      c.get_scvmm_vm(name: 'vm-1')
+      c.get_scvmm_vm(id: VM_ID, scvmm_id: SCVMM_ID)
       c.get_scvmm_vm_display_summary(id: VM_ID)
       c.get_scvmm_job(id: JOB_ID)
+      c.get_scvmm_vm_states
+      c.get_scvmm_vm_network_adapters
     end
   end
 

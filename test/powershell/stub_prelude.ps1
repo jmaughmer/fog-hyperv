@@ -55,6 +55,13 @@ function Get-SCVirtualMachine {
   Fog-StubRecord 'Get-SCVirtualMachine' $PSBoundParameters
   Fog-StubRows 'Get-SCVirtualMachine'
 }
+function Read-SCVirtualMachine {
+  [CmdletBinding()] param($VM)
+  Fog-StubRecord 'Read-SCVirtualMachine' $PSBoundParameters
+  # The capture semantics: a fixture row answers it (the capture path); none
+  # answers null — the full scan is the fallback path.
+  Fog-StubRows 'Read-SCVirtualMachine' | Select-Object -First 1
+}
 function Get-SCVirtualNetworkAdapter {
   [CmdletBinding()] param($VM, $VMMServer, [switch]$All)
   Fog-StubRecord 'Get-SCVirtualNetworkAdapter' $PSBoundParameters
@@ -125,6 +132,11 @@ function Get-SCVMTemplate {
   Fog-StubRecord 'Get-SCVMTemplate' $PSBoundParameters
   Fog-StubRows 'Get-SCVMTemplate'
 }
+function Get-SCGuestOSProfile {
+  [CmdletBinding()] param($VMMServer)
+  Fog-StubRecord 'Get-SCGuestOSProfile' $PSBoundParameters
+  Fog-StubRows 'Get-SCGuestOSProfile'
+}
 function Get-SCVMHostRating {
   [CmdletBinding()] param($VMMServer, $VMHost, $VMTemplate, $DiskSpaceGB, $VMName)
   Fog-StubRecord 'Get-SCVMHostRating' $PSBoundParameters
@@ -184,6 +196,9 @@ function Set-SCVirtualNetworkAdapter {
     $bound.Keys | Where-Object { $_ -ne 'InputObject' } | ForEach-Object { $recorded[$_] = $bound[$_] }
     $recorded['Adapter'] = $InputObject
     Fog-StubRecord 'Set-SCVirtualNetworkAdapter' $recorded
+    # The capture semantics: a fixture row answers it (the capture path); none
+    # answers null — the re-resolve is the fallback path.
+    Fog-StubRows 'Set-SCVirtualNetworkAdapter' | Select-Object -First 1
   }
 }
 # The disk verbs: the add rides the VM set and answers the created row; the
@@ -208,6 +223,9 @@ function Set-SCVirtualMachine {
   param($VM, $Name, $Description, $MemoryMB, $CPUCount, $Cloud, $SecureBootTemplate,
         $SecureBootEnabled)
   Fog-StubRecord 'Set-SCVirtualMachine' $PSBoundParameters
+  # The capture semantics: a fixture row answers it (the capture path); none
+  # answers null — the full scan is the fallback path.
+  Fog-StubRows 'Set-SCVirtualMachine' | Select-Object -First 1
 }
 # The typed-object resolutions the disk and edit bodies compose ahead of
 # their verb: the fixture row rides the ref's name-or-id.

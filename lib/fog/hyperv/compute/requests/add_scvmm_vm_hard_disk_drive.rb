@@ -12,7 +12,7 @@ class Fog::Hyperv::Compute
     # @return [Hash] the created drive row
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def add_scvmm_vm_hard_disk_drive(id:, bus:, lun:, size:, file_name:,
-                                     path: nil, controller_type: nil, storage_classification: nil)
+                                     path: nil, controller_type: nil, storage_classification: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       parts = scvmm.scvmm_disk_drive_args(
         bus: bus, lun: lun, controller_type: controller_type,
@@ -20,7 +20,7 @@ class Fog::Hyperv::Compute
         storage_classification: storage_classification
       )
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.scvmm_storage_classification_resolution(storage_classification)}
         $fogDisk = New-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer #{parts.join(' ')}
         $fogOut = [PSCustomObject]@{ hard_disk_drive = $fogDisk | Select-Object #{scvmm::SCVMM_DISK_FIELDS} }

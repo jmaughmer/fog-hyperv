@@ -183,10 +183,10 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
 
     assert_equal '$FogResult', commands.last.first,
                  'the script leaves the answer in $FogResult and the standard pipeline reads it'
-    wanted = Fog::Hyperv::Compute::NetworkAdapter.attributes - %i[vlan_setting]
+    wanted = Fog::Hyperv::Compute::NetworkAdapter.wire_attributes
 
     assert_equal({ _return_fields: wanted }, commands.last.last,
-                 'the row is read with the get_vm_network_adapter fields, minus the has-one association')
+                 'the row is read with the direct wire fields — SCVMM-only names never ride the projection')
     refute_includes commands.last.last[:_return_fields], :vlan_setting
   end
 

@@ -150,7 +150,9 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   def build_pscall(command, _by_id: nil, _return_fields: nil, _always_include: [], **options)
-    _ps_version = options.delete(:_ps_version) { ps_version[:major] }
+    # build_call ignores the version when the args are empty (the bare cmdlet
+    # rides) — no discovery RTT for a version a bare call never uses.
+    _ps_version = options.delete(:_ps_version) { options.empty? ? 5 : ps_version[:major] }
     _to_json = options.delete(:_to_json) { true }
 
     pipeline = []
@@ -173,7 +175,9 @@ module Fog::Hyperv::Utils::Winrm
     end
     # Unclaimed nils/false are dropped above; claimed nils ride the JSON
     # round-trip to bind as $null.
-    options = Fog::Hyperv.camelize(options)
+    # @note The options ride uncamelized: build_optmap camelizes exactly once
+    # — a second pass here would collapse internal capitals (LiteralPath →
+    # Literalpath) before the map ever builds.
 
     command += ' @Args' unless command.include? '@Args'
     # Redirect + router ride the cmdlet call; advisory extraction precedes the pipeline.

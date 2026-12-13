@@ -37,7 +37,7 @@ class UnitScvmmNicPoolTest < Minitest::Test
     @client.recorded_shells.last[1]
   end
 
-  def adapter_json(mac: '00-15-5D-B4-DC-01-23', type: 'Static')
+  def adapter_json(mac: '00-15-5D-B4-DC-01', type: 'Static')
     "{\"network_adapter\": {\"Id\": \"#{NIC_ID}\", \"VMId\": \"#{VM_ID}\", \"MACAddress\": \"#{mac}\", \"MACAddressType\": \"#{type}\"}}"
   end
 
@@ -61,9 +61,9 @@ class UnitScvmmNicPoolTest < Minitest::Test
                     'the add rides the VM set — no -VMMServer (measured: no set binds it with -VM)'
     # The typed-parameter family: each fabric ref resolves id-or-name to a
     # live object ahead of the verb, and the parameter rides the variable.
-    assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork -VMMServer $script:FogVmmServer'
+    assert_includes script, '$fogNicNetwork = Get-SCVMNetwork -VMMServer $script:FogVmmServer'
     assert_includes script, '-VMNetwork $fogNicNetwork'
-    assert_includes script, '$fogNicSubnet = @(Get-SCVMSubnet'
+    assert_includes script, '$fogNicSubnet = Get-SCVMSubnet'
     assert_includes script, '-VMSubnet $fogNicSubnet'
     assert_includes script, "Fog-ScvmmSentinel 'FOG_SCVMM_NOT_FOUND' 'no VM network matches lab-vlan-network'",
                     'the miss sentinel is ONE single-quoted literal — a hostile ref never rides a subexpression'
@@ -185,6 +185,17 @@ class UnitScvmmNicPoolTest < Minitest::Test
     end
 
     assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  end
+
+  def test_the_set_adapter_with_no_parts_writes_nothing
+    answer(adapter_json)
+
+    @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID)
+    script = last_script
+
+    refute_includes script, 'Set-SCVirtualNetworkAdapter',
+                    'no parts: no write — the resolved adapter IS the answer'
+    refute_includes script, 'Get-SCVMNetwork', 'no refs: no fabric lookups compose'
   end
 
   def test_the_ip_grant_is_foreman_ip_first

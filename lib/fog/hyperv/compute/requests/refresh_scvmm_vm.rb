@@ -7,12 +7,17 @@ class Fog::Hyperv::Compute
     # calls it after attach and, best-effort, after eject), and the answer is
     # the re-resolved, model-mapped row SCVMM now vouches for.
     # @return [Hash] the mapped VM row after the refresh
-    def refresh_scvmm_vm(id:)
+    def refresh_scvmm_vm(id:, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
-        $null = Read-SCVirtualMachine -VM $fogVM
-        #{scvmm.vm_lookup_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
+        $fogRead = Read-SCVirtualMachine -VM $fogVM
+        if ($null -eq $fogRead) {
+          #{scvmm.vm_lookup_snippet(id: id, scvmm_id: scvmm_id).strip}
+        }
+        else {
+          $fogVM = $fogRead
+        }
         $fogOut = [PSCustomObject]@{ vm = $fogVM | Select-Object #{scvmm::SCVMM_VM_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS

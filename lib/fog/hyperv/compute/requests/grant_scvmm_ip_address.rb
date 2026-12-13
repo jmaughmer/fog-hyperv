@@ -11,12 +11,12 @@ class Fog::Hyperv::Compute
     # @param ip_address_pool [String] the pool's name or GUID
     # @param ip_address [String,nil] Foreman's address for the NIC, if any
     # @return [String, nil] the granted address — a String, never a row
-    def grant_scvmm_ip_address(id:, network_adapter_id:, ip_address_pool:, ip_address: nil)
+    def grant_scvmm_ip_address(id:, network_adapter_id:, ip_address_pool:, ip_address: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       quoted = ip_address && Fog::Hyperv::Utils::PsQuote.quote(ip_address.to_s)
       echo = quoted || '$null'
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
         #{scvmm.require_pool_snippet(cmdlet: 'Get-SCStaticIPAddressPool', name: ip_address_pool, label: 'IP address pool')}
         $fogGrant = Grant-SCIPAddress -VMMServer $script:FogVmmServer -StaticIPAddressPool $fogPool -GrantToObjectType VirtualNetworkAdapter -GrantToObjectID $fogNic.Id#{" -IPAddress #{quoted}" if quoted}

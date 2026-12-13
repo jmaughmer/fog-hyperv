@@ -202,7 +202,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -JobGroup'
     refute_includes script, 'IPv4AddressPool',
                     'the JobGroup set has no pool parameter (measured): the pool rides the post-create grant'
-    assert_includes script, '$fogNicNetwork = @(Get-SCVMNetwork',
+    assert_includes script, '$fogNicNetwork = Get-SCVMNetwork',
                     'the typed fabric ref resolves to a live object before composing'
     assert_includes script, '-VMNetwork $fogNicNetwork'
     assert_includes script, '-VMSubnet $fogNicSubnet -Synthetic',
@@ -260,6 +260,41 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, 'New-SCVirtualMachine'
   end
 
+  def test_identical_fabric_refs_across_nics_resolve_once
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(
+      name: 'dedup-nics', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      network_adapters: [{ vm_network: 'lab-vlan-network' }, { vm_network: 'lab-vlan-network' }]
+    )
+    script = last_script
+
+    assert_equal 1, script.scan('Get-SCVMNetwork').size,
+                 'the second NIC rides the first NIC resolved variable — one lookup per ref'
+    assert_equal 2, script.scan('New-SCVirtualNetworkAdapter').size, 'both NIC children still compose'
+  end
+
+  def test_an_edit_with_no_changes_writes_nothing_and_answers_the_resolved_row
+    answer('{"vm": {"Name": "x"}}')
+
+    row = @client.set_scvmm_vm(id: VM_ID)
+    script = last_script
+
+    refute_includes script, 'Set-SCVirtualMachine', 'no changes: no write — the resolved row IS the answer'
+    assert_equal 'x', row[:name]
+  end
+
+  def test_the_refresh_captures_the_read_object_with_a_scan_only_as_fallback
+    answer('{"vm": {"Name": "x"}}')
+
+    @client.refresh_scvmm_vm(id: VM_ID)
+    script = last_script
+
+    assert_includes script, '$fogRead = Read-SCVirtualMachine -VM $fogVM',
+                    'the read answer IS the row — no second full scan on the normal path'
+    assert_includes script, 'if ($null -eq $fogRead)', 'the scan rides only the null-fallback'
+  end
+
   # --- D6: every NIC leaves the create with a KNOWN static MAC -----------------
 
   def test_an_explicit_mac_rides_static_and_reports_in_the_chosen_list
@@ -295,7 +330,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, "$fogTaken['00155daabbcc'] = $true", 'the avoid list seeds bare lowercase hex'
     assert_includes script, 'Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All',
                     'every live adapter joins the taken set before any pick'
-    assert_includes script, '$fogMacPool = @(Get-SCMACAddressPool', 'the pool resolves name-or-GUID'
+    assert_includes script, '$fogMacPool = Get-SCMACAddressPool', 'the pool resolves name-or-GUID'
     assert_includes script, 'Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogMacPool',
                     'the pool grants join the taken set'
     assert_includes script, '[Convert]::ToUInt64', 'the range rides uint64 arithmetic, never materialized'
@@ -474,9 +509,10 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_equal 8192 * 1_048_576, row[:memory_startup]
     # The whole Set line: the named change rides, and no unnamed parameter
     # does — the preamble's own `-Name VirtualMachineManager` is not the
-    # edit's, so the assertion is the line, not a bare substring. The
-    # mutating verbs carry no -VMMServer (measured); the line proves it.
-    assert_includes script, '$null = Set-SCVirtualMachine -VM $fogVM -MemoryMB 8192'
+    # edit's, so the assertion is the line, not a bare substring. The write
+    # captures the returned object; the mutating verbs carry no
+    # -VMMServer (measured); the line proves it.
+    assert_includes script, '$fogSet = Set-SCVirtualMachine -VM $fogVM -MemoryMB 8192'
     refute_includes script, '-Description'
   end
 
@@ -555,6 +591,72 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes last_script, 'Get-SCJob -Id'
     assert_includes last_script, '-ErrorAction SilentlyContinue'
     assert_equal 'Completed', job[:status]
+  end
+
+  # The failed-job details ride the Stage 0-measured ErrorInfo shape — the
+  # fields the live failed-job sample actually carried; the always-EMPTY ones
+  # never ride. A missing or throwing field answers null, never a crash.
+  def test_the_job_read_surfaces_the_measured_error_details
+    answer('{"job": {"Id": "c3f8091a-2b3c-44d5-e6f7-08192a3b4c54", "Name": "Create mockvm2", ' \
+           '"Status": "Failed", "Progress": "45", "ErrorCode": "FailedToAcquireLock", ' \
+           '"ErrorMessage": "the lock could not be acquired", "RecommendedAction": "retry the operation"}}')
+    job = @client.get_scvmm_job(id: 'c3f8091a-2b3c-44d5-e6f7-08192a3b4c54')
+    script = last_script
+
+    assert_equal 'Failed', job[:status]
+    assert_equal '45', job[:progress]
+    assert_equal 'FailedToAcquireLock', job[:error_code]
+    assert_equal 'the lock could not be acquired', job[:error_message]
+    assert_equal 'retry the operation', job[:recommended_action]
+    assert_includes script, '$fogJob.ErrorInfo.Code', 'the primary source is the measured ErrorInfo shape'
+    assert_includes script, '$fogJob.ErrorInfo.Problem'
+    assert_includes script, '$fogJob.ErrorInfo.RecommendedAction'
+    assert_includes script, '$fogJob.ErrorCodeString', 'the fallbacks ride for a row without ErrorInfo'
+    assert_includes script, '$fogJob.CSMMessageString'
+    refute_includes script, 'ExceptionDetails', 'the empty-on-sample fields never ride'
+    refute_includes script, 'DetailedErrorCode'
+  end
+
+  def test_the_job_error_details_cap_at_five_hundred_chars
+    long = 'x' * 600
+    answer(<<~JSON)
+      {"job": {"Id": "c3f8091a-2b3c-44d5-e6f7-08192a3b4c54", "Status": "Failed", "ErrorMessage": "#{long}"}}
+    JSON
+
+    job = @client.get_scvmm_job(id: 'c3f8091a-2b3c-44d5-e6f7-08192a3b4c54')
+
+    assert_equal 500, job[:error_message].length, 'the persisted row stays bounded'
+  end
+
+  # The shared power-status fan-out source: ONE read answers every machine's
+  # state — 50 hosts never pay 50 scans.
+  def test_the_states_read_answers_every_machine_in_one_shell
+    answer('{"states": [{"id": "ba2418aa-be76-5232-b80c-9a7fa236b877", "scvmm_id": "af5434f4", ' \
+           '"state": "PowerOff"}, {"id": null, "scvmm_id": "af5434f4", "state": "UnderCreation"}]}')
+
+    rows = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_vm_states]) do
+      @client.get_scvmm_vm_states
+    end
+
+    assert_equal 2, rows.size
+    assert_equal 'PowerOff', rows.first[:state]
+    assert_nil rows.last[:id], 'the unplaced machine answers a null VMId, never an empty string'
+    assert_includes last_script, 'Get-SCVirtualMachine -VMMServer'
+  end
+
+  # The batch adapter MAC read: every machine's NIC addresses in ONE shell,
+  # each row naming the machine by both identity shapes.
+  def test_the_adapter_mac_read_answers_every_machine_in_one_shell
+    answer('{"network_adapters": [{"vm_id": "ba2418aa", "scvmm_id": "af5434f4", "MACAddress": "00-15-5D-B4-DC-01"}]}')
+
+    rows = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_vm_adapters]) do
+      @client.get_scvmm_vm_network_adapters
+    end
+
+    assert_equal 1, rows.size
+    assert_equal '00-15-5D-B4-DC-01', rows.first[:mac_address]
+    assert_includes last_script, 'Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All',
+                    'the -All set answers every machine in one read'
   end
 
   def test_a_job_miss_raises_not_found

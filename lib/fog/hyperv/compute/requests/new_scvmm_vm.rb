@@ -111,8 +111,8 @@ class Fog::Hyperv::Compute
 
       quoted = scvmm_q(intent[:vm_template])
       <<~PS
-        $fogTemplate = @(Get-SCVMTemplate -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} }) | Select-Object -First 1
+        $fogTemplate = Get-SCVMTemplate -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
         if ($null -eq $fogTemplate) {
           #{Fog::Hyperv::Utils::Scvmm.not_found_sentinel('virtual machine template', intent[:vm_template])}
           return
@@ -140,10 +140,12 @@ class Fog::Hyperv::Compute
     # rides the shared new-disk args.
     def scvmm_create_children(intent)
       lines = []
+      resolved_refs = {}
       intent[:network_adapters].each_with_index do |nic, index|
         resolutions = Fog::Hyperv::Utils::Scvmm.nic_object_resolutions(
-          vm_network: nic[:vm_network], vm_subnet: nic[:vm_subnet],
-          logical_switch: nic[:logical_switch], port_classification: nic[:port_classification]
+          { vm_network: nic[:vm_network], vm_subnet: nic[:vm_subnet],
+            logical_switch: nic[:logical_switch], port_classification: nic[:port_classification] },
+          seen: resolved_refs
         )
         args = {}
         args[:VMNetwork] = '$fogNicNetwork' unless nic[:vm_network].to_s.strip.empty?
@@ -233,11 +235,11 @@ class Fog::Hyperv::Compute
         }
         $fogVM = $null
         if ($fogNewId) {
-          $fogVM = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
-            Where-Object { [string]$_.ID -eq $fogNewId }) | Select-Object -First 1
+          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
+            Where-Object { [string]$_.ID -eq $fogNewId } | Select-Object -First 1
         }
         if (-not $fogVM) {
-          $fogVM = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{quoted}) | Select-Object -First 1
+          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{quoted} | Select-Object -First 1
         }
         $fogOut = [PSCustomObject]@{
           vm = $(if ($fogVM) { $fogVM | Select-Object #{Fog::Hyperv::Utils::Scvmm::SCVMM_VM_FIELDS} } else { $null })

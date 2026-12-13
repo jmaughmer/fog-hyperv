@@ -9,17 +9,16 @@ class Fog::Hyperv::Compute
     # row SCVMM itself vouches for.
     # @return [Hash] the mapped VM row after the edit
     def set_scvmm_vm(id:, name: nil, description: nil, memory: nil, cpu_count: nil,
-                     cloud: nil, secure_boot_template: nil, secure_boot_enabled: nil)
+                     cloud: nil, secure_boot_template: nil, secure_boot_enabled: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       changes = scvmm_vm_changes(
         name: name, description: description, memory: memory, cpu_count: cpu_count,
         cloud: cloud, secure_boot_template: secure_boot_template, secure_boot_enabled: secure_boot_enabled
       )
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.scvmm_cloud_resolution(cloud)}
-        $null = Set-SCVirtualMachine -VM $fogVM#{" #{changes.join(' ')}" unless changes.empty?}
-        #{scvmm.vm_lookup_snippet(id: id)}
+        #{scvmm_vm_write(changes, id: id, scvmm_id: scvmm_id)}
         $fogOut = [PSCustomObject]@{ vm = $fogVM | Select-Object #{scvmm::SCVMM_VM_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS
@@ -27,6 +26,24 @@ class Fog::Hyperv::Compute
     end
 
     private
+
+    # The write leg: no changes, no write — the resolved row IS the
+    # answer. A write captures the object the cmdlet returns instead of paying
+    # a second full scan; the scan is the fallback for a cmdlet that answers
+    # nothing.
+    def scvmm_vm_write(changes, id:, scvmm_id:)
+      return '' if changes.empty?
+
+      <<~PS
+        $fogSet = Set-SCVirtualMachine -VM $fogVM #{changes.join(' ')}
+        if ($null -eq $fogSet) {
+          #{Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(id: id, scvmm_id: scvmm_id).strip}
+        }
+        else {
+          $fogVM = $fogSet
+        }
+      PS
+    end
 
     # Only the named changes ride the splat — an unnamed parameter is not a
     # nil write, it is an absent one. An EMPTY description is a named change

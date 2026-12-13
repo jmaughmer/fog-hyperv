@@ -6,9 +6,10 @@ class Fog::Hyperv::Compute
     # turn_off opt-in forces the hard power-off instead.
     # @param turn_off [Boolean] instant power off instead of ACPI shutdown
     # @return [Hash] the stop verdict
-    def stop_scvmm_vm(id:, turn_off: false)
+    def stop_scvmm_vm(id:, turn_off: false, scvmm_id: nil)
       verb = turn_off ? 'Stop-SCVirtualMachine -Force' : 'Stop-SCVirtualMachine'
-      run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: verb, verdict: 'stopped'))
+      run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: verb, verdict: 'stopped',
+                                                                 scvmm_id: scvmm_id))
     end
   end
 

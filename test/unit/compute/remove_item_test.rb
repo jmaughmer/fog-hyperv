@@ -61,14 +61,14 @@ class UnitRemoveItemTest < Minitest::Test
   end
 
   # The literal_path key is what the optmap carries, and the splat binds it —
-  # the whole point of the rename is what PowerShell receives. Case-insensitive
-  # on purpose: build_optmap re-capitalises the JSON keys whole-word, so the
-  # render reads "Literalpath", and parameter binding ignores case the way
-  # PowerShell does. What must not appear is the old key standing alone.
+  # the whole point of the rename is what PowerShell receives. build_optmap
+  # camelizes exactly once (the double pass is gone), so the render
+  # reads "LiteralPath" with its internal capital kept. What must not appear
+  # is the old key standing alone.
   def test_the_rendered_call_binds_the_literal_path_parameter
     rendered = @client.send(:build_pscall, 'Remove-Item', literal_path: 'C:\VMs\web1', _ps_version: 5).join("\n")
 
-    assert_includes rendered.upcase, '"LITERALPATH"'
+    assert_includes rendered, '"LiteralPath"'
     refute_includes rendered.upcase, '"PATH"'
   end
 

@@ -37,6 +37,8 @@ class Fog::Hyperv::Compute
     get_scvmm_server_info
     get_scvmm_vm
     get_scvmm_vm_display_summary
+    get_scvmm_vm_network_adapters
+    get_scvmm_vm_states
     get_vhd
     get_vm
     get_vm_bios

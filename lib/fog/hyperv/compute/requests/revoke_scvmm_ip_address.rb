@@ -9,11 +9,11 @@ class Fog::Hyperv::Compute
     # @param network_adapter_id [String] the adapter's SCVMM GUID
     # @param ip_address [String] the address to release
     # @return [Hash] the revocation verdict
-    def revoke_scvmm_ip_address(id:, network_adapter_id:, ip_address:)
+    def revoke_scvmm_ip_address(id:, network_adapter_id:, ip_address:, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       quoted = Fog::Hyperv::Utils::PsQuote.quote(ip_address.to_s)
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
         $fogAlloc = @(Get-SCIPAddress -VMMServer $script:FogVmmServer -IPAddress #{quoted} -GrantToObjectID $fogNic.Id -Assigned) |
           Select-Object -First 1

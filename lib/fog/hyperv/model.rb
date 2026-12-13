@@ -2,6 +2,23 @@
 
 module Fog::Hyperv
   module ModelExtends
+    # The attributes a direct wire request may project: the model's declared
+    # attributes minus the bookkeeping and SCVMM-only fields — the direct WMI
+    # surface has no such property. A model whose SCVMM-only names collide with
+    # another's wire names declares them in its own SCVMM_ONLY_ATTRIBUTES.
+    def wire_attributes
+      @wire_attributes ||= attributes - non_wire_attributes
+    end
+
+    def non_wire_attributes
+      @non_wire_attributes ||=
+        if const_defined?(:SCVMM_ONLY_ATTRIBUTES, false)
+          Fog::Hyperv::NON_WIRE_ATTRIBUTES + const_get(:SCVMM_ONLY_ATTRIBUTES)
+        else
+          Fog::Hyperv::NON_WIRE_ATTRIBUTES
+        end
+    end
+
     # Attach a collection of sub-models
     # @param name [Symbol] the attribute name to store the collection under
     # @param collection_name [Symbol] the name of the collection on the service
@@ -39,28 +56,23 @@ module Fog::Hyperv
 
   module ModelIncludes
     # Anchor the @old snapshot wherever attributes merge, so dirty?/changed?
-    # compare against the state the service last answered — including for
-    # models whose base class (Fog::Compute::Server) knows nothing of @old.
-    # Fog::Model#initialize itself merges, so an instance is anchored from
-    # birth; the dup carries its own associations hash, so a later memo
-    # eviction on the original cannot reach into the snapshot.
-    def initialize(new_attributes = {})
-      super
-      @old = dup if persisted?
-    end
-
+    # compare against the state the service last answered. initialize merges,
+    # so a persisted instance anchors from birth through that one merge — a
+    # second anchor there would chain snapshots, and every dup would carry the
+    # snapshot it was duped FROM. The dup clears @old; the anchor rides the merge.
     def merge_attributes(attributes = {})
       # A service that answered nothing hands a nil here: an empty merge, not
       # a crash inside fog-core's attribute walk.
       attributes ||= {}
 
       super
-      @old = dup
+      @old = dup if persisted?
       self
     end
 
     def dup
       copy = super
+      copy.remove_instance_variable(:@old) if copy.instance_variable_defined?(:@old)
       copy.instance_variable_set(:@associations, @associations.dup) if @associations
       # The snapshot must not share mutable values: an in-place edit (the
       # documented startup_order.delete pattern) would rewrite @old too, and

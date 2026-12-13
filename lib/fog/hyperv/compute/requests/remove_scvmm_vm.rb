@@ -13,7 +13,7 @@ class Fog::Hyperv::Compute
     # @param force [Boolean] remove a machine that carries checkpoints too
     # @param delete_vhd [Boolean] take the disks (false keeps them; the live cmdlet removes files by DEFAULT)
     # @return [Hash] the removal verdict
-    def remove_scvmm_vm(id:, force: false, delete_vhd: false)
+    def remove_scvmm_vm(id:, force: false, delete_vhd: false, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       checkpoint_guard =
         if force
@@ -27,7 +27,7 @@ class Fog::Hyperv::Compute
           GUARD
         end
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{checkpoint_guard}
         if ("$($fogVM.Status)" -match 'Saved') {
           $null = Stop-SCVirtualMachine -VM $fogVM -DiscardSavedState

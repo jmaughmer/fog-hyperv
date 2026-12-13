@@ -16,7 +16,7 @@ class Fog::Hyperv::Compute
     def set_scvmm_vm_network_adapter(id:, network_adapter_id:, vm_network: nil, vm_subnet: nil,
                                      logical_network: nil, port_classification: nil,
                                      vlans_enabled: nil, vlan_id: nil,
-                                     mac_address: nil, mac_address_type: nil)
+                                     mac_address: nil, mac_address_type: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       parts = scvmm.nic_param_parts(
         vm_network: vm_network, vm_subnet: vm_subnet, logical_network: logical_network,
@@ -24,16 +24,35 @@ class Fog::Hyperv::Compute
         mac_address: mac_address, mac_address_type: mac_address_type
       )
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
-        #{scvmm.nic_object_resolutions(vm_network: vm_network, vm_subnet: vm_subnet,
-                                       logical_network: logical_network, port_classification: port_classification)}
-        $null = $fogNic | Set-SCVirtualNetworkAdapter#{" #{parts.join(' ')}" unless parts.empty?}
-        #{scvmm.require_adapter_snippet(id: network_adapter_id)}
+        #{scvmm.nic_object_resolutions({ vm_network: vm_network, vm_subnet: vm_subnet,
+                                         logical_network: logical_network, port_classification: port_classification })}
+        #{scvmm_nic_write(parts, network_adapter_id)}
         $fogOut = [PSCustomObject]@{ network_adapter = $fogNic | Select-Object #{scvmm::SCVMM_ADAPTER_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS
       Fog::Hyperv::Utils::Scvmm.adapter_row(run_scvmm_script(body)[:network_adapter])
+    end
+
+    private
+
+    # The write leg: no parts, no write — the resolved adapter IS the
+    # answer. A write captures the object the cmdlet returns instead of
+    # re-resolving the adapter with a second full scan; the re-resolve is the
+    # fallback for a cmdlet that answers nothing.
+    def scvmm_nic_write(parts, adapter_id)
+      return '' if parts.empty?
+
+      <<~PS
+        $fogSetNic = $fogNic | Set-SCVirtualNetworkAdapter #{parts.join(' ')}
+        if ($null -eq $fogSetNic) {
+          #{Fog::Hyperv::Utils::Scvmm.require_adapter_snippet(id: adapter_id).strip}
+        }
+        else {
+          $fogNic = $fogSetNic
+        }
+      PS
     end
     # rubocop:enable Metrics/ParameterLists
   end
