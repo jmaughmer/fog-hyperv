@@ -2,6 +2,7 @@
 
 require 'test_helper'
 require 'fog/hyperv/compute/requests/finish_scvmm_vm'
+require 'fog/hyperv/compute/models/server'
 require_relative '../../support/recording_client'
 
 # The finisher's contract on the recording client: every refusal names
@@ -124,6 +125,16 @@ class UnitScvmmFinishTest < Minitest::Test
     finish(id: SCVMM_ID, network_adapters: [{ mac_address_pool: 'lab-pool' }])
     assert_match(/if \(-not \$fogHex\) \{ continue \}/, last_script,
                  'a pool row with no address anywhere must skip the grant, never compose one')
+  end
+
+  def test_verify_accepts_the_mac_less_adapter
+    answer('{}')
+    finish(id: SCVMM_ID, network_adapters: [{ index: 0 }])
+    script = last_script
+    assert_match(/if \(-not \$fogNicHex -and -not \$fogPair\.row\.mac_address\) \{ continue \}/, script,
+                 'a MAC-less adapter has nothing to verify Static — the honest fabric state must finish')
+    assert_match(/\$fogDynamicLeft = @\(\$fogState\.Adapters \| Where-Object \{ "\$\(\$_\.MACAddressType\)" -ne 'Static' -and "\$\(\$_\.MACAddress\)" \}\)/,
+                 script, 'the Dynamic-left sweep counts only adapters that CARRY an address')
   end
 
   def test_the_runner_rides_the_hashtable_state

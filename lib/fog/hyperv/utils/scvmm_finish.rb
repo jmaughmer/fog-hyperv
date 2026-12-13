@@ -415,6 +415,8 @@ module Fog::Hyperv::Utils::ScvmmFinish
             $fogNic = @($fogState.Adapters |
               Where-Object { [string]$_.Id -eq [string]$fogPair.adapter.Id }) | Select-Object -First 1
             if ($null -eq $fogNic) { throw "adapter $($fogPair.adapter.Name) vanished before verification" }
+            $fogNicHex = "$($fogNic.MACAddress)" -replace '[:-]', ''
+            if (-not $fogNicHex -and -not $fogPair.row.mac_address) { continue } # MAC-less adapter: nothing to verify Static
             if ("$($fogNic.MACAddressType)" -ne 'Static') { throw "adapter $($fogNic.Name) is not Static" }
             if ($fogPair.row.mac_address) {
               $fogWantHex = ($fogPair.row.mac_address -replace '[:-]', '')
@@ -422,7 +424,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
               if ($fogHaveHex -ne $fogWantHex) { throw "adapter $($fogNic.Name) carries the wrong MAC" }
             }
           }
-          $fogDynamicLeft = @($fogState.Adapters | Where-Object { "$($_.MACAddressType)" -ne 'Static' })
+          $fogDynamicLeft = @($fogState.Adapters | Where-Object { "$($_.MACAddressType)" -ne 'Static' -and "$($_.MACAddress)" })
           if ($fogDynamicLeft.Count -gt 0) {
             $fogNames = ($fogDynamicLeft | ForEach-Object { "$($_.Name)" }) -join ', '
             throw "adapters left Dynamic: $fogNames"
