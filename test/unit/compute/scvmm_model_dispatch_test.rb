@@ -258,6 +258,8 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     assert_equal 1, vm.hard_drives.all.size
     assert_equal 1, vm.dvd_drives.all.size
     assert_equal VM_NAME, vm.name, 'the vm row merges first'
+    assert_equal 0, vm.checkpoint_count,
+                 'the compound show\'s checkpoint count surfaces for the show page\'s card gate'
 
     faulty = Fog::Hyperv::Compute::Server.new(service: FaultyScvmmService.new, id: VM_ID)
 

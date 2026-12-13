@@ -94,6 +94,22 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal DISK, reply[:hard_drives].first[:path]
   end
 
+  # The checkpoint COUNT rides the same shell: the show page's checkpoint card
+  # gates its lazy list on it, so a machine with no checkpoints pays no extra
+  # shell — and a leg that failed answers null, never a guessed zero.
+  def test_the_checkpoint_count_leg_rides_the_same_batch
+    client.verdict = Fog::JSON.encode('hard_drives' => [{ 'Id' => 'SCSI:0:0', 'Path' => DISK }],
+                                      'checkpoint_count' => 3)
+
+    reply = client.get_vm_display_summary(vm_id: VM_ID)
+    script = client.list_calls.first[0].first.first
+
+    assert_includes script, 'Get-VMSnapshot',
+                    'the count leg is the snapshot read — the same shell the page already pays'
+    assert_includes script, 'checkpoint_count = $fogCkptCount'
+    assert_equal 3, reply[:checkpoint_count]
+  end
+
   def test_a_bios_machine_is_asked_the_bios_question
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID, bios: true)
@@ -223,6 +239,19 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal 42, server.hard_drives.first.vhd.size, 'the VHD rode the path match, case-insensitively'
     assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'NODE1', bios: false }]], @service.calls,
                  'and the page never dialed again'
+  end
+
+  def test_the_checkpoint_count_hydrates_and_an_absent_count_stays_nil
+    server = build_server
+    @service.reply[:checkpoint_count] = 2
+
+    assert server.load_display_summary!
+    assert_equal 2, server.checkpoint_count,
+                 'the count rides the batch, so the show page gates its checkpoint card on it'
+
+    plain = build_server
+    assert plain.load_display_summary!
+    assert_nil plain.checkpoint_count, 'a batch without the count answers nil — never a guessed zero'
   end
 
   # The VLAN rows pair with their adapters by the id the batch stamped on each

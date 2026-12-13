@@ -125,6 +125,11 @@ class Fog::Hyperv::Compute
     # @!attribute [r] preferred_owners
     #   @return [Array<String>,nil] the cluster preferred owners, failover order kept
     attribute :preferred_owners
+    # @!attribute [r] checkpoint_count
+    #   @return [Integer,nil] the machine's checkpoint rows, counted by the
+    #   display read in the same shell that fills the show page; nil when that
+    #   leg failed (the lazy path serves the page, never this count)
+    attribute :checkpoint_count, type: :integer
 
     # @!attribute com_ports
     #   @return [Array<ComPort>] the COM ports on the VM

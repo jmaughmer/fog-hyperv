@@ -161,7 +161,7 @@ module Fog
       placement_path allow_unverified_paths basename
       scvmm_id cloud_id cloud_name host_group_id host_cluster_name
       scvmm_job_id scvmm_status scvmm_planned_macs image_id guest_os_profile_id
-      highly_available preferred_owners
+      highly_available preferred_owners checkpoint_count
       vm_network_id vm_network_name vm_network_isolation_type
       vm_subnet_id vm_subnet_name
       logical_switch_id logical_switch_name
