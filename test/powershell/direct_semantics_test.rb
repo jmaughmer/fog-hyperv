@@ -372,6 +372,45 @@ class UnitDirectPsSemanticsTest < Minitest::Test
     end
   end
 
+  # The shape the platform's Remove-VM leaves behind: the config files gone
+  # with the registration, the empty directory tree standing. The unregister
+  # runs before the walk in the same shell, so the walk must read that state
+  # as this destroy's own husk — no file remains, nothing foreign can — and
+  # delete it; keeping it would strand the folder on every clustered destroy.
+  def test_the_fused_teardown_deletes_the_husk_the_unregister_left
+    Dir.mktmpdir('teardown-husk') do |root|
+      folder = File.join(root, 'vm1')
+      FileUtils.mkdir_p(File.join(folder, 'Virtual Machines'))
+      fixtures_for('Get-VM' => [{ 'Id' => VM_ID, 'Name' => 'vm1', 'State' => 'Off' }])
+
+      server = build_teardown_server(folder)
+
+      assert server.teardown(underlying: true)
+      refute_path_exists folder, 'the husk this destroy emptied is deleted'
+      assert_equal 1, calls_for('Remove-VM').size, 'the machine still unregisters'
+      refute(stdout_lines.any? { |line| line.start_with?('KEPT') },
+             "an emptied folder is not a keep: #{stdout_lines.inspect}")
+    end
+  end
+
+  # The husk rule's boundary: a file the destroy never accounted for is a
+  # keep — the folder may hold bytes this delete was never licensed to take.
+  def test_a_folder_holding_a_file_the_destroy_never_named_stays
+    Dir.mktmpdir('teardown-stray') do |root|
+      folder = File.join(root, 'vm1')
+      FileUtils.mkdir_p(folder)
+      File.write(File.join(folder, 'stray.txt'), 'not this machine')
+      fixtures_for('Get-VM' => [{ 'Id' => VM_ID, 'Name' => 'vm1', 'State' => 'Off' }])
+
+      server = build_teardown_server(folder)
+
+      assert server.teardown(underlying: true)
+      assert_path_exists folder, 'a folder holding a file this delete never named is kept'
+      assert(stdout_lines.any? { |line| line.start_with?('KEPT-FOLDER') && line.include?('NO-OWN-CONFIG') },
+             "the keep names the unaccounted file: #{stdout_lines.inspect}")
+    end
+  end
+
   # ---- the clustered teardown's role leg ------------------------------------------
 
   def test_the_clustered_teardown_removes_the_role_before_the_unregister

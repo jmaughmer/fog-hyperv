@@ -38,6 +38,7 @@ module Fog
                 }
               }
               if ($fogNested) { 'KEEP:NESTED-REPARSE' }
+              elseif (@($fogAll | Where-Object { $_ -isnot [System.IO.DirectoryInfo] }).Count -eq 0) { 'DIRS-ONLY' }
               else { 'NAMES:' + (($fogAll | ForEach-Object { $_.Name }) -join '|') }
             }
           }
@@ -65,6 +66,7 @@ module Fog
             _skip_json: true
           ).stdout.to_s.strip
           return false if answer == 'ABSENT'
+          return true if answer == 'DIRS-ONLY'
 
           keep = /\AKEEP:(?<reason>[A-Z-]+)\z/.match(answer)
           if keep

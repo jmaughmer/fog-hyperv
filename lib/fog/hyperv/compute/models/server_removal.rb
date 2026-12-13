@@ -134,6 +134,10 @@ module Fog
               # already gone, nothing to delete
             }
             elseif ($fogProof -match '^KEEP:(?<reason>[A-Z-]+)$') { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: ' + $Matches['reason']) }
+            elseif ($fogProof -eq 'DIRS-ONLY') {
+              # No file remains — this destroy's own unregister and sweep emptied it.
+              Remove-Item -LiteralPath #{folder} -Recurse -Force
+            }
             elseif ($fogProof -like 'NAMES:*') {
               $fogNameList = @($fogProof.Substring(6) -split '\\|' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
               $fogOwn = @(#{name_lc}, #{id_lc})
