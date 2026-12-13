@@ -234,7 +234,7 @@ module Fog
         end
 
         # Build the role-removal shell: resolves the group from the GUID, asserts one VM role with
-        # matching id, removes it, and requires the ClusterObjectNotFound read-back to prove it.
+        # matching id, removes it, and proves the removal by the read-back's miss (either spelling).
         def build_removal_script(vm_id)
           <<~SCRIPT
             & {
@@ -274,7 +274,9 @@ module Fog
                 $left = @(Get-ClusterGroup -VMId ([guid]$vmid))
               } catch {
                 $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-                if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }
+                $proven = $fullyQualifiedErrorId -like 'PSArgument*' -or
+                          $fullyQualifiedErrorId -like 'ClusterObjectNotFound*'
+                if (-not $proven) { throw }
                 $left = $null
               }
               if ($null -ne $left) {

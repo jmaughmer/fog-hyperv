@@ -195,7 +195,12 @@ class UnitClusterRoleTest < Minitest::Test
     assert_includes script, 'Get-ClusterGroup -VMId ([guid]$vmid)'
     refute_includes script, 'Get-ClusterGroup -Name'
     refute_includes script, 'Remove-ClusterGroup -Name'
-    assert_includes script, 'ClusterObjectNotFound*'
+    # The read-back accepts both recognised miss spellings and nothing else:
+    # the filter's existence is proven by the lookup above answering through
+    # it, so a PSArgument there is the miss, never an unsupported parameter.
+    assert_includes script, "$proven = $fullyQualifiedErrorId -like 'PSArgument*' -or"
+    assert_includes script, "$fullyQualifiedErrorId -like 'ClusterObjectNotFound*'"
+    assert_includes script, 'if (-not $proven) { throw }'
     refute_includes script, 'ConvertTo-Json'
   end
 

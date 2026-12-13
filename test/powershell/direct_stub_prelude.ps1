@@ -295,9 +295,16 @@ function Get-ClusterGroup {
   if ($PSBoundParameters.ContainsKey('VMId')) {
     $key = [string]$VMId
     if ($script:FogRemovedGroupVmIds.ContainsKey($key)) {
-      $e = [System.Management.Automation.RuntimeException]::new("no group with machine id $key")
-      throw [System.Management.Automation.ErrorRecord]::new($e, 'ClusterObjectNotFound',
-                                                            [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+      # The miss the VM-id filter answers when no group carries the id: an
+      # InvalidArgument carrying a PSArgument FQEI — not the ObjectNotFound
+      # spelling an earlier reading of the platform assumed.
+      $e = [System.Management.Automation.RuntimeException]::new(
+        "Cannot find the virtual machine represented by ID $key."
+      )
+      throw [System.Management.Automation.ErrorRecord]::new(
+        $e, 'PSArgument,Microsoft.FailoverClusters.PowerShell.GetClusterGroupCommand',
+        [System.Management.Automation.ErrorCategory]::InvalidArgument, $null
+      )
     }
     return @($rows | Where-Object { [string]$_.VMId -eq $key })
   }
