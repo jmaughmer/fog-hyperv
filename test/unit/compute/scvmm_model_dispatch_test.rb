@@ -343,8 +343,28 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     vm = Fog::Hyperv::Compute::Server.new(service: service, id: nil, scvmm_id: SCVMM_ID)
 
     assert_empty vm.network_adapters.all
-    assert_equal [[:get_scvmm_vm_display_summary, { id: SCVMM_ID }]], service.calls,
-                 'the unplaced machine rides the D3 wire identity, never a blank id'
+    assert_equal [[:get_scvmm_vm_display_summary, { id: SCVMM_ID, scvmm_id: SCVMM_ID }]], service.calls,
+                 'the unplaced machine rides the D3 wire identity, never a blank id, ' \
+                 'and its own SCVMM ID rides as the hint'
+  end
+
+  def test_every_vm_targeted_verb_forwards_the_models_own_scvmm_id_as_the_hint
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID, scvmm_id: SCVMM_ID)
+
+    vm.start
+    vm.stop
+    vm.restart
+    vm.destroy
+
+    assert_equal %i[start_scvmm_vm stop_scvmm_vm restart_scvmm_vm remove_scvmm_vm],
+                 service.calls.map(&:first)
+    service.calls.each do |_verb, args|
+      assert_equal VM_ID, args[:id]
+      assert_equal SCVMM_ID, args[:scvmm_id],
+                   'the model forwards its own SCVMM ID on every VM-targeted verb — ' \
+                   'the indexed fast path, never a blank hint'
+    end
   end
 
   # --- the listing dispatch: get_vm rides the central SCVMM read ----------------------

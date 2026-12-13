@@ -5,7 +5,8 @@ class Fog::Hyperv::Compute
   # service is an SCVMM client, and the direct path stays byte-identical —
   # these are the contract's requests, not WMI. teardown and #create stay
   # direct: the plugin's lifecycle owns the SCVMM create and destroy flows
-  # (checkpoint guard, pool release, route and ride cleanup).
+  # (checkpoint guard, pool release, route and ride cleanup). Every
+  # VM-targeted verb forwards the model's own scvmm_id as its lookup hint.
   module ServerScvmm
     private
 
@@ -21,24 +22,24 @@ class Fog::Hyperv::Compute
     public
 
     def scvmm_start
-      service.start_scvmm_vm(id: id)
+      service.start_scvmm_vm(id: id, scvmm_id: scvmm_id)
       true
     end
 
     def scvmm_stop(turn_off:)
-      service.stop_scvmm_vm(id: id, turn_off: turn_off)
+      service.stop_scvmm_vm(id: id, turn_off: turn_off, scvmm_id: scvmm_id)
       # Keep state fresh so a following #destroy does not stop it twice.
       self.state = :Off
       true
     end
 
     def scvmm_restart
-      service.restart_scvmm_vm(id: id)
+      service.restart_scvmm_vm(id: id, scvmm_id: scvmm_id)
       true
     end
 
     def scvmm_destroy
-      service.remove_scvmm_vm(id: id)
+      service.remove_scvmm_vm(id: id, scvmm_id: scvmm_id)
       true
     end
 
@@ -46,7 +47,7 @@ class Fog::Hyperv::Compute
     # memory in bytes, processor_count, generation, ...) merged over the
     # model — the same identity rule the request answers.
     def scvmm_reload
-      merge_attributes(service.get_scvmm_vm(id: id))
+      merge_attributes(service.get_scvmm_vm(id: id, scvmm_id: scvmm_id))
       @scvmm_summary_loaded = false
       self
     end
@@ -63,7 +64,7 @@ class Fog::Hyperv::Compute
       return true if @scvmm_summary_loaded
 
       reply = begin
-        service.get_scvmm_vm_display_summary(id: wire_id)
+        service.get_scvmm_vm_display_summary(id: wire_id, scvmm_id: scvmm_id)
       rescue StandardError => e
         logger.debug "the SCVMM display summary read failed open: #{e.class}: #{e.message}"
         nil
