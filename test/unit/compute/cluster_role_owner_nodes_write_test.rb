@@ -141,8 +141,11 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert_includes script, 'Get-ClusterOwnerNode -Group $group'
     assert_includes script, '$_.OwnerNodes'
     assert_includes script, "$answer['actual']"
+    assert_includes script, "$fogGot = (@($readback | ForEach-Object { $_.ToLowerInvariant() }) -join '|')"
     assert_includes script, 'applied'
     assert_includes script, 'refused'
+    refute_includes script, 'Sort-Object',
+                    'failover priority IS the list\'s order: a sorted comparison calls a reordered list agreement'
   end
 
   # PSArgument from the -VMId leg is the recognised "no virtual machine has this
@@ -177,29 +180,33 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
 
   # applied is believed only when the fresh read-back EQUALS the wanted set —
   # order and case being the two things a cluster does not preserve.
+  # Failover priority IS the list's order: a read-back that names the same
+  # nodes in a DIFFERENT order is a disagreement, not agreement — the sorted
+  # comparison this replaces called one agreement.
   def test_an_applied_verdict_with_an_agreeing_read_back_is_the_only_success
     assert subject.parse_owner_nodes_write(
-      verdict(result: 'applied', wanted: %w[node1 node2], actual: %w[node2 node1]),
+      verdict(result: 'applied', wanted: %w[node1 node2], actual: %w[node1 node2]),
       wanted: %w[node1 node2]
     )
     assert subject.parse_owner_nodes_write(
       verdict(result: 'applied', wanted: %w[node1], actual: ['NODE1']),
       wanted: %w[node1]
-    )
+    ), 'case alone is not a disagreement'
     assert subject.parse_owner_nodes_write(
       verdict(result: 'applied', wanted: [], actual: []),
       wanted: []
     )
   end
 
-  # A read-back that names a different set than the one written is the silent
-  # no-stick this verdict exists to catch — a refused answer, not a success.
+  # A read-back that names a different set, or the same set in a different
+  # order, than the one written is the silent no-stick this verdict exists to
+  # catch — a refused answer, not a success.
   def test_an_applied_verdict_with_a_disagreeing_read_back_is_refused
-    [%w[node2], %w[node1 node2], %w[]].each do |actual|
+    [%w[node2], %w[], %w[node2 node1], %w[node1 node2 node3]].each do |actual|
       assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused, "expected #{actual.inspect} refused") do
         subject.parse_owner_nodes_write(
-          verdict(result: 'applied', wanted: %w[node1], actual: actual),
-          wanted: %w[node1]
+          verdict(result: 'applied', wanted: %w[node1 node2], actual: actual),
+          wanted: %w[node1 node2]
         )
       end
     end

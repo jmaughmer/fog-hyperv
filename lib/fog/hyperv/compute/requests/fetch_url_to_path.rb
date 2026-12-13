@@ -14,7 +14,7 @@ class Fog::Hyperv::Compute
     # The WS-Man operation timeout stays bounded — raising it above the receive
     # timeout kills a WAN pull mid-transfer; the heartbeat + deadline govern duration.
     def fetch_url_to_path(url:, path:, sha256:, size:, computer_name: nil, # rubocop:disable Metrics/ParameterLists
-                          pull_timeout_seconds: nil)
+                          pull_timeout_seconds: nil, ca_thumbprint: nil)
       uri =
         begin
           URI.parse(url.to_s)
@@ -34,9 +34,15 @@ class Fog::Hyperv::Compute
         raise ArgumentError, "pull_timeout_seconds must be a positive Integer or nil; got #{pull_timeout_seconds.inspect}"
       end
 
+      # The pin is a certificate thumbprint or nothing — never a blanket trust-all.
+      unless ca_thumbprint.nil? || ca_thumbprint.to_s.match?(/\A\h{64}\z/i)
+        raise ArgumentError, "ca_thumbprint must be 64 hex digits or nil; got #{ca_thumbprint.inspect}"
+      end
+
       deadline = pull_timeout_seconds || default_pull_deadline(size)
       out = run_cmd(
-        Fog::Hyperv::Utils::FilePull.build_script(url: url, path: dest, sha256: sha256, size: size, deadline: deadline),
+        Fog::Hyperv::Utils::FilePull.build_script(url: url, path: dest, sha256: sha256, size: size,
+                                                  deadline: deadline, ca_thumbprint: ca_thumbprint),
         _skip_json: true,
         _target_computer: computer_name
       )

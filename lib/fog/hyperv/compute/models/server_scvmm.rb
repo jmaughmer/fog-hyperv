@@ -7,6 +7,19 @@ class Fog::Hyperv::Compute
   # direct: the plugin's lifecycle owns the SCVMM create and destroy flows
   # (checkpoint guard, pool release, route and ride cleanup).
   module ServerScvmm
+    private
+
+    # The direct-mode associations read the host's own cmdlets; in SCVMM mode
+    # the VMM server answers the machine — a refusal, never a doomed dial.
+    def refuse_scvmm_mode!(association)
+      return unless service.scvmm?
+
+      raise Fog::Hyperv::Errors::OperationRefused,
+            "#{association} is a direct-mode read; in SCVMM mode the machine is configured through the VMM server"
+    end
+
+    public
+
     def scvmm_start
       service.start_scvmm_vm(id: id)
       true
@@ -52,9 +65,9 @@ class Fog::Hyperv::Compute
       return false if reply.nil?
 
       merge_attributes(reply[:vm]) if reply[:vm]
-      self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
-      self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
-      self.dvd_drives = Array(reply[:dvd_drives]) if reply[:dvd_drives]
+      self.network_adapters = Fog::Hyperv.wrap_rows(reply[:network_adapters]) if reply[:network_adapters]
+      self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
+      self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
       true
     end
   end

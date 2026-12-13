@@ -34,6 +34,27 @@ module Fog
           value.is_a?(String) && IP_LITERAL_SHAPE.match?(value)
         end
 
+        # The ONE parser for a host:port entry, IPv6-bracket-aware: a colon
+        # inside a bracketed literal is part of the ADDRESS, not a separator.
+        # Answers [host, port] — brackets kept as written, the port nil when
+        # absent; nothing is validated here, the caller validates its pieces.
+        def split_host_port(entry)
+          value = entry.to_s.strip
+          return [value, nil] if value.empty?
+
+          if value.start_with?('[')
+            closing = value.index(']')
+            if closing
+              host = value[0..closing]
+              rest = value[(closing + 1)..].to_s
+              return [host, rest.empty? ? nil : rest.delete_prefix(':')] if rest.empty? || rest.start_with?(':')
+            end
+          end
+
+          host, port = value.split(':', 2)
+          [host, port]
+        end
+
         # One host name, returned as given; the value is quoted, never interpolated.
         def validate_host_input!(value, request)
           return value if valid_host_input?(value)

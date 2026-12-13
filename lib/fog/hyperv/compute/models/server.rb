@@ -5,6 +5,7 @@ require 'fog/hyperv/compute/models/server_cluster'
 require 'fog/hyperv/compute/models/server_display'
 require 'fog/hyperv/compute/models/server_paths'
 require 'fog/hyperv/compute/models/server_removal'
+require 'fog/hyperv/compute/models/server_security'
 require 'fog/hyperv/compute/models/server_scvmm'
 
 class Fog::Hyperv::Compute
@@ -16,6 +17,7 @@ class Fog::Hyperv::Compute
     include Fog::Hyperv::Compute::ServerDisplay
     include Fog::Hyperv::Compute::ServerPaths
     include Fog::Hyperv::Compute::ServerRemoval
+    prepend Fog::Hyperv::Compute::ServerSecurity
     include Fog::Hyperv::Compute::ServerScvmm
 
     # The wire enums the attribute declarations below read at class-definition
@@ -151,6 +153,8 @@ class Fog::Hyperv::Compute
     # @!attribute [r] bios
     # @return [Bios,Firmware] BIOS/UEFI configuration depending on generation
     def bios
+      # A direct-mode read: in SCVMM mode the VMM server answers the machine.
+      refuse_scvmm_mode! 'the BIOS/firmware association'
       associations[:bios] ||= begin
         requires :generation, :id
         if generation == :BIOS
@@ -166,10 +170,8 @@ class Fog::Hyperv::Compute
             method,
             computer_name: computer_name,
             vm_id: vm_id,
-
             _return_fields: klass.attributes
           ),
-
           vm: self,
           service: @service,
           computer: @computer,
@@ -178,39 +180,6 @@ class Fog::Hyperv::Compute
       end
     end
     alias firmware :bios
-
-    # @!attribute [r] security
-    # @return [Security] UEFI security configuration, if #generation is +:UEFI+
-    def security
-      return unless persisted?
-
-      requires :generation
-      return unless generation == :UEFI
-      return associations[:security] if associations[:security]
-
-      security = service.get_vm_security(
-        computer_name: computer_name,
-        vm_id: vm_id,
-
-        _return_fields: Fog::Hyperv::Compute::Security.attributes
-      )
-      return unless security.is_a? Hash
-
-      associations[:security] ||= Fog::Hyperv::Compute::Security.new(
-        **security,
-
-        vm: self,
-        service: @service,
-        computer: @computer,
-        cluster: @cluster
-      )
-    end
-
-    # @!attribute tpm_enabled
-    # @return [Boolean] if a vTPM is enabled on the VM, only available if #generation is +:UEFI+
-    def tpm_enabled
-      security&.tpm_enabled
-    end
 
     def start
       requires :id

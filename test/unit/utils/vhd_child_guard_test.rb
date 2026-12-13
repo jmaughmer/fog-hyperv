@@ -24,7 +24,9 @@ class UnitVhdChildGuardTest < Minitest::Test
 
   def test_every_read_that_can_refuse_is_stop_raised_and_counted
     assert_includes script, 'Get-ChildItem -LiteralPath $fogDir -File -ErrorAction Stop'
-    assert_includes script, 'Get-VHD -Path $fogFile.FullName -ErrorAction Stop'
+    assert_includes script, 'Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogFile.FullName)) -ErrorAction Stop',
+                    'a bracketed candidate name (vm[1].vhdx) is a wildcard class to the -Path binder ' \
+                    'unless it is escaped first'
     refute_includes script, 'SilentlyContinue',
                     'a swallowed read error would count an unreadable child as no child'
     assert_equal 2, script.scan('catch {').size, 'both the listing and each disk read are guarded'
@@ -52,18 +54,24 @@ class UnitVhdChildGuardTest < Minitest::Test
   # The child test compares spellings, not just paths: a parent reported
   # with the verbatim prefix, or a target carrying it, must still meet.
   # A disk that answers no parent is not a child — and never compared.
+  # Both sides canonicalize through GetFullPath AFTER the verbatim prefix
+  # strip: .. and redundant separators resolve before the comparison, so a
+  # differently-spelled path cannot fail open past an -eq.
   def test_both_sides_are_normalized_before_the_child_comparison
     # The PS literal the guard normalizes with: the verbatim prefix spelled
     # as a regex — five backslashes, a question mark, two.
     prefix_regex = "'^#{'\\' * 5}?#{'\\' * 2}'"
 
-    assert_includes script, "$fogTargetNorm = $fogTarget -replace #{prefix_regex}, ''",
-                    'the target is normalized once, before the walk'
-    assert_includes script, "$fogParent = $fogVhd.ParentPath -replace #{prefix_regex}, ''",
-                    'the reported parent is normalized before it meets the target'
+    assert_includes script,
+                    "$fogTargetNorm = [System.IO.Path]::GetFullPath(($fogTarget -replace #{prefix_regex}, ''))",
+                    'the target is canonicalized once, before the walk'
+    assert_includes script,
+                    "$fogParent = [System.IO.Path]::GetFullPath(($fogVhd.ParentPath -replace #{prefix_regex}, ''))",
+                    'the reported parent is canonicalized before it meets the target'
     assert_includes script, 'if ($fogVhd.ParentPath) {',
                     'a disk with no parent answers no child'
     assert_equal 2, script.scan('-replace').size, 'exactly the target and the reported parent are normalized'
+    assert_equal 2, script.scan('[System.IO.Path]::GetFullPath(').size, 'both sides of the comparison canonicalize'
     refute_match(/ParentPath -eq \$fogTarget/, script,
                  'the raw exact-equality compare is gone: it fails open on a prefixed spelling')
   end

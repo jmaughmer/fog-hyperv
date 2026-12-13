@@ -14,13 +14,39 @@ module Fog
           # before any body byte (200, or 206 on a resume), the sha256 computed during
           # the stream, the size on disk, then Move-Item. A dead socket or early body
           # end resumes with Range under a deadline; failures remove the .part and
-          # rethrow, and stdout ends in PULLED=<bytes> and nothing else.
-          def build_script(url:, path:, sha256:, size:, deadline:)
+          # rethrow, and stdout ends in PULLED=<bytes> and nothing else. The part carries
+          # a per-run nonce; ca_thumbprint pins the server certificate's SHA-256 thumbprint.
+          def build_script(url:, path:, sha256:, size:, deadline:, # rubocop:disable Metrics/ParameterLists
+                           ca_thumbprint: nil)
             quoted_url = Fog::Hyperv::Utils::PsQuote.escape(url)
             quoted_path = Fog::Hyperv::Utils::PsQuote.escape(path)
+            pin_block =
+              if ca_thumbprint.to_s.empty?
+                ''
+              else
+                # The thumbprint is validated 64-hex client-side: hex digits only.
+                quoted_pin = Fog::Hyperv::Utils::PsQuote.quote(ca_thumbprint.to_s.upcase)
+                raw = <<~SCRIPT
+                  $fogPin = #{quoted_pin}
+                  $fogReq.ServerCertificateValidationCallback = {
+                    param($fogS, $fogCert, $fogChain, $fogErrors)
+                    if ($null -eq $fogCert) { return $false }
+                    $fogAlgo = [System.Security.Cryptography.HashAlgorithmName]::new('SHA256')
+                    if ($fogCert.GetCertHashString($fogAlgo) -ieq $fogPin) { return $true }
+                    if ($null -ne $fogChain) {
+                      foreach ($fogEl in $fogChain.ChainElements) {
+                        if ($fogEl.Certificate.GetCertHashString($fogAlgo) -ieq $fogPin) { return $true }
+                      }
+                    }
+                    return $false
+                  }
+                SCRIPT
+                raw.lines.map { |line| line.strip.empty? ? line : "      #{line}" }.join
+              end
 
             <<~SCRIPT
-              $fogPart = '#{quoted_path}.part'
+              $fogNonce = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+              $fogPart = '#{quoted_path}.' + $fogNonce + '.part'
               $fogSize = #{size}
               $fogDeadline = [DateTime]::UtcNow.AddSeconds(#{deadline})
               # Older .NET Framework stacks do not negotiate TLS 1.2 unless asked.
@@ -42,6 +68,7 @@ module Fog
                     $fogReq.AllowAutoRedirect = $false
                     $fogReq.Timeout = 30000
                     $fogReq.ReadWriteTimeout = 60000
+              #{pin_block}
                     if ($fogWritten -gt 0) { $fogReq.AddRange($fogWritten) }
                     $fogResp = $fogReq.GetResponse()
                     $fogStatus = [int]$fogResp.StatusCode
@@ -111,13 +138,18 @@ module Fog
                     # A permanent HTTP answer (404/403/401/416...) throws before
                     # any status check runs; retrying it burns the backoff for
                     # an answer that will not change. 408/429 do retry.
+                    # A trust or name failure is that endpoint's own answer: it ends the pull.
                     if (-not $fogFatal) {
                       $fogEx = $_.Exception
                       while ($fogEx.InnerException) { $fogEx = $fogEx.InnerException }
-                      if ($fogEx -is [System.Net.WebException] -and $fogEx.Response) {
-                        $fogCode = [int]$fogEx.Response.StatusCode
-                        if ($fogCode -ge 400 -and $fogCode -lt 500 -and $fogCode -ne 408 -and $fogCode -ne 429) {
+                      if ($fogEx -is [System.Net.WebException]) {
+                        if (@('TrustFailure', 'NameResolutionFailure') -contains [string]$fogEx.Status) {
                           $fogFatal = $true
+                        } elseif ($fogEx.Response) {
+                          $fogCode = [int]$fogEx.Response.StatusCode
+                          if ($fogCode -ge 400 -and $fogCode -lt 500 -and $fogCode -ne 408 -and $fogCode -ne 429) {
+                            $fogFatal = $true
+                          }
                         }
                       }
                     }

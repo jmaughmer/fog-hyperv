@@ -24,6 +24,12 @@ module Fog
 
     autoload :Compute, File.expand_path('hyperv/compute', __dir__)
 
+    # A decoded row answers ONE hash or an array of them — PowerShell's single-object
+    # JSON is a bare Hash, and Array() on a Hash produces key/value PAIRS, never rows.
+    def self.wrap_rows(value)
+      value.is_a?(Array) ? value : [value].compact
+    end
+
     module Errors
       # A general service error occurred
       class ServiceError < Fog::Errors::Error; end

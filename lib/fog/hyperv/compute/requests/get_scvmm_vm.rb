@@ -15,7 +15,7 @@ class Fog::Hyperv::Compute
       reply = run_scvmm_script(body, retryable: true)
       return Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm]) if id
 
-      Array(reply[:vms]).map { |row| Fog::Hyperv::Utils::Scvmm.vm_row(row) }
+      Fog::Hyperv.wrap_rows(reply[:vms]).map { |row| Fog::Hyperv::Utils::Scvmm.vm_row(row) }
     end
 
     private

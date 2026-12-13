@@ -7,23 +7,10 @@ class Fog::Hyperv::Compute
       management_os = options.delete :management_os
       vm_id = options.delete :vm_id
 
-      # Management routes first: a real management adapter carries the
-      # all-zero VMId truthy, so branching on vm_id alone dials Get-VM with it.
-      commands = []
-      if management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
-        commands << ['$NIC = Get-VMNetworkAdapter', { management_os: true, _by_id: id }]
-      else
-        commands += [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$NIC = $VM | Get-VMNetworkAdapter', { _by_id: id }]
-        ]
-      end
-      commands << ['$NIC | Get-VMNetworkAdapterVlan', options]
+      cmdlist = nic_selector_cmdlist(id: id, vm_id: vm_id, management_os: management_os)
+      cmdlist << ['$NIC | Get-VMNetworkAdapterVlan', options]
 
-      run_cmdlist(
-        commands,
-        target_computer: computer_name
-      )
+      run_cmdlist(cmdlist, target_computer: computer_name)
     end
   end
 end

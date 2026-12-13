@@ -10,7 +10,8 @@ class Fog::Hyperv::Compute
       # Management routes first: a real management adapter carries the
       # all-zero VMId truthy, so branching on vm_id alone dials Get-VM with it.
       # A retry of an add duplicates the adapter: no retry on either arm.
-      if management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
+      # Management routes first, through the shared routing decision.
+      if nic_management_route?(vm_id: vm_id, management_os: management_os)
         run_cmd('Add-VMNetworkAdapter', _target_computer: computer_name, management_os: true, passthru: true,
                                         _retryable: false, **options)
       else

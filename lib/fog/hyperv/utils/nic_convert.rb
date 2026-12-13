@@ -52,6 +52,7 @@ module Fog
 
         def capture_half
           <<~SCRIPT
+            $FogOldName = [string]$FogNic.Name
             $fogMac = $FogNic.MacAddress
             $fogKeep = if ($fogMac -and $fogMac -ne '000000000000' -and -not $FogNic.DynamicMacAddressEnabled) {
               $fogMac
@@ -129,13 +130,30 @@ module Fog
             $fogArgs = @{}
             if ($fogSwitch) { $fogArgs['SwitchName'] = $fogSwitch }
             if ($fogKeep) { $fogArgs['StaticMacAddress'] = $fogKeep } else { $fogArgs['DynamicMacAddress'] = $true }
+            # The legacy adapter's name rides onto the synthetic one.
+            if ($FogOldName) { $fogArgs['Name'] = $FogOldName }
             $fogAddFail = $null
             $FogNew = $null
             try {
               $FogNew = $VM | Add-VMNetworkAdapter @fogArgs -Passthru | Select-Object -First 1
               if ($null -ne $FogNew) {
-                & $fogApplyVlan $FogNew
-                & $fogApplyGuards $FogNew $false
+                # The -Passthru object can be stale the moment it is made, so the
+                # carried writes ride the fresh re-read, a few times.
+                $fogTry = 0
+                while ($true) {
+                  $fogTry++
+                  try {
+                    Start-Sleep -Milliseconds 400
+                    $fogFresh = @(@($VM | Get-VMNetworkAdapter) | Where-Object { $_.Id -eq $FogNew.Id }) | Select-Object -First 1
+                    if ($null -eq $fogFresh) { throw 'the added adapter could not be re-read by Id' }
+                    & $fogApplyVlan $fogFresh
+                    & $fogApplyGuards $fogFresh $false
+                    break
+                  } catch {
+                    $fogApplyErr = $_.Exception.Message
+                    if ($fogTry -ge 3) { throw $fogApplyErr }
+                  }
+                }
               }
             } catch { $fogAddFail = $_.Exception.Message }
             $fogReadFail = $null
@@ -214,6 +232,8 @@ module Fog
               $fogRA = @{ IsLegacy = $true }
               if ($fogOrigSwitch) { $fogRA['SwitchName'] = $fogOrigSwitch }
               if ($fogKeep) { $fogRA['StaticMacAddress'] = $fogKeep }
+              # The machine comes back as it was: the name rides the re-add.
+              if ($FogOldName) { $fogRA['Name'] = $FogOldName }
               $fogRestored = $VM | Add-VMNetworkAdapter @fogRA -Passthru | Select-Object -First 1
             } catch { $fogRestoreErr = $_.Exception.Message }
             if (-not $fogRestoreErr -and $null -eq $fogRestored) {

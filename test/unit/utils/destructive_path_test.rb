@@ -105,6 +105,20 @@ class UnitDestructivePathTest < Minitest::Test
     end
   end
 
+  # A mixed-separator path is a value that was never a path for this host:
+  # every canonicalization reads the separators differently, and the
+  # comparisons a destructive delete makes on backslashes alone would not
+  # see a forward slash at all. The refusal is the whole answer — no
+  # normalization rides along.
+  def test_refuses_a_forward_slash_anywhere
+    ['C:/VMs/web1/disk.vhdx', 'C:\VMs/web1\disk.vhdx', 'C:\VMs\web1\disk.vhdx/'].each do |path|
+      error = assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath, "#{path.inspect} must be refused") do
+        validate(path)
+      end
+      assert_match(/forward slash/, error.message)
+    end
+  end
+
   # A relative path resolves against wherever the REMOTE shell stands, and
   # a .. segment names a directory that only exists after remote resolution
   # — a delete must name its target before the wire, not after.

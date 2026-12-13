@@ -16,7 +16,9 @@ module Fog
             $fogKids = @()
             $fogUnread = @()
             $fogFiles = @()
-            $fogTargetNorm = $fogTarget -replace '^\\\\\\\\\\?\\\\', ''
+            # Both sides canonicalize through GetFullPath after the verbatim
+            # prefix strip: a differently-spelled path cannot fail open past an -eq.
+            $fogTargetNorm = [System.IO.Path]::GetFullPath(($fogTarget -replace '^\\\\\\\\\\?\\\\', ''))
             try {
               $fogExt = @(#{list})
               $fogAll = @(Get-ChildItem -LiteralPath $fogDir -File -ErrorAction Stop)
@@ -27,12 +29,13 @@ module Fog
             foreach ($fogFile in $fogFiles) {
               if ($fogFile.FullName -eq $fogTargetNorm) { continue }
               try {
-                $fogVhd = Get-VHD -Path $fogFile.FullName -ErrorAction Stop
-                # A disk with no parent is not a child; one with a parent is
-                # compared after the verbatim prefix both sides may carry is
-                # stripped, so a differently-spelled path cannot fail open.
+                # A bracketed name (vm[1].vhdx) is a wildcard class to the
+                # -Path binder; the escaped form binds it as the literal.
+                $fogVhd = Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogFile.FullName)) -ErrorAction Stop
+                # A disk with no parent is not a child; a parent is compared
+                # after both sides canonicalize.
                 if ($fogVhd.ParentPath) {
-                  $fogParent = $fogVhd.ParentPath -replace '^\\\\\\\\\\?\\\\', ''
+                  $fogParent = [System.IO.Path]::GetFullPath(($fogVhd.ParentPath -replace '^\\\\\\\\\\?\\\\', ''))
                   if ($fogParent -eq $fogTargetNorm) { $fogKids += $fogFile.FullName }
                 }
               } catch {

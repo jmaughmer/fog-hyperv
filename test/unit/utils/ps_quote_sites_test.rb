@@ -121,7 +121,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
       url: 'http://x/a.iso', path: path, sha256: 'AB12', size: 7, deadline: 60
     )
 
-    assert_includes script, "$fogPart = '#{doubled(path)}.part'"
+    assert_includes script, "$fogPart = '#{doubled(path)}.' + $fogNonce + '.part'"
     assert_includes script, "-Destination '#{doubled(path)}'"
   end
 

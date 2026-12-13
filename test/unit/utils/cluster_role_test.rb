@@ -188,7 +188,13 @@ class UnitClusterRoleTest < Minitest::Test
   def test_the_removal_script_proves_the_removal_and_otherwise_stays_silent
     script = subject.build_removal_script(GUID)
 
-    assert_includes script, 'Remove-ClusterGroup -Name'
+    # -InputObject rides the resolved group: -Name would bind the name as a
+    # wildcard, and a bracketed machine name (web[01]) matches nothing — or
+    # the wrong group — through it. The proof re-read rides the machine id.
+    assert_includes script, 'Remove-ClusterGroup -InputObject $group -Force -RemoveResources'
+    assert_includes script, 'Get-ClusterGroup -VMId ([guid]$vmid)'
+    refute_includes script, 'Get-ClusterGroup -Name'
+    refute_includes script, 'Remove-ClusterGroup -Name'
     assert_includes script, 'ClusterObjectNotFound*'
     refute_includes script, 'ConvertTo-Json'
   end
@@ -235,13 +241,20 @@ class UnitClusterRoleTest < Minitest::Test
   # and never for the cluster's own groups. A name that lands on the Core
   # Cluster Group answers no role, which is the honest miss.
   def test_the_read_script_keeps_virtual_machine_groups_before_the_loop
-    [['filtered', subject.build_read_script(vm_id: GUID, name: nil)],
-     ['unfiltered', subject.build_read_script(vm_id: nil, name: nil)]].each do |kind, script|
-      filter = script.index("$groups | Where-Object { $_.GroupType -eq 'VirtualMachine' }")
-      owners = script.index('Get-ClusterOwnerNode')
+    unfiltered = subject.build_read_script(vm_id: nil, name: nil)
+    filter = unfiltered.index("$groups | Where-Object { $_.GroupType -eq 'VirtualMachine' }")
+    owners = unfiltered.index('Get-ClusterOwnerNode')
 
-      assert filter, "#{kind}: the group list is filtered to VM roles"
-      assert_operator filter, :<, owners, "#{kind}: the filter runs before any owner read"
+    assert filter, 'the unfiltered group list is trimmed to VM roles'
+    assert_operator filter, :<, owners, 'the trim runs before any owner read'
+
+    # A filtered read answers what its filter matched: a trim HERE would hide
+    # a non-VM group from the row check that names it, so the trimmed read is
+    # the unfiltered one alone.
+    [subject.build_read_script(vm_id: GUID, name: nil),
+     subject.build_read_script(vm_id: nil, name: 'web1')].each do |script|
+      refute_includes script, "GroupType -eq 'VirtualMachine'",
+                      'a filtered read keeps every group its filter matched'
     end
   end
 

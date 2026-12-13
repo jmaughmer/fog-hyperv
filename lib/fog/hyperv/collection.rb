@@ -110,7 +110,7 @@ module Fog::Hyperv
       rescue StandardError
         nil
       end
-      rows = reply.nil? ? [] : Array(reply[section])
+      rows = reply.nil? ? [] : Fog::Hyperv.wrap_rows(reply[section])
       filter_scvmm_rows(rows, filters)
     end
 

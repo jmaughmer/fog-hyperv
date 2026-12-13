@@ -28,6 +28,7 @@ module Fog
           refuse_no_path!(value, request)
           refuse_wildcards!(value, request)
           refuse_control_characters!(value, request)
+          refuse_forward_slashes!(value, request)
           unc = unc_path?(value)
           refuse_foreign_location!(value, request, unc: unc, allow_unc: allow_unc)
           refuse_parent_walk!(value, request)
@@ -69,6 +70,16 @@ module Fog
           raise Fog::Hyperv::Errors::InvalidDestructivePath,
                 "#{request} refuses a path carrying control characters: a name like that names no " \
                 'file a human meant and is the classic shape of a value that was never a path'
+        end
+
+        # A mixed-separator path is a value that was never a path for this host:
+        # the delete's comparisons would not see a forward slash at all.
+        def refuse_forward_slashes!(value, request)
+          return unless value.include?('/')
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses the forward slash in #{value.inspect}: a Windows path names one " \
+                'exact location with backslashes — name the location the way the host does'
         end
 
         def refuse_foreign_location!(value, request, unc:, allow_unc:)

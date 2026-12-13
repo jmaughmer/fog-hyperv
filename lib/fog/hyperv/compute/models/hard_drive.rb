@@ -35,6 +35,16 @@ class Fog::Hyperv::Compute
     # @!attribute minimum_iops
     #   @return [Integer] the minimum number of IOPS allocated for this hard drive
     attribute :minimum_iops, type: :integer
+    # @!attribute bus
+    #   @return [Integer,nil] the controller bus the disk answers on; the direct
+    #     host cmdlets carry controller_location/controller_number instead
+    attribute :bus, type: :integer
+    # @!attribute lun
+    #   @return [Integer,nil] the LUN the disk answers on, same boundary as #bus
+    attribute :lun, type: :integer
+    # @!attribute size
+    #   @return [Integer,nil] the disk's size in bytes as its source answers it
+    attribute :size, type: :integer
     # @!attribute [r] name
     #   @return [String] the name of this hard drive
     attribute :name

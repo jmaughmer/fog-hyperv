@@ -283,4 +283,25 @@ class UnitHostInputHardeningTest < Minitest::Test
     refute host_input.ip_literal?('')
     refute host_input.ip_literal?(nil)
   end
+
+  # --- split_host_port: the ONE IPv6-bracket-aware host:port parser -------------
+
+  # A bare colon inside the brackets is part of the ADDRESS: the naive split
+  # that works for a dotted name cuts an IPv6 literal in half. The brackets
+  # stay exactly as written, and the port is nil when the entry carries none.
+  def test_split_host_port_parses_the_four_entry_shapes
+    assert_equal ['[2001:db8::1]', '5986'], Fog::Hyperv::Utils::HostInput.split_host_port('[2001:db8::1]:5986')
+    assert_equal ['[2001:db8::1]', nil], Fog::Hyperv::Utils::HostInput.split_host_port('[2001:db8::1]')
+    assert_equal ['node1.example.com', '5986'], Fog::Hyperv::Utils::HostInput.split_host_port('node1.example.com:5986')
+    assert_equal ['node1.example.com', nil], Fog::Hyperv::Utils::HostInput.split_host_port('node1.example.com')
+  end
+
+  def test_split_host_port_hands_back_a_host_the_shape_rule_still_accepts
+    parsed_host, parsed_port = Fog::Hyperv::Utils::HostInput.split_host_port('[fd00::1]:5986')
+
+    assert_equal '[fd00::1]', parsed_host
+    assert_equal '5986', parsed_port
+    assert Fog::Hyperv::Utils::HostInput.valid_host_input?(parsed_host),
+           'the parsed host still answers the host-shape rule'
+  end
 end

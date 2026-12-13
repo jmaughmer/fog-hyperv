@@ -36,6 +36,8 @@ module Fog
               } else {
               #{indent("#{attach_uefi_half}#{verify_half('attach_vm_boot_dvd')}")}
               }
+              # The sync rides the END: every write above must land before the cluster config refreshes.
+              #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT
           end
 
@@ -44,11 +46,10 @@ module Fog
             <<~SCRIPT
               #{Fog::Hyperv::Utils::DvdMedia.clustered_guard_half}
               $DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1
-              if ($null -eq $DVD) { $DVD = $VM | Add-VMDvdDrive -PassThru }
+              if ($null -eq $DVD) { #{Fog::Hyperv::Utils::DvdMedia.add_drive_half} }
               if ($null -eq $DVD) { throw 'attach_vm_boot_dvd refuses: the host answered no DVD drive, existing or added' }
               #{Fog::Hyperv::Utils::DvdMedia.media_write_half(literal)}
               #{Fog::Hyperv::Utils::DvdMedia.drive_proof_half(literal)}
-              #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT
           end
 

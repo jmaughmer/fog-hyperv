@@ -239,7 +239,7 @@ module Fog::Hyperv::Utils::Winrm
   # The cluster's node names, read from the already-authorized endpoint.
   def discover_cluster_node_names
     nodes = run_cmd('Get-ClusterNode', _return_fields: %i[name])
-    Array(nodes).map { |node| node[:name].to_s.strip.downcase }.reject(&:empty?)
+    Fog::Hyperv.wrap_rows(nodes).map { |node| node[:name].to_s.strip.downcase }.reject(&:empty?)
   rescue StandardError => e
     Fog::Logger.debug "cluster node admission read failed: #{e.message}"
     nil

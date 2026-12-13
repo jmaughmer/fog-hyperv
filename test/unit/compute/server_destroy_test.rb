@@ -21,9 +21,11 @@ class UnitServerDestroyTest < Minitest::Test
     attr_accessor :contents_answer, :answers
 
     # The mode predicate every fog client answers; the double stands in for a
-    # direct-mode client.
+    # direct-mode client unless a test flips it.
+    attr_writer :scvmm
+
     def scvmm?
-      false
+      @scvmm ||= false
     end
 
     def initialize
@@ -106,7 +108,13 @@ class UnitServerDestroyTest < Minitest::Test
     _kind, script, options = @service.calls.first
 
     assert_includes script, 'Test-Path -LiteralPath'
-    assert_includes script, 'Get-ChildItem -LiteralPath'
+    # The walk is an explicit queue: Get-ChildItem -Recurse descends through a
+    # child junction, and a proof that walks through one never sees it.
+    assert_includes script, 'System.Collections.Generic.Queue'
+    assert_includes script, '[System.IO.DirectoryInfo]::new($fogCur).GetFileSystemInfos()'
+    assert_includes script, 'if ($fogEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) { $fogNested = $true; break }',
+                    'every entry is inspected before it is entered'
+    refute_includes script, '-Recurse', 'no recursion that could delete through a junction'
     assert options[:_skip_json]
   end
 
@@ -355,8 +363,8 @@ class UnitServerDestroyTest < Minitest::Test
                     'a disk a child names is kept and flags the script'
     assert_includes script, 'elseif ($fogUnread.Count -gt 0) { $fogKept = $true',
                     'a disk whose siblings could not be read is kept too'
-    assert_includes script, 'Get-VHD -Path $fogFile.FullName -ErrorAction Stop',
-                    'the shared fail-closed scan rides the teardown script'
+    assert_includes script, 'Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogFile.FullName)) -ErrorAction Stop',
+                    'the shared fail-closed scan rides the teardown script, bracketed names included'
     refute_includes script, 'KEPT-FOLDER', 'without the opt-in there is no folder to keep'
   end
 
@@ -372,6 +380,48 @@ class UnitServerDestroyTest < Minitest::Test
       "if ($fogKept) { Write-Output 'KEPT-FOLDER C:\\VMs\\web1' } " \
       'else { Remove-Item -LiteralPath \'C:\\VMs\\web1\' -Recurse -Force }'
     ), 'the verified folder goes only on a script that kept nothing'
+  end
+
+  # A Saved machine holds its running state in the saved-state file: Stop-VM
+  # has nothing running to turn off there, so the saved state is discarded
+  # first and only a non-Off, non-Saved machine rides the hard stop.
+  def test_a_saved_machine_loses_its_saved_state_before_the_unregister
+    server = build_server
+    server.teardown
+
+    _kind, script, = @service.calls.last
+
+    assert_includes script, "if ($fogVm.State -eq 'Saved' -or $fogVm.State -eq 'SavedCritical') {"
+    assert_includes script, '$null = Remove-VMSavedState -VM $fogVm'
+    assert_includes script, "} elseif ($fogVm.State -ne 'Off') {"
+    assert_includes script, '$null = Stop-VM -VM $fogVm -TurnOff -Force'
+    assert_operator script.index('Remove-VMSavedState'), :<, script.index('Remove-VM -VM $fogVm -Force'),
+                    'the saved state goes before the machine is unregistered'
+  end
+
+  # The SCVMM mode removes through the VMM server: the host's own unregister
+  # cmdlets answer nothing there, and a teardown that ran "successfully"
+  # without unregistering is worse than a refusal.
+  def test_teardown_refuses_in_scvmm_mode_before_any_call
+    server = build_server
+    @service.scvmm = true
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { server.teardown }
+
+    assert_match(/remove_scvmm_vm/, error.message)
+    assert_empty @service.calls, 'a refused teardown dials nothing'
+  end
+
+  # The BIOS/firmware and UEFI security associations read the host's own
+  # cmdlets; an SCVMM machine answers through the VMM server, where those
+  # reads have no counterpart.
+  def test_the_direct_mode_associations_refuse_in_scvmm_mode
+    server = build_server
+    @service.scvmm = true
+
+    assert_match(/SCVMM mode/, assert_raises(Fog::Hyperv::Errors::OperationRefused) { server.bios }.message)
+    assert_match(/SCVMM mode/, assert_raises(Fog::Hyperv::Errors::OperationRefused) { server.security }.message)
+    assert_empty @service.calls, 'a refused association dials nothing'
   end
 
   # The machine is already unregistered when keeps arrive, so a keep is a

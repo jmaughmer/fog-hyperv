@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'fog/json'
+
 module Fog
   module Hyperv
     module Utils
@@ -62,10 +64,11 @@ module Fog
                   Set-ClusterOwnerNode -Group $group -Owners #{owners_literal}
                   $readback = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
                   $answer['actual'] = $readback
-                  # 5.1 closes an if condition at the first unmatched ')': the
-                  # comparison has to be inside the parentheses, or the block
-                  # lands after a comparison and the script never parses.
-                  $answer['result'] = if (((@($readback | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|') -eq ((@($wanted | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|')) { 'applied' } else { 'refused' }
+                  # Failover priority IS the list's order: a sorted comparison
+                  # would call a reordered list agreement, the defect this replaces.
+                  $fogGot = (@($readback | ForEach-Object { $_.ToLowerInvariant() }) -join '|')
+                  $fogWant = (@($wanted | ForEach-Object { $_.ToLowerInvariant() }) -join '|')
+                  $answer['result'] = if ($fogGot -eq $fogWant) { 'applied' } else { 'refused' }
                 } catch {
                   $answer['result'] = 'refused'
                   $answer['error'] = $_.Exception.Message
@@ -80,7 +83,7 @@ module Fog
         end
 
         # Read the preferred-owners verdict: true only on 'applied' whose fresh read-back names
-        # exactly the wanted set (case/order-insensitive); a nil read-back is unknown, not agreement.
+        # exactly the wanted set — case-insensitive, ORDER-sensitive: priority is the list's order.
         # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
         def parse_owner_nodes_write(stdout, wanted:)
           text = stdout.to_s.strip
@@ -115,12 +118,12 @@ module Fog
                     'at all; unknown owners are not agreement'
             end
 
-            actual_set = Array(actual).map { |name| name.to_s.downcase }.sort
-            wanted_set = Array(wanted).map { |name| name.to_s.downcase }.sort
+            actual_set = Fog::Hyperv.wrap_rows(actual).map { |name| name.to_s.downcase }
+            wanted_set = Fog::Hyperv.wrap_rows(wanted).map { |name| name.to_s.downcase }
             unless actual_set == wanted_set
               raise Fog::Hyperv::Errors::RolePropertyWriteRefused,
                     'the preferred-owners write answered applied but the fresh read-back does not name ' \
-                    'the set that was asked for'
+                    'the nodes in the order that was asked for'
             end
 
             true

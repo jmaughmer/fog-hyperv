@@ -38,6 +38,9 @@ module Fog
         #   and so is the folder that holds it.
         # @param [Boolean] underlying also remove the verified configuration directory, same proof as {#destroy}.
         def teardown(delete_vhd_paths: [], underlying: false)
+          # SCVMM removes through the VMM server — a teardown that never unregistered is worse than a refusal.
+          raise Fog::Hyperv::Errors::OperationRefused, 'use service.remove_scvmm_vm in SCVMM mode' if service.scvmm?
+
           requires :id
           requires :path if underlying
 
@@ -69,7 +72,13 @@ module Fog
         def teardown_script(vhd_paths, folder_present)
           lines = [
             "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
-            "if ($fogVm.State -ne 'Off') { Stop-VM -VM $fogVm -TurnOff -Force }",
+            # A Saved machine holds its state in the file: discard it first;
+            # only another state rides the hard stop.
+            "if ($fogVm.State -eq 'Saved' -or $fogVm.State -eq 'SavedCritical') {",
+            '  $null = Remove-VMSavedState -VM $fogVm',
+            '} elseif ($fogVm.State -ne \'Off\') {',
+            '  $null = Stop-VM -VM $fogVm -TurnOff -Force',
+            '}',
             'Remove-VM -VM $fogVm -Force',
             '$fogKept = $false'
           ]

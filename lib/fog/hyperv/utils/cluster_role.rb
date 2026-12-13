@@ -172,10 +172,14 @@ module Fog
           if filter
             preamble = VM_ID_HELPER
             id_source = '$vmIdText = Get-FogHypervGroupVmId $group'
+            # The trim would hide a non-VM group from the row check that names
+            # it: it rides the unfiltered read only.
+            group_filter = ''
           else
             filter = '@(Get-ClusterGroup)'
             preamble = BULK_VM_ID_MAP
             id_source = '$vmIdText = if ($group.VmID) { [string]$group.VmID } else { [string]$fogVmId[[string]$group.Name] }'
+            group_filter = "$groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })"
           end
 
           <<~SCRIPT
@@ -190,7 +194,7 @@ module Fog
                 $answer['miss'] = $_.FullyQualifiedErrorId
                 $groups = @()
               }
-              $groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })
+              #{group_filter}
               $answer['roles'] = @(foreach ($group in $groups) {
                 #{id_source}
                 $preferredOwners = $null
@@ -241,9 +245,11 @@ module Fog
                 $resolvedId = Get-FogHypervGroupVmId $group
                 if ($resolvedId -eq '') { throw ('the matched cluster group carries no machine id at all; refusing to remove it') }
                 if ($resolvedId -ine $vmid) { throw ('the matched cluster group carries a different machine id than the one asked about; refusing to remove it') }
-                $null = Remove-ClusterGroup -Name $group.Name -Force -RemoveResources
+                # -InputObject rides the resolved group: -Name would bind the
+                # name as a wildcard, and a bracketed name matches nothing.
+                $null = Remove-ClusterGroup -InputObject $group -Force -RemoveResources
                 try {
-                  $left = @(Get-ClusterGroup -Name $group.Name)
+                  $left = @(Get-ClusterGroup -VMId ([guid]$vmid))
                 } catch {
                   $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
                   if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }

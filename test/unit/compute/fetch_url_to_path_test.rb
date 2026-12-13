@@ -117,8 +117,11 @@ class UnitFetchUrlToPathTest < Minitest::Test
     # rubocop:disable Minitest/MultipleAssertions
     call_fetch
 
-    assert_includes script, "$fogPart = '#{DEST}.part'",
-                    'the part name is the final name plus .part — same directory, one rename away'
+    assert_includes script, "$fogPart = '#{DEST}.' + $fogNonce + '.part'",
+                    'the part name is the final name plus a per-run nonce plus .part — same directory, ' \
+                    'one rename away, and a name another writer on the host cannot predict in advance'
+    assert_includes script, "$fogNonce = [Guid]::NewGuid().ToString('N').Substring(0, 8)",
+                    'the nonce is eight hex digits drawn per script run'
     assert_operator index_of('TransformFinalBlock'), :<, index_of('Move-Item'),
                     'the streamed hash is finalized while the file is still the part'
     assert_operator index_of('Get-Item -LiteralPath $fogPart'), :<, index_of('Move-Item'),
@@ -502,5 +505,54 @@ class UnitFetchUrlToPathTest < Minitest::Test
     _command, args = commands.first
 
     assert_empty args, 'no meta-arguments leak into the pscall args'
+  end
+
+  # --- the certificate pin and the fast-fail verdicts ----------------------------
+
+  def test_a_thumbprint_that_is_not_64_hex_digits_is_refused_before_any_call
+    ['AB12', 'z' * 64, "#{'a' * 63}g", ''].each do |bad|
+      error = assert_raises(ArgumentError, "#{bad.inspect} must be refused") do
+        call_fetch(ca_thumbprint: bad)
+      end
+      assert_match(/ca_thumbprint/, error.message)
+    end
+    assert_empty @client.list_calls, 'a refused pin dials nothing'
+  end
+
+  def test_the_pin_rides_the_request_and_names_the_certificates_it_accepts
+    pin = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+    call_fetch(ca_thumbprint: pin)
+
+    # rubocop:disable Minitest/MultipleAssertions -- one pin per gate, in order
+    assert_includes script, "$fogPin = '#{pin}'"
+    assert_includes script, 'ServerCertificateValidationCallback'
+    assert_includes script, '$fogCert.GetCertHashString($fogAlgo) -ieq $fogPin',
+                    'the presented certificate meets the pin'
+    assert_includes script, '$fogEl.Certificate.GetCertHashString($fogAlgo) -ieq $fogPin',
+                    'or any certificate in its chain does'
+    assert_operator index_of('$fogReq.ServerCertificateValidationCallback'), :<,
+                    index_of('$fogReq.GetResponse()'),
+                    'the callback is attached before the handshake dials'
+    # rubocop:enable Minitest/MultipleAssertions
+  end
+
+  def test_a_pull_without_a_pin_attaches_no_callback
+    call_fetch
+
+    refute_includes script, 'ServerCertificateValidationCallback',
+                    'the default pull rides the process trust store, unchanged'
+  end
+
+  # A trust or name failure is a statement about the endpoint itself: the
+  # retry re-asks the same question and gets the same answer, so it ends the
+  # pull instead of burning the backoff.
+  def test_a_trust_or_name_failure_ends_the_pull_instead_of_retrying_it
+    call_fetch
+
+    needle = "@('TrustFailure', 'NameResolutionFailure') -contains [string]$fogEx.Status"
+
+    assert_includes script, needle
+    assert_operator index_of(needle), :<, index_of('if ($fogFatal -or $fogAttempt -ge 5'),
+                    'the fast-fail runs inside the catch, before the retry decision'
   end
 end

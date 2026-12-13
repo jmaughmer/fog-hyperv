@@ -34,6 +34,16 @@ module Fog
               "$true } }\n"
           end
 
+          # The add on a clustered machine can answer the same Update-ClusterVirtualMachineConfiguration:
+          # swallow only that message, only when clustered, and re-read the drive.
+          def add_drive_half
+            "$fogSwallowed = & { $WarningPreference = 'SilentlyContinue'; try { " \
+              '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop; $false } ' \
+              'catch { if (-not $fogClustered) { throw }; ' \
+              "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; " \
+              "$DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1; $true } }\n"
+          end
+
           # The proof every swallowed cluster error is conditional on: the drive,
           # re-read by device Id, names the media it was given ('' for an eject).
           # The ([string]) cast on the right is required: '' -ne $null is true.

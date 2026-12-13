@@ -80,5 +80,22 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
     assert_equal false, client.supports_clusters?, 'an empty answer is a confident no, per the tri-state'
     assert_equal false, client.supports_clusters?, 'and it is memoised: the second call asks nothing'
   end
+
+  # --- cluster node discovery: a one-node cluster answers a bare Hash ----------
+
+  # Get-ClusterNode on a single-node cluster answers ONE bare object, and
+  # Array() on a Hash produces key/value PAIRS, never rows — the shared row
+  # wrapper is the one wrap: array stays, anything else wraps unless empty.
+  def test_a_one_node_cluster_answers_its_single_node
+    client.define_singleton_method(:run_cmd) { |_cmd, **_opts| { name: 'NODE1' } }
+
+    assert_equal ['node1'], client.send(:discover_cluster_node_names)
+  end
+
+  def test_a_cluster_node_read_that_answers_nothing_wraps_to_no_nodes
+    client.define_singleton_method(:run_cmd) { |_cmd, **_opts| nil }
+
+    assert_equal [], client.send(:discover_cluster_node_names)
+  end
   # rubocop:enable Minitest/AssertTruthy, Minitest/RefuteFalse
 end

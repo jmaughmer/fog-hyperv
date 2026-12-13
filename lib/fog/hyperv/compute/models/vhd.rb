@@ -179,7 +179,7 @@ class Fog::Hyperv::Compute
       components = exact.split('\\')
       vmpath = components[0..-2].join '\\'
       answer = service.run_cmdlist(
-        [[build_removal_script(exact, vmpath, clean_folder: vm && components[-2] == vm.name), {}]],
+        [[build_removal_script(exact, vmpath, clean_folder: vm && components[-2].to_s.casecmp?(vm.name.to_s)), {}]],
         skip_json: true,
         target_computer: computer_name,
         retryable: false
@@ -255,7 +255,9 @@ class Fog::Hyperv::Compute
       new_attributes = (new_attributes || {}).dup
 
       new_attributes[:parent_path] = nil if new_attributes[:parent_path] == ''
-      new_attributes[:basename] = File.basename(new_attributes[:path].split('\\').last, '.*') if new_attributes[:path]
+      # An empty path is not a path: only a non-empty path derives a basename.
+      given = new_attributes[:path].to_s
+      new_attributes[:basename] = File.basename(given.split('\\').last, '.*') unless given.empty?
 
       super
     end

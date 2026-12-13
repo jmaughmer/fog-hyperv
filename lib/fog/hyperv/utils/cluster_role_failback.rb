@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'fog/json'
+
 module Fog
   module Hyperv
     module Utils
@@ -41,7 +43,8 @@ module Fog
                 if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
                 try {
                   $group.AutoFailbackType = #{wanted}
-                  $recheck = @(Get-ClusterGroup -Name $group.Name) | Select-Object -First 1
+                  # The re-read rides the machine id, never the name: -Name binds a bracketed name as a wildcard.
+                  $recheck = @(Get-ClusterGroup -VMId ([guid]'#{id}')) | Select-Object -First 1
                   $answer['actual'] = $recheck.AutoFailbackType
                   $answer['result'] = if ($null -ne $answer['actual'] -and $answer['actual'] -eq #{wanted}) { 'applied' } else { 'refused' }
                 } catch {

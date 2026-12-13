@@ -215,7 +215,20 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
                     'the add runs inside a try so a half-created adapter is still handled'
     assert_operator script.index('Add-VMNetworkAdapter @fogArgs'), :<, script.index('catch { $fogAddFail'),
                     'a raising add is remembered, not thrown past the verdict'
-    assert_operator script.index('& $fogApplyVlan $FogNew'), :<, script.index('& $fogApplyGuards $FogNew $false')
+    assert_includes script, "if ($FogOldName) { $fogArgs['Name'] = $FogOldName }",
+                    'the legacy adapter\'s name rides onto the synthetic one, so the machine\'s ' \
+                    'adapters keep the names the host knew them by'
+    assert_operator script.index("if ($FogOldName) { $fogArgs['Name'] = $FogOldName }"), :<,
+                    script.index('Add-VMNetworkAdapter @fogArgs'),
+                    'the name is placed before the add that consumes it'
+    # The carried writes ride the fresh re-read, not the possibly-stale
+    # -Passthru object: the same loop the legacy restore runs.
+    assert_operator script.index('$_.Id -eq $FogNew.Id'), :<, script.index('& $fogApplyVlan $fogFresh'),
+                    'the fresh read happens before the VLAN apply'
+    assert_operator script.index('& $fogApplyVlan $fogFresh'), :<, script.index('& $fogApplyGuards $fogFresh $false'),
+                    'VLAN then guards, in that order, on the fresh object'
+    assert_includes script, 'if ($fogTry -ge 3) { throw $fogApplyErr }',
+                    'the forward carry retry is bounded and its last error is not lost'
   end
 
   def test_the_verdict_verifies_every_vlan_shape_and_the_restore_fails_honestly
@@ -229,13 +242,16 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     refute_includes script, 'default {', 'no default branch: an unknown mode must not silently pass'
 
     assert_includes script, '$fogCarryErr = $null'
-    assert_operator script.index('& $fogApplyVlan $fogFresh'), :>,
-                    script.index('catch { $fogRestoreErr = $_.Exception.Message }'),
+    # The restore-side carry is the LAST occurrence: the forward carry in the
+    # add half rides the same variable names earlier in the script.
+    restore_carry = script.rindex('& $fogApplyVlan $fogFresh')
+
+    assert_operator restore_carry, :>, script.index('catch { $fogRestoreErr = $_.Exception.Message }'),
                     'the carry runs outside the re-add try: a failed carry is reported, not lost'
     assert_includes script, 'answered nothing for the legacy adapter',
                     'a re-add that answers nothing counts as a failed restore'
     assert_includes script, 'but its VLAN or security settings could not be re-applied'
-    assert_operator script.index('& $fogApplyVlan $fogFresh'), :<, script.index('& $fogApplyGuards $fogFresh $true')
+    assert_operator restore_carry, :<, script.index('& $fogApplyGuards $fogFresh $true')
   end
 
   def test_the_restore_re_reads_the_restored_adapter_before_the_carry
@@ -246,12 +262,16 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
     # failing carry must retry against another fresh read instead of giving up.
     assert_includes script, '$_.Id -eq $fogRestored.Id',
                     'the restore re-reads the adapter by Id instead of trusting the -Passthru object'
-    assert_operator script.index('$_.Id -eq $fogRestored.Id'), :<, script.index('& $fogApplyVlan $fogFresh'),
+    restore_reread = script.index('$_.Id -eq $fogRestored.Id')
+
+    assert_operator restore_reread, :<, script.index('& $fogApplyVlan $fogFresh', restore_reread),
                     'the fresh read happens before the VLAN apply'
     assert_includes script, 'if ($fogTry -ge 3) { break }',
                     'the carry retry is bounded: the restore loop cannot run away'
     refute_includes script, '& $fogApplyVlan $fogRestored',
                     'nothing re-applies through the possibly-stale -Passthru object'
+    assert_includes script, "if ($FogOldName) { $fogRA['Name'] = $FogOldName }",
+                    'the restored legacy adapter comes back with its own name'
   end
 
   def test_a_host_that_answers_no_row_is_refused_not_silently_nil

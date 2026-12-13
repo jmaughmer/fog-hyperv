@@ -34,9 +34,12 @@ module Fog
           if %w[. localhost].include? host
             endpoint = @hyperv_endpoint
           else
-            unless host.include?('.')
+            # The endpoint's own host rule — the same one validate_endpoint!
+            # applies: a bracketed IPv6 literal carries its own certificate identity.
+            bracketed_ip = host.start_with?('[') && host.end_with?(']')
+            unless host.include?('.') || bracketed_ip
               scheme = @hyperv_endpoint.nil? ? 'http' : URI.parse(@hyperv_endpoint).scheme.to_s
-              if scheme.casecmp('https').zero?
+              if scheme.casecmp('https').zero? && @hyperv_ssl_verify
                 raise Fog::Hyperv::Errors::InvalidHostInput,
                       "connection refuses #{host.inspect} on a TLS endpoint: an unqualified name carries no " \
                       'certificate subject and no Kerberos service principal that means what it says'
@@ -77,7 +80,8 @@ module Fog
 
           if URI.parse(endpoint).scheme.to_s.casecmp('https').zero?
             opts[:no_ssl_peer_verification] = true unless @hyperv_ssl_verify
-            opts[:ca_trust_path] = @hyperv_ca_trust_path if @hyperv_ca_trust_path
+            # A blank trust path is the system CA store: pass nothing, not an empty path.
+            opts[:ca_trust_path] = @hyperv_ca_trust_path unless @hyperv_ca_trust_path.to_s.empty?
             opts[:client_cert] = @hyperv_client_cert if @hyperv_client_cert
             opts[:client_key] = @hyperv_client_key if @hyperv_client_key
             opts[:key_pass] = @hyperv_key_pass if @hyperv_key_pass

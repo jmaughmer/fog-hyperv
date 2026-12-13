@@ -158,10 +158,12 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # The write is proven by a fresh read, not by the object that was pushed:
   # a property set can answer success and not stick (the Priority refusal was
   # only loud because it threw; a silent no-stick must not read as applied).
+  # The re-read rides the machine id, never the name: -Name binds a bracketed
+  # name as a wildcard pattern.
   def test_the_failback_script_proves_the_write_by_reading_it_back
     script = subject.build_failback_script(id: GUID, enabled: true)
 
-    assert_includes script, 'Get-ClusterGroup -Name $group.Name'
+    assert_includes script, "Get-ClusterGroup -VMId ([guid]'#{GUID}')"
     assert_includes script, "$answer['actual']"
     assert_includes script, 'applied'
     assert_includes script, 'refused'
@@ -177,14 +179,16 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_includes script, 'no-role'
   end
 
-  # The remote group name is only ever used remotely ($group.Name inside the
-  # script); nothing read from the cluster comes back through Ruby's
-  # interpolation on a later leg.
+  # The remote group name never rides a cmdlet's -Name leg at all: -Name
+  # interprets its value as a wildcard pattern, and a bracketed machine name
+  # (web[01]) matches nothing — or the wrong group — through it. The re-read
+  # rides the validated machine id instead.
   def test_the_failback_script_never_interpolates_remote_values_in_ruby
     script = subject.build_failback_script(id: GUID, enabled: true)
 
-    assert_includes script, '-Name $group.Name'
-    refute_includes script, "-Name '#{GUID}'"
+    refute_includes script, 'Get-ClusterGroup -Name'
+    assert_includes script, "Get-ClusterGroup -VMId ([guid]'#{GUID}')"
+    refute_includes script, '-Name $group.Name'
   end
 
   [nil, '', 'not-a-guid', '00000000-0000-0000-0000-000000000000'].each_with_index do |bad, i|

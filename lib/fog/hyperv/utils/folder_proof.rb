@@ -14,7 +14,9 @@ module Fog
         module_function
 
         # Existence and contents in one read; %<path>s is a single-quoted literal
-        # and names arrive '|'-joined because ';' is a legal NTFS filename.
+        # and names arrive '|'-joined because ';' is a legal NTFS filename. The walk
+        # is an explicit queue: -Recurse descends through child junctions, and a proof
+        # that walks through one never sees it to refuse it.
         FOLDER_PROOF_SCRIPT = <<~PS
           $fogPath = %<path>s
           if (-not (Test-Path -LiteralPath $fogPath -PathType Container)) { 'ABSENT' }
@@ -23,8 +25,19 @@ module Fog
             if ($fogRoot.Attributes -band [IO.FileAttributes]::ReparsePoint) { 'KEEP:REPARSE' }
             elseif ($fogRoot.Attributes -band [IO.FileAttributes]::Hidden) { 'KEEP:HIDDEN' }
             else {
-              $fogAll = @(Get-ChildItem -LiteralPath $fogPath -Force -Recurse)
-              if (@($fogAll | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0) { 'KEEP:NESTED-REPARSE' }
+              $fogQueue = New-Object System.Collections.Generic.Queue[string]
+              $fogQueue.Enqueue($fogPath)
+              $fogAll = New-Object System.Collections.ArrayList
+              $fogNested = $false
+              while (-not $fogNested -and $fogQueue.Count -gt 0) {
+                $fogCur = $fogQueue.Dequeue()
+                foreach ($fogEntry in [System.IO.DirectoryInfo]::new($fogCur).GetFileSystemInfos()) {
+                  if ($fogEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) { $fogNested = $true; break }
+                  $null = $fogAll.Add($fogEntry)
+                  if ($fogEntry -is [System.IO.DirectoryInfo]) { $fogQueue.Enqueue($fogEntry.FullName) }
+                }
+              }
+              if ($fogNested) { 'KEEP:NESTED-REPARSE' }
               else { 'NAMES:' + (($fogAll | ForEach-Object { $_.Name }) -join '|') }
             }
           }

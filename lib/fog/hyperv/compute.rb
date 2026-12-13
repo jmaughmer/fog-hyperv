@@ -243,6 +243,23 @@ module Fog::Hyperv
 
         number
       end
+
+      # Management routes first — the all-zero VMId is truthy and would dial Get-VM.
+      def nic_management_route?(vm_id:, management_os:)
+        management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
+      end
+
+      # The selector cmdlist the adapter requests resolve $NIC through.
+      def nic_selector_cmdlist(id:, vm_id:, management_os:)
+        if nic_management_route?(vm_id: vm_id, management_os: management_os)
+          [['$NIC = Get-VMNetworkAdapter', { _by_id: id, management_os: true }]]
+        else
+          [
+            ['$VM = Get-VM', { id: vm_id }],
+            ['$NIC = $VM | Get-VMNetworkAdapter', { _by_id: id }]
+          ]
+        end
+      end
     end
 
     # Mocked version of the provider for use in testing
