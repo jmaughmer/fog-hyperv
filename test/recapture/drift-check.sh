@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drift-check and re-record for the SCVMM mock fixtures (ADR 0003 §11.4).
+# Drift-check and re-record for the SCVMM mock fixtures.
 #
 #   bin/... recapture/drift-check.sh --fixture <name> [--check|--write]
 #

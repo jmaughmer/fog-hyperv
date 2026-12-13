@@ -249,7 +249,7 @@ class UnitPowershellAstTest < Minitest::Test
     assert_parses 'Scvmm.vm_lookup_snippet with a hostile id',
                   Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(id: "guid'with quote")
 
-    # The Phase 2 request surface: every composed script parses with the real
+    # The SCVMM request surface: every composed script parses with the real
     # parser. The recording client captures exactly what the wire receives —
     # the wrapped envelope around each request's body — so this is the shipped
     # composition, not a re-derivation of it.
@@ -331,7 +331,7 @@ class UnitPowershellAstTest < Minitest::Test
       ast_client.recorded_shells.clear
       call.call
 
-      assert_parses "the Phase 2 #{name} script", ast_client.recorded_shells.last[1]
+      assert_parses "the #{name} script", ast_client.recorded_shells.last[1]
     end
   end
 

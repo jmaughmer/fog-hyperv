@@ -51,7 +51,7 @@ class UnitScvmmDiskTest < Minitest::Test
     assert_includes script, '-Bus 0'
     assert_includes script, '-LUN 1'
     assert_includes script, '-IDE', 'the controller rides its switch — -ControllerType exists on no set'
-    assert_includes script, '-Dynamic', 'the disk-type switch is mandatory (Stage 0-measured)'
+    assert_includes script, '-Dynamic', 'the disk-type switch is mandatory'
     assert_includes script, '-VirtualHardDiskSizeMB 61440', 'the size rides MB, never bytes'
     assert_includes script, "-FileName 'mockvm1-disk2.vhdx'"
     assert_includes script, "-Path 'C:\\ClusterStorage\\Volume1\\VirtualHardDisks'"
@@ -79,9 +79,9 @@ class UnitScvmmDiskTest < Minitest::Test
     assert_equal 257_698_037_760, row[:size]
     assert_includes script, 'Expand-SCVirtualDiskDrive -VirtualDiskDrive $fogDisk -VirtualHardDiskSizeGB 240'
     refute_includes script, 'Resize-SCVirtualHardDisk',
-                    'the cmdlet does not exist on this surface (Stage 0-measured) — the expand verb replaces it'
+                    'the cmdlet does not exist on this surface — the expand verb replaces it'
     refute_includes script, '-VMMServer $script:FogVmmServer -VirtualDiskDrive',
-                    'the expand takes NO server parameter (measured)'
+                    'the expand takes NO server parameter'
     assert_includes script, '$fogDisk.VirtualHardDisk.Size -ge 257698037760',
                     'the shrink guard reads the drive\'s own join before the write'
   end

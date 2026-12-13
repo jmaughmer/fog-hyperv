@@ -150,6 +150,58 @@ cluster fixtures other than `get_cluster.json`/`get_cluster_node.json` were writ
 from cmdlet documentation, not captured from a real cluster: see
 `lib/fog/hyperv/compute/requests/mock_files/README.md` for which is which.
 
+## SCVMM management mode
+
+A fleet managed through System Center Virtual Machine Manager is managed
+through the VMM server, not through each host's Hyper-V cmdlets:
+`hyperv_management_mode: :scvmm` points the same client at the
+VirtualMachineManager module's cmdlets.
+
+```ruby
+compute = Fog::Compute.new(
+  provider: :hyperv,
+  hyperv_endpoint: 'https://vmm.example.com:5986/wsman',
+  hyperv_username: 'foreman@EXAMPLE.COM',
+  hyperv_password: 'password',
+  hyperv_management_mode: :scvmm,
+  hyperv_scvmm_server: 'vmm.example.com',
+  hyperv_scvmm_port: 8100
+)
+```
+
+* `hyperv_management_mode` takes `:direct` (the default — the Hyper-V cmdlets
+  above) or `:scvmm`.
+* `hyperv_scvmm_server` defaults to **localhost**: the posture is to build the
+  client on the VMM server itself, where a localhost VMM connection avoids the
+  Kerberos double-hop a remote one would pay. A named value is validated, never
+  repaired.
+* `hyperv_scvmm_port` defaults to 8100, the VMM service's own number, and must
+  be a whole number.
+
+The WinRM endpoint, transport, and timeout options are the same as direct mode —
+the VMM server IS the endpoint. A machine carries two identities here: its
+Hyper-V `VMId` and its SCVMM `ID`. A named filter matches either, and a machine
+still being placed answers a null `VMId` until placement completes. The
+surface:
+
+* Reads: `get_scvmm_server_info`, `get_scvmm_fabric` (clouds, host groups,
+  networks, subnets, logical networks and switches, port classifications, IP
+  and MAC pools, templates, guest OS profiles), `get_scvmm_vm`,
+  `get_scvmm_vm_display_summary`, `get_scvmm_job`, `get_scvmm_vm_states`,
+  `get_scvmm_vm_network_adapters`, and `get_scvmm_vm_checkpoints`.
+* Lifecycle: `new_scvmm_vm` (a template or a blank machine; a blank path
+  places the machine on the rated host's volume), `finish_scvmm_vm` (the
+  idempotent post-create finisher: adapter settling, static MACs, VLANs, IP
+  grants, cloud assignment, settings, start), `set_scvmm_vm`, `refresh_scvmm_vm`,
+  `remove_scvmm_vm`, and the power verbs.
+* NICs and disks: the adapter add/set/remove/convert verbs, the IP and MAC
+  grant/revoke verbs, and the disk add/remove/expand verbs.
+
+Honesty notes ride along: the fabric projection casts its enums to their
+names, adapter rows carry theirs as raw integers, and the mocked SCVMM
+fixtures are drift-checked against a live server where they were captured and
+documented otherwise — see the fixtures' README for which is which.
+
 ## Troubleshooting
 
 If you're getting `WinRM::AuthorizationErrors` from the negotiate transport

@@ -1,4 +1,4 @@
-# READ-ONLY server-info re-record for the SCVMM mock fixture (ADR 0003 §11.4).
+# READ-ONLY server-info re-record for the SCVMM mock fixture.
 #
 # Replicates Fog::Hyperv::Utils::Scvmm.server_info_body — the cached VMM
 # connection's identity, which IS the SCVMM-mode connection probe (the SCVMM

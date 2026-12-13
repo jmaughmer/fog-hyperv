@@ -176,12 +176,12 @@ class UnitMockParityTest < Minitest::Test
     assert_predicate client, :supports_clusters?, 'the SCVMM cluster probe reads the fabric fixture'
   end
 
-  # The Phase 2 request surface answers from fixtures with no machine behind
+  # The SCVMM request surface answers from fixtures with no machine behind
   # the client: the D3 lookup by either GUID (the async-window row's null VMId
-  # resolves through ID only — the live-captured stored-machine shape, ADR
-  # 0003 §11.4(b)), the compound show, the create handoff shape, every
+  # resolves through ID only — the live-captured stored-machine shape), the
+  # compound show, the create handoff shape, every
   # power/edit/refresh verb, the job read, and the NIC/pool/disk rows.
-  def test_the_mocked_scvmm_client_answers_the_phase_two_request_surface
+  def test_the_mocked_scvmm_client_answers_the_scvmm_request_surface
     client = scvmm_mock_client
     vm_id = 'ba2418aa-be76-5232-b80c-9a7fa236b877'
     stored_id = 'af5434f4-57e6-5481-82c0-7429c5fb7690'
@@ -216,7 +216,7 @@ class UnitMockParityTest < Minitest::Test
 
     assert_equal '4eb3fb71-ad27-54dd-8c5b-72521e8a77a4',
                  client.add_scvmm_vm_network_adapter(id: vm_id)[:id]
-    assert_equal '00-15-5D-B4-DC-01',
+    assert_equal '00-15-5D-01-02-03',
                  client.grant_scvmm_mac_address(id: vm_id, network_adapter_id: 'nic', mac_address_pool: 'pool')[:mac_address]
     assert_equal '192.0.2.55',
                  client.grant_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic', ip_address_pool: 'pool'),

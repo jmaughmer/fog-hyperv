@@ -1,4 +1,4 @@
-# NIC-add re-record for the SCVMM mock fixture (ADR 0003 11.4(b)).
+# NIC-add re-record for the SCVMM mock fixture.
 #
 # Replicates Fog::Hyperv::Compute::Real#add_scvmm_vm_network_adapter for the
 # measured-landable shape -- the D3 lookup, the VM-network object resolution
@@ -13,7 +13,7 @@
 # wire the product's no-LS add rides (battery leg 2c: lands clean, adapter +1;
 # the with-LS add is refused before any wire, so no LS parameter rides here,
 # and the lab carries no VM subnet to bind). It rides the PRODUCT's WinRM
-# channel -- the agent channel's adapter surface hangs (evidence 25/33).
+# channel -- the agent channel's adapter surface hangs.
 # Keep the composition in sync with
 #   lib/fog/hyperv/utils/scvmm.rb (SCVMM_ADAPTER_FIELDS, NIC_OBJECT_REFS,
 #     require_vm_snippet, nic_object_resolutions, nic_param_parts)

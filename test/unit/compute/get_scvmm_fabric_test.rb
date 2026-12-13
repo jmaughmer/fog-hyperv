@@ -87,7 +87,7 @@ class UnitGetScvmmFabricTest < Minitest::Test
     @client.get_scvmm_fabric(sections: %i[mac_pools])
     script = script_of(@client.recorded_shells.first)
 
-    # The pool's HostGroups is the live-verified property (measured); the raw
+    # The pool's HostGroups is the live-verified property; the raw
     # HostGroupIds name the object does not carry would degrade to a phantom.
     assert_includes script,
                     "@{n='HostGroupIds';e={@($_.HostGroups | Where-Object { $null -ne $_ } | " \

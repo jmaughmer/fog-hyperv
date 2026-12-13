@@ -1,4 +1,4 @@
-# Display-summary re-record for the SCVMM mock fixture (ADR 0003 11.4(b)).
+# Display-summary re-record for the SCVMM mock fixture.
 #
 # Replicates Fog::Hyperv::Compute::Real#scvmm_display_summary_body exactly --
 # the D3 lookup (require_vm_snippet), the checkpoint count, and the four child
@@ -16,7 +16,7 @@
 # or SCVMM ID -- the D3 lookup answers either). This profile reads adapter and
 # checkpoint children, so it rides the PRODUCT's WinRM channel -- the
 # display-summary's own composition over Get-SCVMMServer -ComputerName
-# localhost (evidence 25/33: the agent channel's adapter enumeration hangs).
+# localhost (the agent channel's adapter enumeration hangs).
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Import-Module '__SCVMM_MODULE__' -ErrorAction Stop | Out-Null

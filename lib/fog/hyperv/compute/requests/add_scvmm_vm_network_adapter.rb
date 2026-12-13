@@ -25,7 +25,7 @@ class Fog::Hyperv::Compute
         #{scvmm.nic_object_resolutions({ vm_network: vm_network, vm_subnet: vm_subnet,
                                          logical_network: logical_network,
                                          port_classification: port_classification })}
-        $fogNic = New-SCVirtualNetworkAdapter -VM $fogVM#{" #{parts.join(' ')}" unless parts.empty?}
+        $fogNic = New-SCVirtualNetworkAdapter -VM $fogVM #{parts.join(' ')}
         $fogOut = [PSCustomObject]@{ network_adapter = $fogNic | Select-Object #{scvmm::SCVMM_ADAPTER_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS

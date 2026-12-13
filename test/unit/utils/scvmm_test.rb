@@ -331,7 +331,7 @@ class UnitScvmmTest < Minitest::Test
     assert_includes error.message, 'VMM refused'
   end
 
-  # --- the Phase 2 seam: the D3 row mapper, the miss sentinels, the fragments ----
+  # --- the SCVMM seam: the D3 row mapper, the miss sentinels, the fragments ----
 
   def test_the_row_mapper_answers_the_models_attribute_names
     row = Scvmm.vm_row(

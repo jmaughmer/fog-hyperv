@@ -1,4 +1,4 @@
-# VM listing re-record for the SCVMM mock fixture (ADR 0003 11.4(b)).
+# VM listing re-record for the SCVMM mock fixture.
 #
 # Replicates Fog::Hyperv::Compute::Real#scvmm_vm_listing_body exactly -- the
 # same Get-SCVirtualMachine, the same SCVMM_VM_FIELDS projection (including the

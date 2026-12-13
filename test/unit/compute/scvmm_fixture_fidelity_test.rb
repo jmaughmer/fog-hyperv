@@ -4,8 +4,8 @@ require 'test_helper'
 require 'json'
 require 'fog/hyperv/utils/scvmm'
 
-# The live-captured SCVMM fixtures are the mock's source of truth (ADR 0003
-# §11.4). test/recapture/ guards their wire shape against the server; this guards
+# The live-captured SCVMM fixtures are the mock's source of truth.
+# test/recapture/ guards their wire shape against the server; this guards
 # the committed files themselves — well-formed, contract-shaped, and carrying no
 # real lab identifier — with no lab in sight, so a stale or leaked fixture fails
 # here before it can ride a green suite run.
@@ -14,8 +14,8 @@ class UnitScvmmFixtureFidelityTest < Minitest::Test
     '../../../lib/fog/hyperv/compute/requests/mock_files', __dir__
   ).freeze
 
-  # The fixtures re-recorded from the live lab (the fabric pair, §11.4(a), and
-  # the VM-level quartet through the scratch-VM lifecycle, §11.4(b)).
+  # The fixtures re-recorded from the live lab (the fabric pair and the
+  # VM-level quartet through the scratch-VM lifecycle).
   CAPTURED_FIXTURES = %w[
     get_scvmm_fabric.json get_scvmm_server_info.json
     get_scvmm_vm.json get_scvmm_vm_display_summary.json
@@ -47,7 +47,9 @@ class UnitScvmmFixtureFidelityTest < Minitest::Test
 
     assert_equal %w[capacity cluster_name free_space name], csv.keys.sort
     assert_match(/\A[A-Za-z]:\\ClusterStorage\\/, csv['name'])
-    assert_kind_of Integer, fabric['clusters'].first['VirtualizationPlatform']
+    # The projection [string]-casts the cluster enum, so the wire answers its
+    # NAME, not the raw integer.
+    assert_kind_of String, fabric['clusters'].first['VirtualizationPlatform']
   end
 
   # The listing fixture carries the one scratch machine at its two measured

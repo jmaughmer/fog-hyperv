@@ -87,7 +87,7 @@ module Fog
         # for the client's own fallback to ask. An endpoint that cannot be keyed
         # (blank or unparseable) bypasses the store and simply answers.
         def shared_host_identity(fqdn)
-          base = endpoint_cache_key(include_auth: true)
+          base = endpoint_cache_key
           if base.nil?
             names = discover_host_names(fqdn)
             return names.compact.any? ? names : nil
@@ -103,19 +103,17 @@ module Fog
           entry[:names]
         end
 
-        # The cache identity of THIS client: scheme://host:port, plus — when asked —
-        # a digest of every auth/transport ivar the connection is built from. Two
-        # clients that would open different connections must never share one entry;
-        # the material is digested so no secret rides a cache key.
-        def endpoint_cache_key(include_auth: false)
+        # The cache identity of THIS client: scheme://host:port plus a digest
+        # of every auth/transport ivar the connection is built from. Two
+        # clients that would open different connections must never share one
+        # entry; the material is digested so no secret rides a cache key.
+        def endpoint_cache_key
           return nil if @hyperv_endpoint.to_s.strip.empty?
 
           uri = URI.parse(@hyperv_endpoint.to_s)
           return nil if uri.host.to_s.empty?
 
           base = "#{uri.scheme.to_s.downcase}://#{uri.host.downcase}:#{uri.port}"
-          return base unless include_auth
-
           material = [
             @hyperv_username, @hyperv_password, @hyperv_ssl_verify, @hyperv_ca_trust_path,
             @hyperv_transport, @hyperv_realm, @hyperv_service,

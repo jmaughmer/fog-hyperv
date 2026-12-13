@@ -263,7 +263,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     # VMHost set mandates -LogicalSwitch and NREs on a missing one).
     assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -JobGroup'
     refute_includes script, 'IPv4AddressPool',
-                    'the JobGroup set has no pool parameter (measured): the pool rides the post-create grant'
+                    'the JobGroup set has no pool parameter: the pool rides the post-create grant'
     assert_includes script, '$fogNicNetwork = Get-SCVMNetwork',
                     'the typed fabric ref resolves to a live object before composing'
     assert_includes script, '-VMNetwork $fogNicNetwork'
@@ -279,7 +279,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '-RunAsynchronously'
     assert_includes script, "-JobVariable 'fogJob'"
     refute_includes script, 'Start-Sleep', 'the create answers immediately — no in-window wait'
-    refute_includes script, '$fogJob.Status', 'an in-window job-status read kills the process (measured)'
+    refute_includes script, '$fogJob.Status', 'an in-window job-status read kills the process'
     refute_includes script, 'Get-SCJob', 'the job wait belongs to the plugin handoff'
     assert_includes script, 'completed = $false'
     assert_includes script, "-Name 'mockvm2'", 'the final read falls back to the guarded name'
@@ -573,7 +573,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     # does — the preamble's own `-Name VirtualMachineManager` is not the
     # edit's, so the assertion is the line, not a bare substring. The write
     # captures the returned object; the mutating verbs carry no
-    # -VMMServer (measured); the line proves it.
+    # -VMMServer; the line proves it.
     assert_includes script, '$fogSet = Set-SCVirtualMachine -VM $fogVM -MemoryMB 8192'
     refute_includes script, '-Description'
   end
@@ -693,7 +693,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_equal 'Completed', job[:status]
   end
 
-  # The failed-job details ride the Stage 0-measured ErrorInfo shape — the
+  # The failed-job details ride the ErrorInfo shape — the
   # fields the live failed-job sample actually carried; the always-EMPTY ones
   # never ride. A missing or throwing field answers null, never a crash.
   def test_the_job_read_surfaces_the_measured_error_details

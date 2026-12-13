@@ -13,7 +13,11 @@ Gem::Specification.new do |spec|
   spec.homepage      = 'https://gitlab.liu.se/ITI/fog-hyperv'
   spec.license       = 'MIT'
 
-  spec.files         = Dir['lib/**/*'] + %w[LICENSE README.md]
+  # The mock fixtures ship (the Mock reads them); the fixtures' own README is
+  # repo documentation, not gem content.
+  spec.files         = (Dir['lib/**/*'] -
+                        Dir['lib/fog/hyperv/compute/requests/mock_files/README.md']) +
+                       %w[LICENSE README.md]
   spec.require_paths = ['lib']
 
   spec.metadata['rubygems_mfa_required'] = 'true'

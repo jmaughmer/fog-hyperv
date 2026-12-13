@@ -11,7 +11,7 @@ require 'fog/hyperv/compute/models/network_adapter'
 # fixtures, the SCVMM ones never fire). The mock client stands in with no
 # machine behind it, exactly like the production mock.
 #
-# The fixture constants are the LIVE-CAPTURED values (ADR 0003 §11.4(b)): the
+# The fixture constants are the LIVE-CAPTURED values: the
 # listing fixture carries the one machine at its two measured identity states —
 # the D3 async-window row (VMId null, pre-placement) first, the placed row
 # second — so the SCVMM ID is the machine's identity at both states, and the
@@ -114,7 +114,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
   # The kwarg ledger for the model's SCVMM NIC create/update: records exactly
   # the keywords the model forwards to the ADD/SET verbs. The production mock's
   # **_args swallows any keyword, so a keyword outside the verb's signature
-  # is invisible there — and an ArgumentError on the Real path (the §11.7
+  # is invisible there — and an ArgumentError on the Real path
   # capstone's orphan: the model forwarded logical_switch: after the verb's
   # signature lost it). The guards below pin the forwarded keys against each
   # verb's own signature, introspected — not restated.

@@ -14,7 +14,7 @@ import json
 import sys
 
 # Counters that change on every refresh and carry no wire-shape meaning. The
-# §11.4(b) additions are the VM-level identities: every scratch machine draws
+# The VM-level additions carry the identities: every scratch machine draws
 # fresh GUIDs, so a VM fixture's GUID placeholders can never be stable across
 # re-records — the check compares the wire SHAPE (fields, types, {}, the array
 # shapes, the enums), while the committed fixture keeps the cross-references

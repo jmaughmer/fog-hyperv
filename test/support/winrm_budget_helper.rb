@@ -35,7 +35,7 @@ module WinRmBudgetHelper
   #   SCVMM server probe                 = 1 shell (no per-section fan-out)
   #   SCVMM fabric cold read             = 1 shell (all 15 sections in ONE script)
   #   SCVMM fabric warm read             = 0 shells — the PLUGIN's fabric cache
-  #     (ShortLivedCache, Phase 3) answers the warm read; fog re-reads cold by
+  #     (ShortLivedCache) answers the warm read; fog re-reads cold by
   #     design, so this ceiling is consumed on the plugin side like
   #     available_storage_domains_warm above.
   #   SCVMM vm listing/lookup/show       = 1 shell each (no per-node fan-out)

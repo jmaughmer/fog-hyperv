@@ -257,7 +257,7 @@ class Fog::Hyperv::Compute
         # nothing to iterate and no row to mirror.
         next unless associations.key?(assoc) && associations[assoc].respond_to?(:select)
 
-        associations[assoc].select do |obj|
+        associations[assoc].each do |obj|
           obj.computer_name = computer_name if obj.respond_to?(:computer_name=)
           obj.vm_id = id if obj.respond_to?(:vm_id=)
 

@@ -1,4 +1,4 @@
-# NIC-set re-record for the SCVMM mock fixture (ADR 0003 11.4(b)).
+# NIC-set re-record for the SCVMM mock fixture.
 #
 # Replicates Fog::Hyperv::Compute::Real#set_scvmm_vm_network_adapter for the
 # measured-benign shape -- the D3 lookup, the adapter resolution inside it
@@ -12,7 +12,7 @@
 #
 # This is a WRITE verb against the scratch VM's own adapter set. It rides the
 # PRODUCT's WinRM channel -- the agent channel's adapter surface hangs
-# (evidence 25/33). Keep the composition in sync with
+#. Keep the composition in sync with
 #   lib/fog/hyperv/utils/scvmm.rb (SCVMM_ADAPTER_FIELDS, NIC_OBJECT_REFS,
 #     require_vm_snippet, require_adapter_snippet, nic_object_resolutions,
 #     nic_param_parts)

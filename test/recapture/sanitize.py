@@ -20,7 +20,7 @@ Two properties make this the anchor of the drift check:
   path, a dotted name) and by FIELD ROLE, never by their lab values, so this
   file carries no domain, host, or cluster name and stays safe to commit.
 
-The VM-level modes (the §11.4(b) fixtures) trim the wire answer to the shape
+The VM-level modes trim the wire answer to the shape
 ``handle_mock_response`` reads — the listing's ``vms`` rows, the NIC verbs'
 ``network_adapter`` row, the display summary's whole compound object — and run
 two passes: the first primes the identifier cache (a path component is a
@@ -175,7 +175,7 @@ def _is_section(key):
 
 
 def _vm_modes(kind):
-    """The §11.4(b) modes: (root section, trim). The trim takes the wire
+    """The VM-level modes: (root section, trim). The trim takes the wire
     answer down to the shape handle_mock_response reads."""
     return {
         'vm_listing': ('vm', lambda data: data.get('vms', data)),

@@ -10,7 +10,7 @@
       "Name": "cluster-1.example.com",
       "Description": "",
       "Status": null,
-      "VirtualizationPlatform": 2
+      "VirtualizationPlatform": "HyperV"
     }
   ],
   "hosts": [
@@ -106,21 +106,17 @@
       "ID": "5ce02810-ee27-5ba8-823b-016de2e1469b",
       "Name": "vm-network-1",
       "Description": "",
-      "IsolationType": 0,
       "LogicalNetworkId": null,
       "LogicalNetworkName": null,
-      "CAIPAddressPoolType": null,
-      "PAIPAddressPoolType": null
+      "IsolationType": "NoIsolation"
     },
     {
       "ID": "20768f1b-96ed-5e69-afc5-f9d1ef6f9881",
       "Name": "vm-network-2",
       "Description": "",
-      "IsolationType": 0,
       "LogicalNetworkId": null,
       "LogicalNetworkName": null,
-      "CAIPAddressPoolType": null,
-      "PAIPAddressPoolType": null
+      "IsolationType": "NoIsolation"
     }
   ],
   "vm_subnets": [],
@@ -129,9 +125,7 @@
       "ID": "a5895f2b-6f98-5423-bc37-33793c67ca2e",
       "Name": "logical-switch-1",
       "Description": "logical-switch description",
-      "EnableSriov": false,
-      "PortClassificationIds": null,
-      "HostIds": null
+      "EnableSriov": false
     }
   ],
   "port_classifications": [
@@ -193,7 +187,7 @@
       "MACAddressRangeStart": "71:0F:F2:D2:56:3B",
       "MACAddressRangeEnd": "B8:E9:F1:66:3A:E3",
       "AvailableAddresses": 65536,
-      "HostGroupIds": null
+      "HostGroupIds": "6ead339d-0bd9-5b14-9f25-22ad5aac50b4"
     },
     {
       "ID": "01afe3a2-d434-5496-94e0-a551e5b7070c",
@@ -201,7 +195,7 @@
       "MACAddressRangeStart": "08:0B:8C:C4:BB:67",
       "MACAddressRangeEnd": "31:0B:E2:8D:24:FE",
       "AvailableAddresses": 4194304,
-      "HostGroupIds": null
+      "HostGroupIds": "02906357-9e1c-56f1-8114-b7b132d97e70"
     },
     {
       "ID": "e4410f7d-76f7-5766-8bb7-9537220fcb8b",
@@ -209,7 +203,7 @@
       "MACAddressRangeStart": "4B:32:4C:2C:0D:8E",
       "MACAddressRangeEnd": "C2:E2:1F:3A:EE:7F",
       "AvailableAddresses": 3998720,
-      "HostGroupIds": null
+      "HostGroupIds": "02906357-9e1c-56f1-8114-b7b132d97e70"
     }
   ],
   "ip_pools": [],
@@ -219,10 +213,10 @@
       "Name": "template-1",
       "Description": null,
       "Generation": 2,
-      "OperatingSystem": "template-2",
       "CPUCount": 2,
       "DynamicMemoryEnabled": false,
-      "IsHighlyAvailable": true
+      "IsHighlyAvailable": true,
+      "OperatingSystem": "Unknown"
     }
   ],
   "hardware_profiles": [],

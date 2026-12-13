@@ -48,8 +48,8 @@ class UnitScvmmNicPoolTest < Minitest::Test
 
     row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_nic_requests]) do
       @client.add_scvmm_vm_network_adapter(
-        id: VM_ID, vm_network: 'lab-vlan-network', vm_subnet: 'lab-subnet-0',
-        port_classification: 'lab-port-classification', vlans_enabled: true, vlan_id: 100
+        id: VM_ID, vm_network: 'mock-vlan-network', vm_subnet: 'mock-subnet-0',
+        port_classification: 'mock-port-classification', vlans_enabled: true, vlan_id: 100
       )
     end
 
@@ -65,7 +65,7 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert_includes script, '-VMNetwork $fogNicNetwork'
     assert_includes script, '$fogNicSubnet = Get-SCVMSubnet'
     assert_includes script, '-VMSubnet $fogNicSubnet'
-    assert_includes script, "Fog-ScvmmSentinel 'FOG_SCVMM_NOT_FOUND' 'no VM network matches lab-vlan-network'",
+    assert_includes script, "Fog-ScvmmSentinel 'FOG_SCVMM_NOT_FOUND' 'no VM network matches mock-vlan-network'",
                     'the miss sentinel is ONE single-quoted literal — a hostile ref never rides a subexpression'
     assert_includes script, '-VLanEnabled $true'
     assert_includes script, '-VLanID 100 -Synthetic',
@@ -77,11 +77,11 @@ class UnitScvmmNicPoolTest < Minitest::Test
   def test_the_add_verb_never_carries_a_logical_switch
     answer(adapter_json)
 
-    @client.add_scvmm_vm_network_adapter(id: VM_ID, vm_network: 'lab-vlan-network')
+    @client.add_scvmm_vm_network_adapter(id: VM_ID, vm_network: 'mock-vlan-network')
     script = last_script
 
     refute_includes script, '-LogicalSwitch',
-                    'no parameter set binds a machine with a logical switch (measured)'
+                    'no parameter set binds a machine with a logical switch'
     refute_includes script, 'Get-SCLogicalSwitch'
     refute_includes script, '-LogicalNetwork'
   end
@@ -120,11 +120,11 @@ class UnitScvmmNicPoolTest < Minitest::Test
     answer(adapter_json(mac: '00-16-D3-CC-00-1A', type: 'Static'))
 
     @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID,
-                                         vm_network: 'lab-vlan-network')
+                                         vm_network: 'mock-vlan-network')
     script = last_script
 
     refute_includes script, '-LogicalSwitch',
-                    'Set-SCVirtualNetworkAdapter carries no logical-switch parameter (measured)'
+                    'Set-SCVirtualNetworkAdapter carries no logical-switch parameter'
     refute_includes script, 'Get-SCLogicalSwitch', 'an unbindable ref resolves nothing on the edit path'
   end
 

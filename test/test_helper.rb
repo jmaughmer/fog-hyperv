@@ -5,9 +5,9 @@
 # minitest/rails_plugin.rb) minitest's own scan loads at Minitest.run — and
 # that file requires active_support, so every run on this runner carried the
 # full Rails test surface. The gemspec's deps ship no ActiveSupport, and a
-# Rails extension in the gem is invisible in that environment (ADR 0003
-# §11.7's P1 finding: a .presence revert stayed green on the harness and bit
-# only in the §11.3 clean bundle). minitest's documented switch turns the
+# Rails extension in the gem is invisible in that environment (a real
+# finding: a .presence revert stayed green on the harness and bit only in the
+# clean bundle). minitest's documented switch turns the
 # scan off (Minitest.run honors it); the gem ships no plugins of its own —
 # the reporters below wire through Minitest::Reporters.use! and the suite's
 # own registered plugin, not the runner's gems.
@@ -40,7 +40,7 @@ if ENV['COVERAGE']
     add_filter '/test/'
   end
 
-  # The SCVMM seam's coverage floor (ADR 0003 §11.5): the threshold is the
+  # The SCVMM seam's coverage floor: the threshold is the
   # measured floor rounded down to the nearest 5, so the gate cannot regress.
   # It applies to full-suite runs; a --name-filtered run measures a slice and
   # is not the gate.

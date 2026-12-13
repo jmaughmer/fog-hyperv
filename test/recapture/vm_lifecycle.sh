@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The §11.4(b) scratch-VM lifecycle: create → capture → remove (ADR 0003 §11.4).
+# The scratch-VM lifecycle: create → capture → remove.
 #
 #   test/recapture/vm_lifecycle.sh [--fixture <name>] [--check|--write]
 #
@@ -29,7 +29,7 @@
 # canonicalize → diff spine is the one drift-check.sh runs (sanitize.py +
 # canon.py, reused unchanged).
 #
-# Channels (measured, evidence 25/33): the adapter and checkpoint surface HANGS
+# Channels (live-verified): the adapter and checkpoint surface HANGS
 # over the guest-agent channel, so the captures ride the PRODUCT's WinRM
 # channel — the display-summary's own composition over
 # Get-SCVMMServer -ComputerName localhost — which is also the channel fog's
@@ -290,7 +290,7 @@ capture() { # capture <name> <profile-basename> <timeout-s> [PLACEHOLDER VALUE].
 }
 
 # --- 0. baseline reads -----------------------------------------------------------
-log "=== §11.4(b) lifecycle — tag $TAG ==="
+log "=== scratch-VM lifecycle — tag $TAG ==="
 FABRIC_BEFORE=$(api "$FORMAN_API/v2/compute_resources/$CR_ID/scvmm_fabric")
 jq -r '.fabric.mac_pools[]? | "  mac-pool available before: " + (.available_addresses|tostring)' <<<"$FABRIC_BEFORE"
 VMNET_ID=$(jq -r --arg n "$SCVMM_VM_NETWORK" '.fabric.vm_networks[]? | select(.name == $n) | .id // empty' <<<"$FABRIC_BEFORE")
