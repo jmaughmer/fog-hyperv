@@ -140,6 +140,7 @@ module Fog
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
       autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)
       autoload :Scvmm, File.expand_path('hyperv/utils/scvmm', __dir__)
+      autoload :ScvmmMac, File.expand_path('hyperv/utils/scvmm_mac', __dir__)
       autoload :SharedCache, File.expand_path('hyperv/utils/shared_cache', __dir__)
       autoload :VhdChildGuard, File.expand_path('hyperv/utils/vhd_child_guard', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)

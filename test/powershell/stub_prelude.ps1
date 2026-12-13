@@ -56,7 +56,7 @@ function Get-SCVirtualMachine {
   Fog-StubRows 'Get-SCVirtualMachine'
 }
 function Get-SCVirtualNetworkAdapter {
-  [CmdletBinding()] param($VM, $VMMServer)
+  [CmdletBinding()] param($VM, $VMMServer, [switch]$All)
   Fog-StubRecord 'Get-SCVirtualNetworkAdapter' $PSBoundParameters
   Fog-StubRows 'Get-SCVirtualNetworkAdapter'
 }
@@ -129,6 +129,24 @@ function Get-SCVMHostRating {
   [CmdletBinding()] param($VMMServer, $VMHost, $VMTemplate, $DiskSpaceGB, $VMName)
   Fog-StubRecord 'Get-SCVMHostRating' $PSBoundParameters
   Fog-StubRows 'Get-SCVMHostRating'
+}
+
+# The static-MAC machinery: the pool resolves, its grant rows seed the taken
+# set, and the grant verb binds the pool, the adapter, and (when named) the
+# exact address.
+function Get-SCMACAddressPool {
+  [CmdletBinding()] param($VMMServer)
+  Fog-StubRecord 'Get-SCMACAddressPool' $PSBoundParameters
+  Fog-StubRows 'Get-SCMACAddressPool'
+}
+function Get-SCMACAddress {
+  [CmdletBinding()] param($VMMServer, $MACAddressPool)
+  Fog-StubRecord 'Get-SCMACAddress' $PSBoundParameters
+  Fog-StubRows 'Get-SCMACAddress'
+}
+function Grant-SCMACAddress {
+  [CmdletBinding()] param($MACAddressPool, $VirtualNetworkAdapter, $MACAddress)
+  Fog-StubRecord 'Grant-SCMACAddress' $PSBoundParameters
 }
 
 # The mutating verbs: every binding recorded, so the test reads which

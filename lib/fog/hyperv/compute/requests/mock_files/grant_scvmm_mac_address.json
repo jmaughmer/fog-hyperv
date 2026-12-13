@@ -10,7 +10,7 @@
   "LogicalSwitchName": "lab-logical-switch",
   "PortClassificationId": "29d0e1f2-a3b4-4c5d-6e7f-8091a2b3c4d5",
   "PortClassificationName": "lab-port-classification",
-  "MACAddress": "00-15-5D-B4-DC-00-FF",
+  "MACAddress": "00-15-5D-B4-DC-01",
   "MACAddressType": "Static",
   "MACAddressPoolId": "3ae1f2a3-b4c5-4d6e-7f80-91a2b3c4d5e6",
   "IPV4AddressPoolId": null,

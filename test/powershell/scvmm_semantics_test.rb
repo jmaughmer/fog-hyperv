@@ -9,6 +9,7 @@ require 'fog/hyperv/compute/requests/remove_scvmm_vm'
 require 'fog/hyperv/compute/requests/new_scvmm_vm'
 require 'fog/hyperv/compute/requests/get_scvmm_job'
 require 'fog/hyperv/compute/requests/revoke_scvmm_ip_address'
+require 'fog/hyperv/compute/requests/grant_scvmm_mac_address'
 require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require_relative '../support/recording_client'
@@ -28,6 +29,9 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
   VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
   SCVMM_ID = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
   ADAPTER_ID = '3a4b5c6d-7e8f-4091-a2b3-c4d5e6f70819'
+  # The picker's fixture range: 256 addresses inside one OUI block.
+  PICK_RANGE_START = 0x00155D000000
+  PICK_RANGE_END = 0x00155D0000FF
 
   def setup
     skip 'pwsh absent — the PowerShell semantics harness runs where pwsh exists' unless PWSH
@@ -209,6 +213,115 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       # answer lets the rating tests reach the pre-step.
       'Get-SCVirtualMachine' => []
     }
+  end
+
+  # ---- the D6 static-MAC picker (the taken-set class) -------------------------
+
+  # The picker executes under pwsh here: the range arithmetic, the taken-set
+  # normalization (hyphen, colon, bare-hex grant rows and a live adapter), the
+  # two-NIC non-collision, and the determinism all run for real — the unit
+  # string gates only prove the fragments SHIP.
+  def test_two_pool_nics_pick_distinct_macs_and_avoid_every_taken_form
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           network_adapters: [{ mac_address_pool: 'pool-1' }, { mac_address_pool: 'pool-1' }],
+                           avoid_macs: ['00-15-5D-00-00-01'])
+    end
+    fixtures = {
+      'Get-SCVirtualMachine' => [],
+      'Get-SCMACAddressPool' => [{ 'Id' => 'pool-id-1', 'Name' => 'pool-1',
+                                   'MACAddressRangeStart' => '00:15:5D:00:00:00',
+                                   'MACAddressRangeEnd' => '00:15:5D:00:00:FF' }],
+      # The taken set must swallow every separator form: a hyphenated grant
+      # row, a bare-hex grant row, and a colon-form live adapter.
+      'Get-SCMACAddress' => [{ 'Address' => '00-15-5D-00-00-05' }, { 'MACAddress' => '00155D000006' }],
+      'Get-SCVirtualNetworkAdapter' => [{ 'MACAddress' => '00:15:5D:00:00:07' }]
+    }
+    chosen = answer(execute(script, fixtures))[:chosen_macs]
+    macs = chosen.map { |row| row[:mac_address] }
+
+    assert_equal [0, 1], chosen.map { |row| row[:index] }, 'each pick reports its NIC index'
+    assert_equal macs.uniq.size, macs.size, 'the second NIC never collides with the first'
+    assert_equal %w[pool-id-1 pool-id-1], chosen.map { |row| row[:mac_address_pool_id] }
+    macs.each do |mac|
+      assert (PICK_RANGE_START..PICK_RANGE_END).cover?(mac.delete(':').to_i(16)),
+             "the pick #{mac} rides inside the pool range"
+      refute_includes %w[00:15:5d:00:00:01 00:15:5d:00:00:05 00:15:5d:00:00:06 00:15:5d:00:00:07], mac,
+                      'every taken form stays taken'
+    end
+    assert_equal macs, answer(execute(script, fixtures))[:chosen_macs].map { |row| row[:mac_address] },
+                 'the same name and range pick the same addresses again'
+  end
+
+  def test_an_exhausted_pool_refuses_before_any_child_or_create_runs
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           network_adapters: [{ mac_address_pool: 'pool-1' }],
+                           avoid_macs: ['00:15:5D:00:00:00', '00:15:5D:00:00:01', '00:15:5D:00:00:02'])
+    end
+    fixtures = {
+      'Get-SCVirtualMachine' => [],
+      'Get-SCMACAddressPool' => [{ 'Id' => 'pool-id-1', 'Name' => 'pool-1',
+                                   'MACAddressRangeStart' => '00:15:5D:00:00:00',
+                                   'MACAddressRangeEnd' => '00:15:5D:00:00:02' }],
+      'Get-SCMACAddress' => [],
+      'Get-SCVirtualNetworkAdapter' => []
+    }
+    out = execute(script, fixtures)
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_includes error.message, 'exhausted'
+    assert_empty calls_for('New-SCVirtualNetworkAdapter'), 'the refusal precedes every child'
+    assert_empty calls_for('New-SCVirtualMachine'), 'the refusal precedes the create'
+  end
+
+  def test_an_explicit_mac_rides_static_and_reports_immediately
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           network_adapters: [{ mac_address: '00-15-5D-01-02-03' }])
+    end
+    reply = answer(execute(script, 'Get-SCVirtualMachine' => []))
+    adapter = calls_for('New-SCVirtualNetworkAdapter').first
+
+    assert_match(/MACAddress=00:15:5d:01:02:03/, adapter, 'the child carries the normalized address')
+    assert_match(/MACAddressType=Static/, adapter)
+    # One chosen MAC serializes as a bare row (the single-object JSON shape);
+    # the client's wrap pass is what makes it a list — the raw decode answers
+    # the bare row and the wrap turns it into the one-element list.
+    assert_equal [{ index: 0, mac_address: '00:15:5d:01:02:03', mac_address_pool_id: nil }],
+                 Fog::Hyperv.wrap_rows(reply[:chosen_macs])
+  end
+
+  # ---- the create-time VLAN (B4.3) ----------------------------------------------
+
+  def test_a_vlan_rides_enabled_and_the_id_on_the_child
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           network_adapters: [{ vlan_id: 5 }])
+    end
+    answer(execute(script, 'Get-SCVirtualMachine' => []))
+    adapter = calls_for('New-SCVirtualNetworkAdapter').first
+
+    assert_match(/VLanEnabled=True/, adapter)
+    assert_match(/VLanID=5/, adapter)
+    refute_match(/MACAddress/, adapter, 'a MAC-less NIC composes no MAC parameter')
+  end
+
+  # ---- the named MAC grant ------------------------------------------------------
+
+  def test_the_mac_grant_carries_the_named_address
+    script = compose_script do
+      @client.grant_scvmm_mac_address(id: SCVMM_ID, network_adapter_id: ADAPTER_ID,
+                                      mac_address_pool: 'pool-1', mac_address: '00-15-5D-B4-DC-01')
+    end
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID }],
+                          'Get-SCMACAddressPool' => [{ 'Id' => 'pool-id-1', 'Name' => 'pool-1' }])
+    answer(out)
+    grant = calls_for('Grant-SCMACAddress').first
+
+    assert_match(/MACAddress=00:15:5d:b4:dc:01/, grant, 'the named grant rides the canonical form')
+    assert_match(/MACAddressPool=pool-id-1/, grant)
   end
 
   # ---- blank fabric refs (the blank-ref emission class) ---------------------

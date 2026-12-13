@@ -260,6 +260,124 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, 'New-SCVirtualMachine'
   end
 
+  # --- D6: every NIC leaves the create with a KNOWN static MAC -----------------
+
+  def test_an_explicit_mac_rides_static_and_reports_in_the_chosen_list
+    answer('{"vm": null, "job": null, "completed": false, "chosen_macs": []}')
+
+    @client.new_scvmm_vm(
+      name: 'mac-explicit', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      network_adapters: [{ mac_address: '00-15-5D-01-02-03' }]
+    )
+    script = last_script
+
+    assert_includes script, "-MACAddress '00:15:5d:01:02:03'", 'the address rides the canonical normalized form'
+    assert_includes script, "-MACAddressType 'Static'"
+    assert_includes script,
+                    "$fogChosenMacs += [PSCustomObject]@{ index = 0; mac_address = '00:15:5d:01:02:03'; mac_address_pool_id = $null }",
+                    'the caller MAC joins the chosen list with its NIC index'
+    assert_includes script, "$fogTaken['00155d010203'] = $true", 'the explicit MAC seeds the taken set'
+    refute_includes script, 'Get-SCMACAddressPool', 'an explicit MAC picks from no pool'
+    refute_includes script, '$fogPickedMac', 'an explicit NIC walks no range'
+  end
+
+  def test_a_pool_picking_nic_composes_the_deterministic_picker
+    answer('{"vm": null, "job": null, "completed": false, "chosen_macs": []}')
+
+    @client.new_scvmm_vm(
+      name: 'mac-pool', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      network_adapters: [{ mac_address_pool: 'lab-mac-pool' }],
+      avoid_macs: ['00:15:5D:AA:BB:CC']
+    )
+    script = last_script
+
+    assert_includes script, '$fogTaken = @{}', 'the taken set seeds once per script'
+    assert_includes script, "$fogTaken['00155daabbcc'] = $true", 'the avoid list seeds bare lowercase hex'
+    assert_includes script, 'Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All',
+                    'every live adapter joins the taken set before any pick'
+    assert_includes script, '$fogMacPool = @(Get-SCMACAddressPool', 'the pool resolves name-or-GUID'
+    assert_includes script, 'Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogMacPool',
+                    'the pool grants join the taken set'
+    assert_includes script, '[Convert]::ToUInt64', 'the range rides uint64 arithmetic, never materialized'
+    assert_includes script, '-MACAddress $fogPickedMac -MACAddressType \'Static\''
+    assert_includes script, 'index = 0', 'the pick reports its NIC index'
+    assert_includes script, 'the MAC address pool is exhausted', 'an exhausted pool refuses before the create'
+    refute_includes script, 'Add-Type'
+  end
+
+  def test_two_pool_nics_share_one_taken_set_and_never_collide
+    answer('{"vm": null, "job": null, "completed": false, "chosen_macs": []}')
+
+    @client.new_scvmm_vm(
+      name: 'mac-two', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      network_adapters: [{ mac_address_pool: 'lab-mac-pool' }, { mac_address_pool: 'lab-mac-pool' }]
+    )
+    script = last_script
+
+    assert_equal 1, script.scan('$fogTaken = @{}').size, 'one taken set spans both picks'
+    assert_equal 2, script.scan('$fogPickedMac = $null').size, 'each NIC walks the range itself'
+    assert_equal 2, script.scan('$fogChosenMacs +=').size, 'both picks report'
+  end
+
+  def test_a_malformed_avoid_mac_is_refused_before_the_wire
+    assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'mac-bad', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                           avoid_macs: ['00:15:5D:ZZ'])
+    end
+
+    assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  end
+
+  def test_the_all_zeros_mac_is_refused_on_every_mac_surface
+    assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'mac-zero', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                           network_adapters: [{ mac_address: '00:00:00:00:00:00' }])
+    end
+    assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'mac-zero', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                           avoid_macs: ['0-0-0-0-0-0'])
+    end
+
+    assert_empty @client.recorded_shells
+  end
+
+  def test_the_answer_maps_the_chosen_macs
+    answer('{"vm": null, "job": null, "completed": false, ' \
+           '"chosen_macs": [{"index": 0, "mac_address": "00:15:5d:01:02:03", "mac_address_pool_id": "abc"}]}')
+
+    reply = @client.new_scvmm_vm(name: 'mac-answer', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                                 network_adapters: [{ mac_address_pool: 'lab-mac-pool' }])
+
+    assert_equal [{ index: 0, mac_address: '00:15:5d:01:02:03', mac_address_pool_id: 'abc' }], reply[:chosen_macs]
+  end
+
+  # --- B4.3: create-time VLANs --------------------------------------------------
+
+  def test_a_vlan_id_rides_enabled_and_the_id_on_the_child
+    answer('{"vm": null, "job": null, "completed": false, "chosen_macs": []}')
+
+    @client.new_scvmm_vm(
+      name: 'vlan-one', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      network_adapters: [{ vlan_id: 5 }, { vlan_id: 4094 }]
+    )
+    script = last_script
+    nic_calls = script.lines.select { |line| line.include?('New-SCVirtualNetworkAdapter') }
+
+    assert_includes nic_calls.first, '-VLanEnabled $true -VLanID 5'
+    assert_includes nic_calls.last, '-VLanID 4094', 'the range upper boundary rides'
+  end
+
+  def test_an_out_of_range_vlan_id_is_refused_before_the_wire
+    [0, 4095, 'abc'].each do |bad|
+      assert_raises(ArgumentError) do
+        @client.new_scvmm_vm(name: 'vlan-bad', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                             network_adapters: [{ vlan_id: bad }])
+      end
+    end
+
+    assert_empty @client.recorded_shells
+  end
+
   def test_a_duplicate_name_refuses_before_any_mutation
     answer('{"vm": null, "job": null, "completed": false}')
 

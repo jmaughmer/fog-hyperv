@@ -15,20 +15,21 @@ class Fog::Hyperv::Compute
                      vm_template: nil, hardware_profile: nil,
                      generation: nil, secure_boot_template: nil, secure_boot_enabled: nil,
                      description: nil, memory: nil, cpu_count: nil,
-                     network_adapters: [], hard_drives: [], job_timeout: nil)
+                     network_adapters: [], hard_drives: [], avoid_macs: [], job_timeout: nil)
       intent = scvmm_create_intent(
         name: name, vm_host: vm_host, path: path, cloud: cloud, host_group: host_group,
         vm_template: vm_template, hardware_profile: hardware_profile, generation: generation,
         secure_boot_template: secure_boot_template, secure_boot_enabled: secure_boot_enabled,
         description: description, memory: memory, cpu_count: cpu_count,
-        network_adapters: network_adapters, hard_drives: hard_drives
+        network_adapters: network_adapters, hard_drives: hard_drives, avoid_macs: avoid_macs
       )
       scvmm_job_timeout(job_timeout)
       reply = run_scvmm_script(scvmm_create_body(intent))
       {
         vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.create_vm_row(reply[:vm]),
         job: reply[:job],
-        completed: reply[:completed]
+        completed: reply[:completed],
+        chosen_macs: Fog::Hyperv.wrap_rows(reply[:chosen_macs])
       }
     end
 
@@ -36,6 +37,8 @@ class Fog::Hyperv::Compute
 
     # Fail-closed branching: the missing parameter is named before any wire
     # traffic (refuse-don't-repair). The template source wins; everything else is the blank create.
+    # Every MAC the create carries validates here — the avoid list and each
+    # adapter's explicit address ride the one normalization (refuse-don't-repair).
     def scvmm_create_intent(**intent)
       raise ArgumentError, 'new_scvmm_vm requires a name' if intent[:name].to_s.strip.empty?
 
@@ -43,8 +46,17 @@ class Fog::Hyperv::Compute
       intent[:generation] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:generation], 'generation')
       intent[:memory] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory], 'memory')
       intent[:cpu_count] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:cpu_count], 'cpu_count')
-      intent[:network_adapters] = Array(intent[:network_adapters])
+      intent[:network_adapters] = Array(intent[:network_adapters]).map do |nic|
+        mac = nic[:mac_address].to_s.strip
+        nic.merge(
+          mac_address: mac.empty? ? nil : Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address'),
+          vlan_id: Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(nic[:vlan_id])
+        )
+      end
       intent[:hard_drives] = Array(intent[:hard_drives])
+      intent[:avoid_macs] = Array(intent[:avoid_macs]).map do |mac|
+        Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'avoid_macs entry')
+      end
       scvmm_require_placement!(intent)
       unless intent[:generation].nil? || Fog::Hyperv::Utils::Scvmm::GENERATION_SETS.include?(intent[:set])
         raise ArgumentError, "#{intent[:set]} takes no generation — a clone's generation comes from its template"
@@ -76,7 +88,8 @@ class Fog::Hyperv::Compute
     end
 
     # One shell: template + profile resolution, the duplicate guard, the
-    # rating pre-step, the -JobGroup spine, the children, the create, answer.
+    # rating pre-step, the MAC machinery, the -JobGroup spine, the children,
+    # the create, answer.
     def scvmm_create_body(intent)
       children = scvmm_create_children(intent)
       [
@@ -84,6 +97,7 @@ class Fog::Hyperv::Compute
         Fog::Hyperv::Utils::Scvmm.scvmm_hardware_profile_resolution(intent[:hardware_profile]),
         scvmm_create_duplicate_guard(intent),
         Fog::Hyperv::Utils::Scvmm.scvmm_create_rating_prelude(intent),
+        Fog::Hyperv::Utils::ScvmmMac.scvmm_mac_init_block(intent),
         children.empty? ? '' : "$fogJobGroup = [Guid]::NewGuid()\n#{children}",
         scvmm_create_call(intent, children: !children.empty?),
         scvmm_create_answer(intent)
@@ -126,7 +140,7 @@ class Fog::Hyperv::Compute
     # rides the shared new-disk args.
     def scvmm_create_children(intent)
       lines = []
-      intent[:network_adapters].each do |nic|
+      intent[:network_adapters].each_with_index do |nic, index|
         resolutions = Fog::Hyperv::Utils::Scvmm.nic_object_resolutions(
           vm_network: nic[:vm_network], vm_subnet: nic[:vm_subnet],
           logical_switch: nic[:logical_switch], port_classification: nic[:port_classification]
@@ -137,6 +151,9 @@ class Fog::Hyperv::Compute
         args[:LogicalSwitch] = '$fogNicSwitch' unless nic[:logical_switch].to_s.strip.empty?
         args[:PortClassification] = '$fogNicPort' unless nic[:port_classification].to_s.strip.empty?
         args[:Synthetic] = true # a Generation-2 machine refuses the default NIC type
+        mac_lines, mac_args = Fog::Hyperv::Utils::ScvmmMac.scvmm_nic_mac_vlan_args(nic, index: index, seed: intent[:name])
+        lines.concat(mac_lines)
+        args.merge!(mac_args)
         lines << resolutions unless resolutions.empty?
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter',
                                   args.map { |key, value| value == true ? "-#{key}" : "-#{key} #{value}" })
@@ -226,6 +243,7 @@ class Fog::Hyperv::Compute
           vm = $(if ($fogVM) { $fogVM | Select-Object #{Fog::Hyperv::Utils::Scvmm::SCVMM_VM_FIELDS} } else { $null })
           job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
           completed = $false
+          chosen_macs = $(if ($fogChosenMacs) { @($fogChosenMacs) } else { @() })
         }
         Fog-ScvmmJson $fogOut
       PS

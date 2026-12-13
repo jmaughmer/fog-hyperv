@@ -152,7 +152,7 @@ class UnitScvmmNicPoolTest < Minitest::Test
   # --- the pool grants ----------------------------------------------------------
 
   def test_the_mac_grant_is_the_post_create_coupling
-    answer(adapter_json(mac: '00-15-5D-B4-DC-00-FF'))
+    answer(adapter_json(mac: '00-15-5D-B4-DC-01'))
 
     row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_pool_grants]) do
       @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool')
@@ -160,10 +160,31 @@ class UnitScvmmNicPoolTest < Minitest::Test
 
     script = last_script
 
-    assert_equal '00-15-5D-B4-DC-00-FF', row[:mac_address]
+    assert_equal '00-15-5D-B4-DC-01', row[:mac_address]
     assert_includes script, 'Get-SCMACAddressPool'
     assert_includes script, 'Grant-SCMACAddress -MACAddressPool $fogPool -VirtualNetworkAdapter $fogNic'
     assert_includes script, "$_.Name -eq 'lab-mac-pool' -or $_.Id -eq 'lab-mac-pool'"
+  end
+
+  def test_the_mac_grant_carries_an_explicit_address_when_named
+    answer(adapter_json(mac: '00:15:5d:b4:dc:01'))
+
+    @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool',
+                                    mac_address: '00-15-5D-B4-DC-01')
+
+    assert_includes last_script,
+                    'Grant-SCMACAddress -MACAddressPool $fogPool -VirtualNetworkAdapter $fogNic ' \
+                    "-MACAddress '00:15:5d:b4:dc:01'",
+                    'the named grant rides the canonical normalized address'
+  end
+
+  def test_a_malformed_explicit_grant_mac_is_refused_before_the_wire
+    assert_raises(ArgumentError) do
+      @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool',
+                                      mac_address: '00:15:5D::XX')
+    end
+
+    assert_empty @client.recorded_shells, 'the refusal costs no wire'
   end
 
   def test_the_ip_grant_is_foreman_ip_first

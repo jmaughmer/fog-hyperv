@@ -12,6 +12,7 @@ require_relative '../../support/recording_client'
 # crosses as a structured error, never a bare RuntimeError.
 class UnitScvmmTest < Minitest::Test
   Scvmm = Fog::Hyperv::Utils::Scvmm
+  ScvmmMac = Fog::Hyperv::Utils::ScvmmMac
   GUID = '1c51c4ee-df90-4cee-a9f7-218888711248'
 
   # The recording client with a settable shell fault: the transport leg needs
@@ -490,5 +491,31 @@ class UnitScvmmTest < Minitest::Test
     assert_includes body, "$_.VMId -eq '#{GUID}'"
     assert_includes body, 'Stop-SCVirtualMachine -Force -VM $fogVM'
     assert_includes body, 'stopped = $true'
+  end
+
+  # --- the static-MAC normalization every MAC surface rides ----------------------
+
+  def test_the_mac_normalization_accepts_every_separator_and_canonicalizes
+    assert_equal '00:15:5d:01:02:03', ScvmmMac.normalize_mac('00155D010203', 'mac')
+    assert_equal '00:15:5d:01:02:03', ScvmmMac.normalize_mac('00:15:5D:01:02:03', 'mac')
+    assert_equal '00:15:5d:01:02:03', ScvmmMac.normalize_mac('00-15-5D-01-02-03', 'mac')
+    assert_equal '00:15:5d:01:02:03', ScvmmMac.normalize_mac('  00155d010203  ', 'mac'), 'surrounding space rides'
+  end
+
+  def test_the_mac_normalization_refuses_everything_but_twelve_hex_digits
+    ['00:15:5D:01:02', '00:15:5D:01:02:03:04', '00:15:5D:01:02:0X', '', nil,
+     '00:00:00:00:00:00', '0-0-0-0-0-0'].each do |bad|
+      assert_raises(ArgumentError, "expected #{bad.inspect} to refuse") { ScvmmMac.normalize_mac(bad, 'mac') }
+    end
+  end
+
+  def test_the_vlan_id_validates_the_802_1q_range_pre_wire
+    assert_nil ScvmmMac.scvmm_vlan_id(nil), 'an unnamed VLAN composes no parameter'
+    assert_equal 5, ScvmmMac.scvmm_vlan_id(5)
+    assert_equal 4094, ScvmmMac.scvmm_vlan_id('4094'), 'the string form coerces'
+    assert_equal 1, ScvmmMac.scvmm_vlan_id(1), 'the range lower boundary rides'
+    [0, 4095, -1, 'abc', 4.2].each do |bad|
+      assert_raises(ArgumentError, "expected vlan_id #{bad.inspect} to refuse") { ScvmmMac.scvmm_vlan_id(bad) }
+    end
   end
 end
