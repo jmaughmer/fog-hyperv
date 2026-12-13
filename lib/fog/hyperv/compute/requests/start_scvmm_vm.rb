@@ -12,7 +12,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def start_scvmm_vm(**_args)
+    def start_scvmm_vm(**args)
+      requires args, :id
+
       handle_mock_response(_method: 'start_scvmm_vm')
     end
   end

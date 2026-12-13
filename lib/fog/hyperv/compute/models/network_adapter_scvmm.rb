@@ -96,15 +96,46 @@ class Fog::Hyperv::Compute
       row = service.set_scvmm_vm_network_adapter(
         id: vm_id,
         network_adapter_id: id,
-        vm_network: vm_network_id,
-        vm_subnet: vm_subnet_id,
-        port_classification: port_classification_id,
-        vlans_enabled: vlan_enabled,
-        vlan_id: vlan_id,
-        mac_address: mac_address,
-        mac_address_type: mac_address_type
+        **scvmm_dirty_changes
       )
       merge_attributes(row)
+    end
+
+    # Only the attributes changed since the last read ride the wire — a
+    # full-shape resend rewrites fabric refs the caller never touched, and
+    # the all-zeros placeholder MAC is not a MAC worth writing.
+    def scvmm_dirty_changes
+      changes = {}
+      changes[:vm_network] = vm_network_id if changed?(:vm_network_id)
+      changes[:vm_subnet] = vm_subnet_id if changed?(:vm_subnet_id)
+      changes[:port_classification] = port_classification_id if changed?(:port_classification_id)
+      changes[:vlans_enabled] = vlan_enabled if changed?(:vlan_enabled)
+      changes[:vlan_id] = vlan_id if changed?(:vlan_id)
+      changes[:mac_address] = mac_address if changed?(:mac_address) && mac_address != NIC_FALLBACK_MAC
+      changes[:mac_address_type] = mac_address_type if changed?(:mac_address_type)
+      changes
+    end
+
+    # The SCVMM reload (B4.12(b)): the machine's display-summary adapter
+    # section answers the row; the direct WMI read is not admitted to an
+    # SCVMM client, and an unanswered read fails open to the model itself —
+    # a page must never die on a reload.
+    def scvmm_reload
+      requires :id
+      return self if vm_id.to_s.strip.empty?
+
+      reply = begin
+        service.get_scvmm_vm_display_summary(id: vm_id)
+      rescue StandardError
+        nil
+      end
+      return self if reply.nil?
+
+      row = Fog::Hyperv.wrap_rows(reply[:network_adapters]).find do |adapter|
+        adapter[:id].to_s.casecmp(id.to_s).zero?
+      end
+      merge_attributes(row) if row
+      self
     end
 
     def scvmm_destroy

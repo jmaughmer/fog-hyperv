@@ -22,7 +22,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def remove_scvmm_vm_hard_disk_drive(**_args)
+    def remove_scvmm_vm_hard_disk_drive(**args)
+      requires args, :id, :hard_disk_drive_id
+
       handle_mock_response(_method: 'remove_scvmm_vm_hard_disk_drive')
     end
   end

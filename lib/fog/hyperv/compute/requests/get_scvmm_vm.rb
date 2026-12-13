@@ -48,7 +48,7 @@ class Fog::Hyperv::Compute
       rows = handle_mock_response(_method: 'get_scvmm_vm').map do |row|
         Fog::Hyperv::Utils::Scvmm.vm_row(row)
       end
-      return rows unless id
+      return rows if id.to_s.strip.empty?
 
       wanted = id.to_s
       hit = rows.find do |row|

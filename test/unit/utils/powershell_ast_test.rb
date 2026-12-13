@@ -248,25 +248,24 @@ class UnitPowershellAstTest < Minitest::Test
           name: 'x', vm_template: 't', vm_host: 'h', path: 'p', generation: nil,
           network_adapters: [{ vm_network: 'n', vm_subnet: 's', logical_switch: 'ls', port_classification: 'pc',
                                ipv4_address_pool: 'p4' }],
-          hard_drives: [{ path: 'C:\\x.vhdx', size: 1 }], dvd_drives: [{}],
-          hardware_profile: { name: 'hp', generation: 2 }, secure_boot_template: 'MicrosoftUEFICertificateAuthority',
-          description: 'd', memory: 4096, cpu_count: 2
+          hard_drives: [{ bus: 0, lun: 1, controller_type: 'SCSI', path: 'C:\\', file_name: 'x.vhdx',
+                          size: 1_048_576, storage_classification: 'sc' }],
+          hardware_profile: 'hp', secure_boot_template: 'MicrosoftUEFICertificateAuthority',
+          secure_boot_enabled: true, description: 'd', memory: 4096, cpu_count: 2
         )
       end,
       'rated create' => -> { ast_client.new_scvmm_vm(name: 'x', cloud: 'lab-cloud', path: 'p') },
-      'stored create' => -> { ast_client.new_scvmm_vm(name: 'x', library_server: 'l', share_path: 's', vm: 'v') },
-      'cloud create' => -> { ast_client.new_scvmm_vm(name: 'x', vm: 'v', cloud: 'c') },
-      'config create' => -> { ast_client.new_scvmm_vm(name: 'x', vm_configuration: 'cfg', cloud: 'c') },
       'edit' => lambda {
-        ast_client.set_scvmm_vm(id: ast_vm, name: 'x', memory: 1, cpu_count: 2, notes: 'n',
-                                description: 'd', secure_boot_template: 't')
+        ast_client.set_scvmm_vm(id: ast_vm, name: 'x', memory: 1, cpu_count: 2,
+                                description: 'd', secure_boot_template: 't', secure_boot_enabled: false,
+                                cloud: 'c')
       },
       'remove' => -> { ast_client.remove_scvmm_vm(id: ast_vm, force: true, delete_vhd: true) },
       'start' => -> { ast_client.start_scvmm_vm(id: ast_vm) },
       'stop' => -> { ast_client.stop_scvmm_vm(id: ast_vm, turn_off: true) },
       'restart' => -> { ast_client.restart_scvmm_vm(id: ast_vm) },
       'refresh' => -> { ast_client.refresh_scvmm_vm(id: ast_vm) },
-      'job read' => -> { ast_client.get_scvmm_job(id: 'j') },
+      'job read' => -> { ast_client.get_scvmm_job(id: '416e49fd-28dd-413c-9743-aa3e69e4807d') },
       'nic add' => lambda {
         ast_client.add_scvmm_vm_network_adapter(id: ast_vm, vm_network: 'n', vlans_enabled: true,
                                                 vlan_id: 1, mac_address: '00-16-D3-CC-00-1A',
@@ -290,9 +289,15 @@ class UnitPowershellAstTest < Minitest::Test
         ast_client.revoke_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
                                            ip_address: '192.0.2.55')
       },
-      'disk add' => -> { ast_client.add_scvmm_vm_hard_disk_drive(id: ast_vm, bus: 0, lun: 0, path: 'p', size: 1) },
+      'disk add' => lambda {
+        ast_client.add_scvmm_vm_hard_disk_drive(id: ast_vm, bus: 0, lun: 0, path: 'p',
+                                                file_name: 'd.vhdx', size: 1_048_576)
+      },
       'disk remove' => -> { ast_client.remove_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd') },
-      'disk expand' => -> { ast_client.expand_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd', size: 1) }
+      'disk expand' => lambda {
+        ast_client.expand_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd',
+                                                   size: 1_073_741_824)
+      }
     }.each do |name, call|
       ast_client.recorded_shells.clear
       call.call

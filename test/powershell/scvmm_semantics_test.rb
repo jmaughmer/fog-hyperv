@@ -132,10 +132,10 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       error = assert_raises(Fog::Errors::NotFound) { answer(out) }
       assert_includes error.message, payload, 'the payload rides the message as text, never as code'
 
-      script = compose_script { @client.get_scvmm_job(id: payload) }
-      out = execute(script, 'Get-SCJob' => [])
-
-      error = assert_raises(Fog::Errors::NotFound) { answer(out) }
+      # The job read's id is a GUID on the wire: the hostile payload is
+      # refused in Ruby before any shell composes (B4.10(b)) — it rides
+      # nowhere, not even to the binder.
+      error = assert_raises(Fog::Errors::NotFound) { @client.get_scvmm_job(id: payload) }
       assert_includes error.message, payload
 
       script = compose_script do
@@ -147,6 +147,25 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       assert_includes error.message, payload
       assert_empty calls_for('Revoke-SCIPAddress'), 'a miss stops before any mutation'
     end
+  end
+
+  # ---- the duplicate-name guard (the zero-mutation class) ---------------------
+
+  # The guard reads the name BEFORE the children and the create compose into
+  # the job: a collision refuses with the sentinel, and neither the child nor
+  # the create ever runs — the wrong-machine bind class dies here.
+  def test_a_duplicate_name_refuses_before_any_child_or_create_runs
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           network_adapters: [{ vm_network: 'net-1' }])
+    end
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Get-SCVMNetwork' => [{ 'Id' => 'net-1', 'Name' => 'net-1' }])
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_includes error.message, 'vm-1'
+    assert_empty calls_for('New-SCVirtualMachine'), 'the guard stops before the create'
+    assert_empty calls_for('New-SCVirtualNetworkAdapter'), 'the guard stops before every child (zero mutations)'
   end
 
   # ---- the rating pre-step (the filter-position class) ----------------------
@@ -186,7 +205,9 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                          { 'Name' => 'host-b', 'Data' => { 'HostGroupID' => 'group-1' } }],
       'Get-SCVMTemplate' => [{ 'Name' => 'template-1', 'Id' => 'template-1' }],
       'Get-SCVMHostRating' => ratings,
-      'Get-SCVirtualMachine' => [vm_row]
+      # The duplicate-name guard reads this list before the create: an empty
+      # answer lets the rating tests reach the pre-step.
+      'Get-SCVirtualMachine' => []
     }
   end
 
@@ -228,7 +249,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       'Get-SCVMTemplate' => [{ 'Name' => 'template-1', 'Id' => 'template-1' }],
       'Get-SCVMSubnet' => [{ 'Id' => 'sub-1', 'Name' => 'subnet-1' }],
       'Get-SCVMNetwork' => [{ 'Id' => 'net-2', 'Name' => 'net-2' }],
-      'Get-SCVirtualMachine' => [vm_row]
+      'Get-SCVirtualMachine' => []
     }
     out = execute(script, fixtures)
     answer(out)

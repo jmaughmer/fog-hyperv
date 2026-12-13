@@ -337,7 +337,7 @@ class UnitScvmmTest < Minitest::Test
       name: 'mockvm1', host_name: 'node1.example.com', status: 'Running', memory: 4096,
       cpu_count: 2, generation: 2, is_highly_available: false,
       location: 'C:\\VMs\\mockvm1', cloud_id: 'd4e5f6a7', host_cluster_name: 'hv-cluster.example.com',
-      has_checkpoints: false
+      description: 'the machine\'s purpose'
     )
 
     assert_equal '416e49fd-28dd-413c-9743-aa3e69e4807d', row[:id], 'the Hyper-V VMId IS the model identity'
@@ -350,7 +350,7 @@ class UnitScvmmTest < Minitest::Test
     refute row[:is_clustered]
     assert_equal 'C:\\VMs\\mockvm1', row[:path]
     assert_equal 'd4e5f6a7', row[:cloud_id]
-    refute row[:has_checkpoints]
+    assert_equal 'the machine\'s purpose', row[:notes], "Foreman's notes ride the wire Description"
   end
 
   def test_the_row_mapper_degrades_unmappable_values_instead_of_crashing

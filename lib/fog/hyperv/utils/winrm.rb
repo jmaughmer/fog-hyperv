@@ -220,6 +220,7 @@ module Fog::Hyperv::Utils::Winrm
 
   # For a clustered endpoint, admits the cluster's own member list (read once).
   def allowed_cluster_member?(wanted)
+    return false if scvmm?
     return false unless supports_clusters?
 
     names = @cluster_node_names ||= discover_cluster_node_names

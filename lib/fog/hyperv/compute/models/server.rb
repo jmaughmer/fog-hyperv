@@ -219,22 +219,13 @@ class Fog::Hyperv::Compute
     # @option attrs [String] :path
     #   a custom path to store the VM configuration under - will use a subdir under the default config path if relative
     def create(boot_device: nil, switch_name: nil, **attrs)
+      raise Fog::Hyperv::Errors::OperationRefused, 'use service.new_scvmm_vm in SCVMM mode' if service.scvmm?
+
       attrs[:no_vhd] = true unless attrs[:new_vhd_path]
       attrs[:path] = join_config_root(attrs[:path]) if attrs[:path]
 
       # Attributes that can't be set as part of the New-VM call
-      post_create_attributes = {
-        processor_count: processor_count > 1 ? processor_count : nil,
-        notes: notes.nil? || notes == '' ? nil : notes
-      }
-      if dynamic_memory_enabled
-        post_create_attributes.merge!(
-          dynamic_memory_enabled: true,
-          memory_minimum: memory_minimum,
-          memory_maximum: memory_maximum
-        )
-      end
-      post_create_attributes.compact!
+      post_create_attributes = create_post_attributes
 
       merge_attributes(
         service.new_vm(
@@ -278,6 +269,7 @@ class Fog::Hyperv::Compute
 
     def update
       requires :id
+      raise Fog::Hyperv::Errors::OperationRefused, 'use service.set_scvmm_vm in SCVMM mode' if service.scvmm?
 
       changes = {
         processor_count: changed!(:processor_count),
@@ -333,6 +325,22 @@ class Fog::Hyperv::Compute
     # @return [Boolean] if the VM is ready? (i.e. #state is +:Running+)
     def ready?
       state_num == 2
+    end
+
+    private
+
+    # The attributes the New-VM call cannot carry: processor count, notes,
+    # and the dynamic-memory trio ride the post-create save instead.
+    def create_post_attributes
+      post = {
+        processor_count: processor_count > 1 ? processor_count : nil,
+        notes: notes.nil? || notes == '' ? nil : notes
+      }
+      if dynamic_memory_enabled
+        post.merge!(dynamic_memory_enabled: true, memory_minimum: memory_minimum,
+                    memory_maximum: memory_maximum)
+      end
+      post.compact!
     end
   end
 end

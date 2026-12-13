@@ -35,7 +35,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def add_scvmm_vm_network_adapter(**_args)
+    def add_scvmm_vm_network_adapter(**args)
+      requires args, :id
+
       handle_mock_response(_method: 'add_scvmm_vm_network_adapter')
     end
   end

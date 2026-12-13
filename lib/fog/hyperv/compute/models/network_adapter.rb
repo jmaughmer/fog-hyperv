@@ -301,6 +301,9 @@ class Fog::Hyperv::Compute
 
     def reload
       requires :id
+
+      return scvmm_reload if service.scvmm?
+
       requires :vm_id unless is_management_os
 
       data = service.get_vm_network_adapter(

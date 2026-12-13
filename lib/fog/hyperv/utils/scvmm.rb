@@ -25,17 +25,22 @@ module Fog::Hyperv::Utils::Scvmm
   MANAGEMENT_MODES = %i[direct scvmm].freeze
   PORT_RANGE = (1..65_535)
 
+  # The compound create's sets that place the machine on a host: the rating
+  # pre-step applies to both, and only these compose -JobGroup children. A
+  # clone's generation comes from its template — -Generation rides the blank set only.
+  HOST_DEPLOYED_SETS = %i[new_vm_from_template new_vm_from_hw_profile].freeze
+  GENERATION_SETS = %i[new_vm_from_hw_profile].freeze
+
   # The projections every Phase 2 script selects: the VM object properties the
   # design record names for the field mapping, and the child rows the display
   # summary rides. A library-stored machine's VMId is null until placement —
-  # it resolves through ID only (the D3 async window).
-  # Status rides its name and HasCheckpoints derives from VMCheckpoints —
-  # the live object exposes neither as a raw property (measured).
+  # it resolves through ID only (the D3 async window). Status rides its name
+  # and the live object exposes it as no raw property (measured); Description
+  # rides as-is — Foreman's notes map to it.
   SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
                     "@{Name='Status';Expression={[string]$_.Status}}, " \
-                    'Memory, CPUCount, Generation, ' \
-                    'IsHighlyAvailable, Location, CloudId, HostClusterName, ' \
-                    "@{Name='HasCheckpoints';Expression={@($_.VMCheckpoints | Where-Object { $_ }).Count -gt 0}}"
+                    'Memory, CPUCount, Generation, Description, ' \
+                    'IsHighlyAvailable, Location, CloudId, HostClusterName'
   # The binding rides the adapter's TYPED references, not flat VMNetworkId-style
   # properties (measured absent); [string] keeps a GUID a string, unbound answers nil.
   # Every unbound-reference computed property carries an explicit else { $null }:
@@ -320,6 +325,164 @@ module Fog::Hyperv::Utils::Scvmm
                              matches: "$_.Name -eq #{quoted} -or $_.Id -eq #{quoted}")
     end
 
+    # The typed-object resolutions the disk and create verbs compose ahead of
+    # their call: every typed reference binds as a live OBJECT, a quoted name
+    # binds nowhere (the Stage 0-measured shape the NIC resolutions ride).
+    def scvmm_storage_classification_resolution(ref)
+      return '' if ref.to_s.strip.empty?
+
+      require_object_snippet(cmdlet: 'Get-SCStorageClassification -VMMServer $script:FogVmmServer',
+                             var: 'fogStorageClass', ref: ref, label: 'storage classification',
+                             matches: ref_matches(ref))
+    end
+
+    def scvmm_hardware_profile_resolution(ref)
+      return '' if ref.to_s.strip.empty?
+
+      require_object_snippet(cmdlet: 'Get-SCHardwareProfile -VMMServer $script:FogVmmServer',
+                             var: 'fogHwProfile', ref: ref, label: 'hardware profile',
+                             matches: ref_matches(ref))
+    end
+
+    def scvmm_cloud_resolution(ref)
+      return '' if ref.to_s.strip.empty?
+
+      require_object_snippet(cmdlet: 'Get-SCCloud -VMMServer $script:FogVmmServer',
+                             var: 'fogCloud', ref: ref, label: 'cloud', matches: ref_matches(ref))
+    end
+
+    # The blank-host placement pre-step the compound create composes ahead of
+    # its children: the scope resolves candidates by the LIVE identity shape
+    # and Get-SCVMHostRating ranks them. No bare rating set exists — the
+    # template rating is NewVMHostsTemplate; a no-template source is refused.
+    # The scopes ride the LIVE identity shape: cloud .HostGroup (a list) vs
+    # host Data.HostGroupID — no HostGroupIds/HostGroupId properties exist.
+    def scvmm_create_rating_prelude(intent)
+      return '' unless scvmm_create_rating?(intent)
+
+      scope = intent[:cloud] ? scvmm_cloud_scope(intent[:cloud]) : scvmm_host_group_scope(intent[:host_group])
+      <<~PS
+        #{scope}
+        if ($fogCandidates.Count -eq 0) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' 'no virtual machine host matches the placement scope'
+          return
+        }
+        #{scvmm_rating_call(intent)}
+        if ($null -eq $fogHost) {
+          Fog-ScvmmSentinel '#{NOT_FOUND}' 'no host rated suitable for the placement scope'
+          return
+        }
+      PS
+    end
+
+    def scvmm_create_rating?(intent)
+      HOST_DEPLOYED_SETS.include?(intent[:set]) && intent[:vm_host].to_s.strip.empty?
+    end
+
+    def scvmm_cloud_scope(cloud)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(cloud.to_s)
+      <<~PS
+        $fogCloud = Get-SCCloud -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        $fogCloudGroupIds = @($fogCloud.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id })
+        $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
+          Where-Object { $null -ne $fogCloud -and $null -ne $_.Data -and $fogCloudGroupIds -contains $_.Data.HostGroupID })
+      PS
+    end
+
+    def scvmm_host_group_scope(host_group)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(host_group.to_s)
+      <<~PS
+        $fogGroup = Get-SCVMHostGroup -VMMServer $script:FogVmmServer |
+          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
+          Where-Object { $null -ne $fogGroup -and $null -ne $_.Data -and $_.Data.HostGroupID -eq $fogGroup.Id })
+      PS
+    end
+
+    # The template rating is NewVMHostsTemplate over the scoped candidates, ranked and topped.
+    def scvmm_rating_call(intent)
+      return scvmm_rating_refusal unless intent[:vm_template]
+
+      <<~PS
+        $fogHost = @(Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates -VMTemplate $fogTemplate -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)}) |
+          Where-Object { $_.Rating -gt 0 } |
+          Sort-Object Rating -Descending |
+          Select-Object -First 1
+      PS
+    end
+
+    def scvmm_rating_refusal
+      <<~PS
+        Fog-ScvmmSentinel '#{REFUSED}' 'host rating requires a template source: Get-SCVMHostRating has no bare parameter set on this surface'
+        return
+      PS
+    end
+
+    def scvmm_rating_disk_gb(intent)
+      bytes = Array(intent[:hard_drives]).sum { |disk| whole_number(disk[:size], 'hard drive size').to_i }
+      (bytes / 1_000_000_000.0).ceil.clamp(1, 65_535)
+    end
+
+    def ref_matches(ref)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
+      "$_.Id -eq #{quoted} -or $_.Name -eq #{quoted}"
+    end
+
+    # The shared new-disk composition: every new-disk parameter set REQUIRES
+    # bus, lun, the controller switch, the disk-type switch, and the size in
+    # MB — the flags the old composition invented (-VMHost, -Size,
+    # -ControllerType, -Name) exist on no set (Stage 0-measured). The
+    # controller defaults to SCSI; the disk type rides -Dynamic (thin
+    # provisioning — the Fixed/Dynamic XOR is mandatory per the probe).
+    # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
+    def scvmm_disk_drive_args(bus:, lun:, controller_type:, path:, file_name:, size:,
+                              storage_classification: nil)
+      scsi = disk_controller!(controller_type)
+      parts = ["-Bus #{disk_axis!(bus, 'bus', 0..3)}", "-LUN #{disk_axis!(lun, 'lun', scsi ? (0..63) : (0..1))}"]
+      parts << (scsi ? '-SCSI' : '-IDE')
+      parts << '-Dynamic'
+      parts << "-VirtualHardDiskSizeMB #{disk_size_mb!(size)}"
+      parts << "-FileName #{Fog::Hyperv::Utils::PsQuote.quote(disk_file_name!(file_name))}"
+      parts << "-Path #{Fog::Hyperv::Utils::PsQuote.quote(path.to_s)}" unless path.to_s.strip.empty?
+      parts << '-StorageClassification $fogStorageClass' unless storage_classification.to_s.strip.empty?
+      parts
+    end
+
+    def disk_controller!(controller_type)
+      name = controller_type.to_s.strip
+      return true if name.empty? || name.casecmp('scsi').zero?
+      return false if name.casecmp('ide').zero?
+
+      raise ArgumentError, "controller_type must be 'SCSI' or 'IDE', not #{controller_type.inspect}"
+    end
+
+    def disk_axis!(value, option, range)
+      number = whole_number(value, option)
+      unless number && range.cover?(number)
+        raise ArgumentError, "#{option} must be between #{range.first} and #{range.last}, not #{value.inspect}"
+      end
+
+      number
+    end
+
+    def disk_size_mb!(size)
+      bytes = whole_number(size, 'size')
+      raise ArgumentError, 'size must be a whole number of bytes' if bytes.nil? || bytes <= 0
+      raise ArgumentError, "size must be divisible by 1 MiB, not #{size.inspect}" unless (bytes % 1_048_576).zero?
+
+      bytes / 1_048_576
+    end
+
+    def disk_file_name!(file_name)
+      name = file_name.to_s.strip
+      raise ArgumentError, 'file_name is required for a new disk' if name.empty?
+
+      # A name without a disk extension rides the .vhdx append (the contract's
+      # derive rule); an existing .vhdx/.vhd extension rides verbatim.
+      name.match?(/\.(vhdx|vhd)\z/i) ? name : "#{name}.vhdx"
+    end
+
     # One resolution block per ref that is present (the template-resolution
     # pattern + the miss sentinel), composed ahead of the verb.
     def nic_object_resolutions(refs)
@@ -422,7 +585,7 @@ module Fog::Hyperv::Utils::Scvmm
         path: row[:location],
         cloud_id: row[:cloud_id],
         host_cluster_name: row[:host_cluster_name],
-        has_checkpoints: row[:has_checkpoints]
+        notes: row[:description]
       }
     end
 

@@ -11,6 +11,20 @@
       "OnBehalfOfUserRole"
     ]
   },
+  "Get-SCCloud": {
+    "Name": [
+      "VMMServer",
+      "Name",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ID": [
+      "VMMServer",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
   "Get-SCGuestOSProfile": {
     "Connection": [
       "VMMServer",
@@ -136,6 +150,68 @@
       "OnBehalfOfUserRole"
     ]
   },
+  "Get-SCLogicalNetwork": {
+    "GlobalList": [
+      "VMMServer",
+      "Name",
+      "All",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByHost": [
+      "VMMServer",
+      "Name",
+      "VMHost",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByCloud": [
+      "VMMServer",
+      "Name",
+      "Cloud",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByHostGroup": [
+      "VMMServer",
+      "Name",
+      "VMHostGroup",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByID": [
+      "VMMServer",
+      "Name",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "AccessibleToCloudRootHostGroup": [
+      "VMMServer",
+      "Name",
+      "CloudRootHostGroup",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "AccessibleToCloudRootVMwareResourcePool": [
+      "VMMServer",
+      "Name",
+      "CloudRootVMwareResourcePool",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
+  "Get-SCLogicalSwitch": {
+    "All": [
+      "Name",
+      "VMMServer"
+    ],
+    "ById": [
+      "Name",
+      "VMMServer",
+      "ID"
+    ]
+  },
   "Get-SCMACAddress": {
     "All": [
       "VMMServer",
@@ -175,6 +251,86 @@
       "Name",
       "VMHostGroup",
       "VirtualizationPlatform"
+    ]
+  },
+  "Get-SCPortClassification": {
+    "All": [
+      "VMMServer",
+      "Name"
+    ],
+    "ById": [
+      "VMMServer",
+      "Name",
+      "ID"
+    ]
+  },
+  "Get-SCStaticIPAddressPool": {
+    "All": [
+      "VMMServer",
+      "IPAddress",
+      "IPv4",
+      "IPv6",
+      "Name",
+      "IsMulticast",
+      "Subnet",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByHostGroup": [
+      "VMMServer",
+      "IPAddress",
+      "IPv4",
+      "IPv6",
+      "Name",
+      "IsMulticast",
+      "Subnet",
+      "VMHostGroup",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByLogicalNetworkDefinition": [
+      "VMMServer",
+      "IPAddress",
+      "IPv4",
+      "IPv6",
+      "LogicalNetworkDefinition",
+      "Name",
+      "IsMulticast",
+      "Subnet",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByVMSubnet": [
+      "VMMServer",
+      "IPAddress",
+      "IPv4",
+      "IPv6",
+      "VMSubnet",
+      "Name",
+      "IsMulticast",
+      "Subnet",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByCloud": [
+      "VMMServer",
+      "IPAddress",
+      "Name",
+      "IsMulticast",
+      "Subnet",
+      "Cloud",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ById": [
+      "VMMServer",
+      "IPAddress",
+      "Name",
+      "IsMulticast",
+      "Subnet",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
     ]
   },
   "Get-SCStorageClassification": {
@@ -222,6 +378,43 @@
     "VMHostCluster": [
       "VMHostCluster",
       "ComputerName"
+    ]
+  },
+  "Get-SCVMHostCluster": {
+    "Connection": [
+      "VMMServer",
+      "VMHostGroup",
+      "Name",
+      "ID"
+    ],
+    "VMHostGroup": [
+      "VMHostGroup",
+      "Name"
+    ],
+    "Name": [
+      "VMHostGroup",
+      "Name"
+    ],
+    "ID": [
+      "ID"
+    ],
+    "AssociatedWithStorageArray": [
+      "HyperConvergedStorageArray"
+    ]
+  },
+  "Get-SCVMHostGroup": {
+    "Connection": [
+      "VMMServer",
+      "Name"
+    ],
+    "ID": [
+      "VMMServer",
+      "ID",
+      "Name"
+    ],
+    "ParentHostGroup": [
+      "ParentHostGroup",
+      "Name"
     ]
   },
   "Get-SCVMHostRating": {
@@ -520,6 +713,109 @@
       "ReturnFirstSuitableHost"
     ]
   },
+  "Get-SCVMMServer": {
+    "__AllParameterSets": [
+      "ComputerName",
+      "TCPPort",
+      "ConnectAs",
+      "UserRoleName",
+      "Credential",
+      "RetainObjectCache",
+      "RetainDeletedObjects",
+      "AllowJobGC",
+      "SetAsDefault",
+      "ForOnBehalfOf"
+    ]
+  },
+  "Get-SCVMNetwork": {
+    "All": [
+      "VMMServer",
+      "LogicalNetwork",
+      "Name",
+      "Unassigned",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByID": [
+      "VMMServer",
+      "Name",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
+  "Get-SCVMSubnet": {
+    "All": [
+      "VMMServer",
+      "Name",
+      "Subnet",
+      "VMNetwork",
+      "Unassigned",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ByID": [
+      "VMMServer",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
+  "Get-SCVMTemplate": {
+    "All": [
+      "VMMServer",
+      "ComputerTierTemplate",
+      "All",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Name": [
+      "VMMServer",
+      "ComputerTierTemplate",
+      "Name",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ID": [
+      "VMMServer",
+      "ComputerTierTemplate",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
+  "Get-SCVirtualDVDDrive": {
+    "All": [
+      "VMMServer",
+      "All",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "HardwareProfile": [
+      "VMMServer",
+      "HardwareProfile",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "VM": [
+      "VMMServer",
+      "VM",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Template": [
+      "VMMServer",
+      "VMTemplate",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ID": [
+      "VMMServer",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
   "Get-SCVirtualDiskDrive": {
     "All": [
       "VMMServer",
@@ -536,6 +832,45 @@
     "Template": [
       "VMMServer",
       "VMTemplate",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "ID": [
+      "VMMServer",
+      "ID",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
+  "Get-SCVirtualHardDisk": {
+    "All": [
+      "VMMServer",
+      "All",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Template": [
+      "VMMServer",
+      "VMTemplate",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "VM": [
+      "VMMServer",
+      "VM",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "NameParamSet": [
+      "VMMServer",
+      "Name",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "EquivalentResourceParamSet": [
+      "VMMServer",
+      "Release",
+      "FamilyName",
       "OnBehalfOfUser",
       "OnBehalfOfUserRole"
     ],
@@ -704,6 +1039,118 @@
       "JobVariable",
       "WhatIf",
       "Confirm"
+    ]
+  },
+  "New-SCHardwareProfile": {
+    "__AllParameterSets": [
+      "VMMServer",
+      "Generation",
+      "HighlyAvailable",
+      "HAVMPriority",
+      "DRProtectionRequired",
+      "ReplicationGroup",
+      "SecureBootEnabled",
+      "NumLock",
+      "CPULimitFunctionality",
+      "CPULimitForMigration",
+      "Name",
+      "HardwareProfile",
+      "Owner",
+      "UserRole",
+      "JobGroup",
+      "CapabilityProfile",
+      "Description",
+      "MemoryMB",
+      "DynamicMemoryEnabled",
+      "DynamicMemoryMaximumMB",
+      "DynamicMemoryBufferPercentage",
+      "MemoryWeight",
+      "VirtualVideoAdapterEnabled",
+      "MonitorMaximumCount",
+      "MonitorMaximumResolution",
+      "RecoveryPointObjective",
+      "ProtectionProvider",
+      "BootOrder",
+      "FirstBootDevice",
+      "SecureBootTemplate",
+      "CPUCount",
+      "CPUType",
+      "CPUExpectedUtilizationPercent",
+      "DiskIops",
+      "NetworkUtilizationMbps",
+      "CPURelativeWeight",
+      "CPUReserve",
+      "CPUMaximumPercent",
+      "CPUPerVirtualNumaNodeMaximum",
+      "MemoryPerVirtualNumaNodeMaximumMB",
+      "VirtualNumaNodesPerSocketMaximum",
+      "DynamicMemoryMinimumMB",
+      "NumaIsolationRequired",
+      "AutomaticCriticalErrorAction",
+      "AutomaticCriticalErrorActionTimeout",
+      "CheckpointType",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable"
+    ]
+  },
+  "New-SCVirtualDVDDrive": {
+    "JobGroup": [
+      "VMMServer",
+      "Bus",
+      "LUN",
+      "Link",
+      "JobGroup",
+      "ISO",
+      "VMHostDrive",
+      "AnyVMHostDrive",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "HardwareProfile": [
+      "Bus",
+      "LUN",
+      "Link",
+      "HardwareProfile",
+      "ISO",
+      "VMHostDrive",
+      "AnyVMHostDrive",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "VM": [
+      "Bus",
+      "LUN",
+      "Link",
+      "VM",
+      "ISO",
+      "VMHostDrive",
+      "AnyVMHostDrive",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Template": [
+      "Bus",
+      "LUN",
+      "Link",
+      "VMTemplate",
+      "ISO",
+      "VMHostDrive",
+      "AnyVMHostDrive",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
     ]
   },
   "New-SCVirtualDiskDrive": {

@@ -1,0 +1,153 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'json'
+require_relative '../support/recording_client'
+
+# The parameter contract gate: every SCVMM request composes its script, and every
+# SCVMM cmdlet call it composes must ride parameters the live module actually
+# carries — the table dumped from the VMM server itself (the Stage 0 probe,
+# test/powershell/scvmm_cmdlet_params.json). A flag the binder rejects fails
+# here, before the wire ever sees it; a cmdlet the module does not carry fails
+# louder. The extraction runs on the REAL composed envelope (the preamble and
+# the connection included), so the gate covers every script the client ships.
+class UnitScvmmParamContractTest < Minitest::Test
+  PARAMS = JSON.parse(File.read(File.join(__dir__, 'scvmm_cmdlet_params.json'))).freeze
+  # The builder excluded common parameters from every set; the extraction
+  # skips them on the script side too, or -ErrorAction alone would fail all.
+  COMMON = %w[verbose debug erroraction warningaction informationaction
+              errorvariable warningvariable informationvariable outvariable
+              outbuffer pipelinevariable].freeze
+  SC_CMDLET = /\b((?:Get|Set|New|Remove|Resize|Expand|Add|Grant|Revoke|Move|Start|Stop|Reset|Read)-SC[A-Za-z]+)\b/
+
+  VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
+  SCVMM_ID = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
+  NIC_ID = '3a4b5c6d-7e8f-4091-a2b3-c4d5e6f70819'
+  DISK_ID = '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0'
+  JOB_ID = '9e8d7c6b-5a49-4837-2c1b-0a9f8e7d6c5b'
+  HOST = 'hv-host01.example.com'
+  PATH = 'C:\ClusterStorage\Volume1\VirtualMachines'
+  SET_FLAGS = PARAMS.transform_values { |sets| sets.values.flatten.map(&:downcase).uniq }.freeze
+
+  def setup
+    @client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test',
+      hyperv_management_mode: :scvmm
+    )
+    @client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{}', '', 0)
+  end
+
+  def test_the_read_surface_composes_only_real_parameters
+    assert_no_violations('reads') do |c|
+      c.get_scvmm_server_info
+      c.get_scvmm_fabric
+      c.get_scvmm_vm(id: VM_ID)
+      c.get_scvmm_vm(id: nil)
+      c.get_scvmm_vm_display_summary(id: VM_ID)
+      c.get_scvmm_job(id: JOB_ID)
+    end
+  end
+
+  def test_the_create_composes_only_real_parameters
+    disks = [{ bus: 0, lun: 1, controller_type: 'SCSI', path: PATH,
+               file_name: 'disk1.vhdx', size: 134_217_728, storage_classification: 'sc-1' }]
+    nics = [{ vm_network: 'net-1', vm_subnet: 'sub-1', port_classification: 'pc-1' }]
+    assert_no_violations('create') do |c|
+      c.new_scvmm_vm(name: 'vm-blank', vm_host: HOST, path: PATH, cloud: 'cloud-1',
+                     host_group: 'group-1', hardware_profile: 'profile-1', generation: 2,
+                     secure_boot_template: 'Microsoft Windows', secure_boot_enabled: true,
+                     description: 'created by the contract gate', memory: 4_294_967_296,
+                     cpu_count: 2, network_adapters: nics, hard_drives: disks, job_timeout: 30)
+      c.new_scvmm_vm(name: 'vm-clone', vm_template: 'template-1', path: PATH,
+                     vm_host: '', cloud: 'cloud-1', hard_drives: disks)
+      c.new_scvmm_vm(name: 'vm-rated', path: PATH, cloud: 'cloud-1', hard_drives: disks)
+    end
+  end
+
+  def test_the_edit_and_power_verbs_compose_only_real_parameters
+    assert_no_violations('edit+power') do |c|
+      c.set_scvmm_vm(id: VM_ID, name: 'vm-renamed', description: 'cleared later',
+                     memory: 2_147_483_648, cpu_count: 4, cloud: 'cloud-1',
+                     secure_boot_enabled: false)
+      c.remove_scvmm_vm(id: VM_ID, force: true, delete_vhd: true)
+      c.start_scvmm_vm(id: VM_ID)
+      c.stop_scvmm_vm(id: VM_ID, turn_off: true)
+      c.restart_scvmm_vm(id: VM_ID)
+      c.refresh_scvmm_vm(id: VM_ID)
+    end
+  end
+
+  def test_the_nic_verbs_compose_only_real_parameters
+    assert_no_violations('nic') do |c|
+      c.add_scvmm_vm_network_adapter(id: VM_ID, vm_network: 'net-1', vm_subnet: 'sub-1',
+                                     logical_network: 'lnd-1', port_classification: 'pc-1',
+                                     vlans_enabled: true, vlan_id: 10,
+                                     mac_address: '00155D0A0B0C', mac_address_type: 'Static')
+      c.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID,
+                                     vm_network: 'net-1', vlans_enabled: false, vlan_id: 0,
+                                     mac_address_type: 'Dynamic')
+      c.remove_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID)
+      c.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'pool-1')
+      c.grant_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID,
+                               ip_address_pool: 'pool-1', ip_address: '192.0.2.10')
+      c.revoke_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address: '192.0.2.10')
+    end
+  end
+
+  def test_the_disk_verbs_compose_only_real_parameters
+    assert_no_violations('disks') do |c|
+      c.add_scvmm_vm_hard_disk_drive(id: VM_ID, bus: 0, lun: 1, path: PATH,
+                                     file_name: 'disk2.vhdx', size: 257_698_037_760,
+                                     controller_type: 'SCSI', storage_classification: 'sc-1')
+      c.add_scvmm_vm_hard_disk_drive(id: VM_ID, bus: 0, lun: 0, size: 134_217_728,
+                                     file_name: 'disk3.vhdx')
+      c.remove_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID)
+      c.expand_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID,
+                                        size: 8_589_934_592, scvmm_id: SCVMM_ID)
+    end
+  end
+
+  private
+
+  # The gate's one assertion shape: compose, extract, compare. A violation
+  # names the verb family, the cmdlet, and the missing flag — the whole set
+  # rides in ONE failure so a RED run reads like a checklist.
+  def assert_no_violations(family)
+    @client.recorded_shells.clear
+    yield @client
+    violations = []
+    @client.recorded_shells.each do |entry|
+      calls_in(entry[1]).each do |cmdlet, flags|
+        sets = PARAMS[cmdlet]
+        if sets.nil?
+          violations << "#{family}: #{cmdlet} is absent from the SCVMM 2025 parameter table"
+          next
+        end
+        known = SET_FLAGS.fetch(cmdlet)
+        flags.each do |flag|
+          violations << "#{family}: #{cmdlet} has no -#{flag} on any parameter set" unless known.include?(flag)
+        end
+      end
+    end
+
+    assert_empty violations, violations.join("\n")
+  end
+
+  # The composed scripts carry quoted values that could read as flags or pipe
+  # boundaries; the quoted spans come out before the extraction runs. One
+  # cmdlet call per segment: the call's flags stop at the first pipe,
+  # semicolon, or newline — every composed call is one statement per line.
+  def calls_in(script)
+    stripped = script.gsub(/'(?:[^']|'')*'/, "''").gsub(/"[^"]*"/, '""')
+    calls = []
+    pos = 0
+    while (match = SC_CMDLET.match(stripped, pos))
+      segment = (stripped[match.end(0)..] || '').split(/[|;\n]/, 2).first.to_s
+      flags = segment.scan(/-([A-Z][A-Za-z0-9]*)/).flatten.map(&:downcase).uniq - COMMON
+      calls << [match[1], flags]
+      pos = match.end(0)
+    end
+    calls
+  end
+end

@@ -188,16 +188,15 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
         name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs',
         vm_template: 'lab-golden-template',
         network_adapters: [{ vm_network: 'lab-vlan-network', vm_subnet: 'lab-subnet-0' }],
-        hard_drives: [{ path: 'C:\\VMs\\mockvm2.vhdx', size: 64_424_509_440 }],
-        dvd_drives: [{}]
+        hard_drives: [{ bus: 0, lun: 1, controller_type: 'SCSI', path: 'C:\\VMs',
+                        file_name: 'mockvm2.vhdx', size: 64_424_509_440 }]
       )
     end
 
     script = last_script
 
     assert_includes script, '$fogJobGroup = [Guid]::NewGuid()'
-    assert_equal 4, script.scan('-JobGroup $fogJobGroup').size,
-                 'three children plus the VM create share the ONE GUID'
+    assert_equal 3, script.scan('-JobGroup $fogJobGroup').size, 'two children plus the VM create share ONE GUID'
     # The NIC child rides the JobGroup set WITHOUT -VMHost (measured: the
     # VMHost set mandates -LogicalSwitch and NREs on a missing one).
     assert_includes script, 'New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -JobGroup'
@@ -209,7 +208,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '-VMSubnet $fogNicSubnet -Synthetic',
                     'the NIC child rides the synthetic switch (Gen-2 refuses the default)'
     assert_includes script, 'New-SCVirtualDiskDrive'
-    assert_includes script, 'New-SCVirtualDVDDrive'
+    assert_includes script, '-VirtualHardDiskSizeMB 61440', 'the disk child rides the shared MB composition'
+    assert_includes script, '$null = New-SCVirtualDiskDrive', 'every child is stdout-suppressed'
+    refute_includes script, 'New-SCVirtualDVDDrive', 'the DVD child source is deleted'
     assert_includes script, 'Get-SCVMTemplate', 'the template is resolved name-or-GUID before composing'
     assert_includes script, '-VMTemplate $fogTemplate', 'the create rides the resolved template object'
     refute_includes script, "-VMTemplate 'lab-golden-template'", 'a raw template ref never reaches -VMTemplate'
@@ -219,7 +220,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, '$fogJob.Status', 'an in-window job-status read kills the process (measured)'
     refute_includes script, 'Get-SCJob', 'the job wait belongs to the plugin handoff'
     assert_includes script, 'completed = $false'
-    assert_includes script, '$_.Name -eq', 'the final read resolves the machine by name'
+    assert_includes script, "-Name 'mockvm2'", 'the final read falls back to the guarded name'
+    assert_includes script, 'ResultObjectID', "the job's result object carries the new machine"
+    assert_includes script, '$fogExisting', 'the duplicate-name guard precedes every mutation'
     refute_includes script, 'Add-Type'
   end
 
@@ -253,21 +256,24 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, 'New-SCVirtualNetworkAdapter'
     refute_includes script, 'New-SCVirtualDiskDrive'
     refute_includes script, 'New-SCVirtualDVDDrive'
+    refute_includes script, 'JobGroup', 'a childless create composes no GUID and claims none'
     assert_includes script, 'New-SCVirtualMachine'
   end
 
-  def test_a_stored_cloud_or_config_create_refuses_children
-    error = assert_raises(ArgumentError) do
-      @client.new_scvmm_vm(name: 'stored', library_server: 'lib.example.com', share_path: '\\lib',
-                           vm: 'mockvm1', network_adapters: [{ vm_network: 'n' }])
-    end
-    assert_includes error.message, '-JobGroup children'
+  def test_a_duplicate_name_refuses_before_any_mutation
+    answer('{"vm": null, "job": null, "completed": false}')
 
-    error = assert_raises(ArgumentError) do
-      @client.new_scvmm_vm(name: 'cloudy', vm: 'mockvm1', cloud: 'lab-cloud', dvd_drives: [{}])
-    end
-    assert_includes error.message, '-JobGroup children'
-    assert_empty @client.recorded_shells
+    @client.new_scvmm_vm(name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         network_adapters: [{ vm_network: 'n' }])
+    script = last_script
+    guard_at = script.index('$fogExisting')
+    create_at = script.index('New-SCVirtualMachine ')
+    child_at = script.index('New-SCVirtualNetworkAdapter')
+
+    refute_nil guard_at
+    assert_operator guard_at, :<, create_at, 'the duplicate guard precedes the create'
+    assert_operator guard_at, :<, child_at, 'the duplicate guard precedes every child (zero mutations)'
+    assert_includes script, Fog::Hyperv::Utils::Scvmm::REFUSED
   end
 
   def test_a_generation_on_a_clone_is_refused
@@ -275,7 +281,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
       @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template',
                            vm_host: 'node1.example.com', path: 'C:\\VMs', generation: 2)
     end
-    assert_includes error.message, 'template or source'
+    assert_includes error.message, 'comes from its template'
 
     answer('{"vm": null, "job": null, "completed": false}')
     @client.new_scvmm_vm(name: 'blank', vm_host: 'node1.example.com', path: 'C:\\VMs', generation: 2)
@@ -424,18 +430,26 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
   # --- the job read --------------------------------------------------------------
 
   def test_the_job_read_costs_one_shell_and_answers_the_row
-    answer('{"job": {"Id": "c3f8091a", "Name": "Create mockvm2", "Status": "Completed"}}')
+    answer('{"job": {"Id": "c3f8091a-2b3c-44d5-e6f7-08192a3b4c54", "Name": "Create mockvm2", "Status": "Completed"}}')
 
-    job = @client.get_scvmm_job(id: 'c3f8091a')
+    job = @client.get_scvmm_job(id: 'c3f8091a-2b3c-44d5-e6f7-08192a3b4c54')
 
     assert_includes last_script, 'Get-SCJob -Id'
+    assert_includes last_script, '-ErrorAction SilentlyContinue'
     assert_equal 'Completed', job[:status]
   end
 
   def test_a_job_miss_raises_not_found
     answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no job matches gone"}')
 
+    assert_raises(Fog::Errors::NotFound) do
+      @client.get_scvmm_job(id: 'c3f8091a-2b3c-44d5-e6f7-08192a3b4c54')
+    end
+
+    # The wire id is a GUID: a non-GUID never rides a shell.
+    before = @client.recorded_shells.size
     assert_raises(Fog::Errors::NotFound) { @client.get_scvmm_job(id: 'gone') }
+    assert_equal before, @client.recorded_shells.size, 'the refusal happens in Ruby, before the shell'
   end
 
   # --- the hardened-host sweep: zero Add-Type across every composed script ------
@@ -460,7 +474,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     answer('{"vm": {"Name": "x"}}')
     @client.refresh_scvmm_vm(id: VM_ID)
     answer('{"job": {"Id": "j"}}')
-    @client.get_scvmm_job(id: 'j')
+    @client.get_scvmm_job(id: 'c3f8091a-2b3c-44d5-e6f7-08192a3b4c54')
 
     @client.recorded_shells.each do |call|
       refute_includes script_of(call), 'Add-Type', 'the composition stays CLM/WDAC-safe'

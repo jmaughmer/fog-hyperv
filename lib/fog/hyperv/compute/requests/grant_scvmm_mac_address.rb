@@ -27,7 +27,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def grant_scvmm_mac_address(**_args)
+    def grant_scvmm_mac_address(**args)
+      requires args, :id, :network_adapter_id, :mac_address_pool
+
       handle_mock_response(_method: 'grant_scvmm_mac_address')
     end
   end

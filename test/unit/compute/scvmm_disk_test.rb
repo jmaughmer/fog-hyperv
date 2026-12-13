@@ -39,8 +39,8 @@ class UnitScvmmDiskTest < Minitest::Test
 
     row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_disk_requests]) do
       @client.add_scvmm_vm_hard_disk_drive(
-        id: VM_ID, bus: 0, lun: 1, path: 'C:\\ClusterStorage\\Volume1\\VirtualHardDisks\\mockvm1-disk2.vhdx',
-        size: 64_424_509_440, controller_type: 'IDE', name: 'mockvm1-disk2'
+        id: VM_ID, bus: 0, lun: 1, path: 'C:\\ClusterStorage\\Volume1\\VirtualHardDisks',
+        file_name: 'mockvm1-disk2.vhdx', size: 64_424_509_440, controller_type: 'IDE'
       )
     end
 
@@ -49,10 +49,15 @@ class UnitScvmmDiskTest < Minitest::Test
 
     assert_includes script, 'New-SCVirtualDiskDrive -VM $fogVM'
     assert_includes script, '-Bus 0'
-    assert_includes script, '-Lun 1'
-    assert_includes script, '-ControllerType \'IDE\''
-    assert_includes script, '-Size 64424509440'
-    assert_includes script, '-Name \'mockvm1-disk2\''
+    assert_includes script, '-LUN 1'
+    assert_includes script, '-IDE', 'the controller rides its switch — -ControllerType exists on no set'
+    assert_includes script, '-Dynamic', 'the disk-type switch is mandatory (Stage 0-measured)'
+    assert_includes script, '-VirtualHardDiskSizeMB 61440', 'the size rides MB, never bytes'
+    assert_includes script, "-FileName 'mockvm1-disk2.vhdx'"
+    assert_includes script, "-Path 'C:\\ClusterStorage\\Volume1\\VirtualHardDisks'"
+    refute_includes script, '-ControllerType'
+    refute_includes script, " -Name '"
+    refute_includes script, '-VMHost'
     refute_includes script, 'Add-Type'
   end
 
@@ -65,27 +70,40 @@ class UnitScvmmDiskTest < Minitest::Test
     assert_includes last_script, '$fogDisk | Remove-SCVirtualDiskDrive'
   end
 
-  def test_the_expansion_resolves_the_underlying_disk_before_the_size_write
+  def test_the_expansion_rides_the_drives_own_join_and_never_shrinks
     answer("{\"hard_disk_drive\": {\"Id\": \"#{DISK_ID}\", \"VMId\": \"#{VM_ID}\", \"Size\": 257698037760}}")
 
     row = @client.expand_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID, size: 257_698_037_760)
     script = last_script
 
     assert_equal 257_698_037_760, row[:size]
-    assert_includes script, 'Get-SCVirtualHardDisk -VMMServer $script:FogVmmServer'
-    assert_includes script, '$_.Path -eq $fogDisk.Path'
-    assert_includes script, 'Resize-SCVirtualHardDisk -VirtualHardDisk $fogVhd -Size 257698037760'
+    assert_includes script, 'Expand-SCVirtualDiskDrive -VirtualDiskDrive $fogDisk -VirtualHardDiskSizeGB 240'
+    refute_includes script, 'Resize-SCVirtualHardDisk',
+                    'the cmdlet does not exist on this surface (Stage 0-measured) — the expand verb replaces it'
+    refute_includes script, '-VMMServer $script:FogVmmServer -VirtualDiskDrive',
+                    'the expand takes NO server parameter (measured)'
+    assert_includes script, '$fogDisk.VirtualHardDisk.Size -ge 257698037760',
+                    'the shrink guard reads the drive\'s own join before the write'
   end
 
-  def test_a_drive_whose_disk_cannot_be_resolved_is_refused
-    answer('{"fog_error": "FOG_SCVMM_REFUSED", "message": "the disk drive answers no resizable hard disk"}')
-
-    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) do
+  def test_a_non_gib_size_is_refused_in_ruby_before_the_shell
+    error = assert_raises(ArgumentError) do
       @client.expand_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID, size: 1)
     end
 
-    assert_includes error.message, 'no resizable hard disk'
-    assert_includes last_script, 'Get-SCVirtualHardDisk',
-                    'the resolve rides inside the one shell; the size write never ran'
+    assert_includes error.message, 'whole GiB'
+    assert_empty @client.recorded_shells, 'the refusal happens before the shell'
+  end
+
+  def test_a_drive_already_at_the_target_size_is_refused
+    answer('{"fog_error": "FOG_SCVMM_REFUSED", "message": "the drive already holds the requested size — the expand never shrinks"}')
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) do
+      @client.expand_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID, size: 257_698_037_760)
+    end
+
+    assert_includes error.message, 'never shrinks'
+    assert_includes last_script, 'Expand-SCVirtualDiskDrive',
+                    'the guard rides inside the one shell; the size write never ran'
   end
 end

@@ -58,6 +58,10 @@ module Fog::Hyperv
     require 'fog/hyperv/compute/request_declarations'
 
     class Shared
+      # The mode/endpoint options both clients read; the predicate below rides
+      # the same bag on Real and Mock alike.
+      attr_reader :hyperv_management_mode, :hyperv_scvmm_server, :hyperv_scvmm_port
+
       # The SCVMM management-mode predicate Real and Mock both answer; a blank
       # mode names the direct mode every existing client uses.
       def scvmm?
@@ -90,7 +94,7 @@ module Fog::Hyperv
       include Fog::Hyperv::Utils::Winrm
       include Fog::Hyperv::Utils::Scvmm
 
-      attr_reader :logger, :hyperv_management_mode, :hyperv_scvmm_server, :hyperv_scvmm_port
+      attr_reader :logger
 
       # fog-core hands the whole provider option bag to this one constructor.
       # rubocop:disable-next Metrics/MethodLength
@@ -209,16 +213,15 @@ module Fog::Hyperv
 
       # The SCVMM-mode cluster probe rides the fabric read's cluster section
       # (Get-SCVMHostCluster) under the same tri-state: an answered-empty list
-      # is a confident no, a transport failure stays nil unmemorized.
+      # is a confident no, and ANY transport failure stays nil UNMEMORIZED —
+      # a failed read says nothing about the cluster's existence, and a memo
+      # would freeze "could not tell" into "no" (B4.10(d)).
       def scvmm_supports_clusters?
         clusters = get_scvmm_fabric(sections: %i[clusters])[:clusters]
         @supports_clusters = clusters.is_a?(Array) && !clusters.empty?
       rescue StandardError => e
         logger.debug "SCVMM cluster probe failed with #{e.class}: #{e.message}"
-        # rubocop:disable-next Style/ReturnNilInPredicateMethodDefinition
-        return nil unless cluster_refusal_permanent?(e)
-
-        @supports_clusters = false
+        nil
       end
 
       # Standing answers (namespace/class absent, WSMAN 1359 "no cluster exists here"); anything else re-asks.
@@ -320,11 +323,11 @@ module Fog::Hyperv
       end
 
       def respond_to_missing?(method, include_private = false)
-        requests.find { |_, k| k == method } || super
+        requests.any? { |_, k| k == method } || super
       end
 
       def self.method_defined?(method)
-        Fog::Hyperv::Compute.requests.find { |_, k| k == method } || super
+        Fog::Hyperv::Compute.requests.any? { |_, k| k == method } || super
       end
 
       private

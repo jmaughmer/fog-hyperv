@@ -10,7 +10,7 @@ class Fog::Hyperv::Compute
     # @param network_adapter_id [String] the adapter's SCVMM GUID
     # @param ip_address_pool [String] the pool's name or GUID
     # @param ip_address [String,nil] Foreman's address for the NIC, if any
-    # @return [Hash] the granted address
+    # @return [String, nil] the granted address — a String, never a row
     def grant_scvmm_ip_address(id:, network_adapter_id:, ip_address_pool:, ip_address: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
       quoted = ip_address && Fog::Hyperv::Utils::PsQuote.quote(ip_address.to_s)
@@ -30,8 +30,10 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def grant_scvmm_ip_address(**_args)
-      handle_mock_response(_method: 'grant_scvmm_ip_address')
+    def grant_scvmm_ip_address(**args)
+      requires args, :id, :network_adapter_id, :ip_address_pool
+
+      handle_mock_response(_method: 'grant_scvmm_ip_address')[:ip_address]
     end
   end
 end

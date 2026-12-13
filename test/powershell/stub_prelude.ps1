@@ -51,7 +51,7 @@ function Get-SCVMMServer {
 # The lookup and child reads: fixture rows out, the composed Where-Object
 # pipelines do the matching (the semantics under test, not the stub's).
 function Get-SCVirtualMachine {
-  [CmdletBinding()] param($VMMServer)
+  [CmdletBinding()] param($VMMServer, $Name)
   Fog-StubRecord 'Get-SCVirtualMachine' $PSBoundParameters
   Fog-StubRows 'Get-SCVirtualMachine'
 }
@@ -139,10 +139,9 @@ function Get-SCVMHostRating {
 # the add verb captures its row and gets one back.
 function New-SCVirtualMachine {
   [CmdletBinding()]
-  param($Name, $VMTemplate, $VMHost, $Path, $VM, $Cloud, $VMMServer, $JobGroup,
-        $HardwareProfile, $SecureBootTemplate, $Description, $MemoryMB, $CPUCount,
-        $Generation, $LibraryServer, $SharePath, $VirtualHardDisk, $VMConfiguration,
-        [switch]$RunAsynchronously, $JobVariable)
+  param($Name, $VMTemplate, $VMHost, $Path, $VMMServer, $JobGroup,
+        $HardwareProfile, $SecureBootTemplate, $SecureBootEnabled, $Description,
+        $MemoryMB, $CPUCount, $Generation, [switch]$RunAsynchronously, $JobVariable)
   Fog-StubRecord 'New-SCVirtualMachine' $PSBoundParameters
   [PSCustomObject]@{ Id = '1f0e9d8c-7b6a-4958-3c2b-1a0f9e8d7c6b'; Name = $Name }
 }
@@ -169,17 +168,40 @@ function Set-SCVirtualNetworkAdapter {
     Fog-StubRecord 'Set-SCVirtualNetworkAdapter' $recorded
   }
 }
-function New-SCVirtualDVDDrive {
-  [CmdletBinding()] param($VMMServer, $VMHost, $JobGroup, $Path)
-  Fog-StubRecord 'New-SCVirtualDVDDrive' $PSBoundParameters
-}
+# The disk verbs: the add rides the VM set and answers the created row; the
+# expand carries the drive object and the GB target, and NO server parameter
+# (the measured shape). The stubs bind exactly the parameters the composed
+# calls carry — a parameter the composition invented fails the harness.
 function New-SCVirtualDiskDrive {
-  [CmdletBinding()] param($VMMServer, $VMHost, $JobGroup, $Path, $Size)
+  [CmdletBinding()]
+  param($VM, $VMMServer, $JobGroup, $Bus, $LUN, [switch]$SCSI, [switch]$IDE, [switch]$Fixed,
+        [switch]$Dynamic, $VirtualHardDiskSizeMB, $FileName, $Path, $StorageClassification)
   Fog-StubRecord 'New-SCVirtualDiskDrive' $PSBoundParameters
+  if ($JobGroup) { return }
+  [PSCustomObject]@{ Id = '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0'; VMId = $VM.VMId; Name = $FileName;
+                     Bus = $Bus; Lun = $LUN }
 }
-function New-SCHardwareProfile {
-  [CmdletBinding()] param($VMMServer, $VMHost, $JobGroup, $Name, $Generation)
-  Fog-StubRecord 'New-SCHardwareProfile' $PSBoundParameters
+function Expand-SCVirtualDiskDrive {
+  [CmdletBinding()] param($VirtualDiskDrive, $VirtualHardDiskSizeGB)
+  Fog-StubRecord 'Expand-SCVirtualDiskDrive' $PSBoundParameters
+}
+function Set-SCVirtualMachine {
+  [CmdletBinding()]
+  param($VM, $Name, $Description, $MemoryMB, $CPUCount, $Cloud, $SecureBootTemplate,
+        $SecureBootEnabled)
+  Fog-StubRecord 'Set-SCVirtualMachine' $PSBoundParameters
+}
+# The typed-object resolutions the disk and edit bodies compose ahead of
+# their verb: the fixture row rides the ref's name-or-id.
+function Get-SCStorageClassification {
+  [CmdletBinding()] param($VMMServer)
+  Fog-StubRecord 'Get-SCStorageClassification' $PSBoundParameters
+  Fog-StubRows 'Get-SCStorageClassification'
+}
+function Get-SCHardwareProfile {
+  [CmdletBinding()] param($VMMServer)
+  Fog-StubRecord 'Get-SCHardwareProfile' $PSBoundParameters
+  Fog-StubRows 'Get-SCHardwareProfile'
 }
 function Stop-SCVirtualMachine {
   [CmdletBinding()] param($VM)

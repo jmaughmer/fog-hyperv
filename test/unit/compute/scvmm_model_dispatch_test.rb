@@ -360,7 +360,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     assert_equal 'Static', forwarded[:mac_address_type]
   end
 
-  def test_the_model_update_forwards_only_what_the_set_verb_accepts
+  def test_the_model_update_forwards_only_what_changed_and_the_verb_accepts
     service = RecordingScvmmNicService.new(row: { id: NIC_ID, mac_address: '00155DAA0B0C' })
     nic = adapter(service)
     nic.vm_network_id = VMNET_ID
@@ -375,9 +375,11 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_empty forwarded.keys - verb_keywords,
                  'every forwarded keyword must be one the Real verb accepts — the signature IS the wire contract'
-    assert_equal %i[id network_adapter_id vm_network vm_subnet port_classification vlans_enabled vlan_id mac_address mac_address_type].sort,
-                 forwarded.keys.sort,
-                 'the model forwards the verb\'s parameters exactly — a new keyword rides only with this pin updated'
+    assert_equal %i[id network_adapter_id vm_network mac_address_type].sort, forwarded.keys.sort,
+                 'only the attributes changed since the last read ride the wire — ' \
+                 'an untouched fabric ref is an absent write, never a rewritten one'
+    refute forwarded.key?(:vm_subnet), 'the untouched subnet ref stays absent'
+    refute forwarded.key?(:mac_address), 'the untouched MAC stays absent — the placeholder never rides'
     assert_equal '00155DAA0B0C', nic.mac_address, 'the set answers the re-read row — the merge rides it'
     assert_equal VMNET_ID, forwarded[:vm_network]
     assert_equal 'Static', forwarded[:mac_address_type]

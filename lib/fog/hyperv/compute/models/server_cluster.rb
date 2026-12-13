@@ -38,8 +38,12 @@ module Fog
         private
 
         # Whether the live cluster question (#cluster_role) can be asked at all.
+        # SCVMM mode never asks: the live Hyper-V cluster query dials an
+        # endpoint the SCVMM client is not admitted to (B4.12(a)).
         # @return [Boolean]
         def cluster_queriable?
+          return false if service.scvmm?
+
           !id.nil? && (service.supports_clusters? || false)
         end
       end

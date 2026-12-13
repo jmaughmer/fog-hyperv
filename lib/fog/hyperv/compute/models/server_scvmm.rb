@@ -65,10 +65,22 @@ class Fog::Hyperv::Compute
       return false if reply.nil?
 
       merge_attributes(reply[:vm]) if reply[:vm]
-      self.network_adapters = Fog::Hyperv.wrap_rows(reply[:network_adapters]) if reply[:network_adapters]
+      self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
       self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
       self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
       true
+    end
+
+    # The unplaced stored-VM window: the wire's VMId is null until placement,
+    # and the adapter's edit path resolves the machine through vm_id — stamp
+    # the machine's resolving identity onto every hydrated row whose live VMId
+    # is null, so an adapter read in that window can still be edited.
+    def stamped_adapter_rows(rows)
+      stamp = scvmm_id.to_s.strip.empty? ? id : scvmm_id
+      Fog::Hyperv.wrap_rows(rows).map do |row|
+        row[:vm_id] = stamp if row.is_a?(Hash) && row[:vm_id].to_s.strip.empty?
+        row
+      end
     end
   end
 end

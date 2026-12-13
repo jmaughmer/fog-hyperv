@@ -204,7 +204,7 @@ class UnitMockParityTest < Minitest::Test
 
     created = client.new_scvmm_vm(name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs')
 
-    assert created[:completed]
+    refute created[:completed], 'the answer is immediate — the handoff owns the wait (the job rides its Id alone)'
     assert_equal 'mockvm2', created[:vm][:name]
 
     assert_equal({ started: true }, client.start_scvmm_vm(id: vm_id))
@@ -219,11 +219,13 @@ class UnitMockParityTest < Minitest::Test
     assert_equal '00-15-5D-B4-DC-00-FF',
                  client.grant_scvmm_mac_address(id: vm_id, network_adapter_id: 'nic', mac_address_pool: 'pool')[:mac_address]
     assert_equal '192.0.2.55',
-                 client.grant_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic', ip_address_pool: 'pool')[:ip_address]
+                 client.grant_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic', ip_address_pool: 'pool'),
+                 'the grant answers the address String on Real AND Mock (B4.10(c))'
     assert_equal({ revoked: true }, client.revoke_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic',
                                                                    ip_address: '192.0.2.55'))
     assert_equal 'e51a2b3c-4d5e-46f7-a809-2a3b4c5d6e76',
-                 client.add_scvmm_vm_hard_disk_drive(id: vm_id, bus: 0, lun: 1, path: 'C:\\VMs\\d.vhdx')[:id]
+                 client.add_scvmm_vm_hard_disk_drive(id: vm_id, bus: 0, lun: 1, path: 'C:\\VMs',
+                                                     file_name: 'd.vhdx', size: 134_217_728)[:id]
     assert_equal 257_698_037_760,
                  client.expand_scvmm_vm_hard_disk_drive(id: vm_id, hard_disk_drive_id: 'disk', size: 1)[:size]
   end

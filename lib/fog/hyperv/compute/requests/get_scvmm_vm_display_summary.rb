@@ -42,7 +42,9 @@ class Fog::Hyperv::Compute
   class Mock
     # The fixture answers the same compound shape with the mapped VM row —
     # the show page reads it with no machine behind the client.
-    def get_scvmm_vm_display_summary(**_args)
+    def get_scvmm_vm_display_summary(**args)
+      requires args, :id
+
       reply = handle_mock_response(_method: 'get_scvmm_vm_display_summary')
       reply[:vm] = Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm])
       reply[:network_adapters] = Fog::Hyperv.wrap_rows(reply[:network_adapters]).map do |row|

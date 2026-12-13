@@ -30,7 +30,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def revoke_scvmm_ip_address(**_args)
+    def revoke_scvmm_ip_address(**args)
+      requires args, :id, :network_adapter_id, :ip_address
+
       handle_mock_response(_method: 'revoke_scvmm_ip_address')
     end
   end

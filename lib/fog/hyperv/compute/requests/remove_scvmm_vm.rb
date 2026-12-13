@@ -43,7 +43,9 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    def remove_scvmm_vm(**_args)
+    def remove_scvmm_vm(**args)
+      requires args, :id
+
       handle_mock_response(_method: 'remove_scvmm_vm')
     end
   end
