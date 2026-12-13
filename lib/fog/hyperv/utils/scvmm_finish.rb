@@ -225,6 +225,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
             if (-not $fogWant) {
               $fogWant = ($fogHaveHex.ToLower() -replace '(.{2})', '$1:') -replace ':$', ''
             }
+            if (-not $fogWant) { continue } # no expected MAC, no live address: nothing to make static
             $fogWantHex = $fogWant -replace '[:-]', ''
             if ("$($fogNic.MACAddressType)" -ne 'Static' -or $fogHaveHex -ne $fogWantHex) {
               $null = $fogNic | Set-SCVirtualNetworkAdapter -MACAddress $fogWant -MACAddressType Static
@@ -250,6 +251,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
             $fogPool = $fogRowPools[$fogKey]
             $fogHex = if ($fogPair.row.mac_address) { ($fogPair.row.mac_address -replace '[:-]', '') }
                       else { "$($fogPair.adapter.MACAddress)" -replace '[:-]', '' }
+            if (-not $fogHex) { continue } # pool row with no address anywhere: nothing to grant
             $fogListed = @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogPool |
               Where-Object {
                 $fogRowHex = $null

@@ -109,6 +109,23 @@ class UnitScvmmFinishTest < Minitest::Test
     end
   end
 
+  # --- the empty-address guards: a MAC-less row on a MAC-less adapter --------
+
+  def test_the_static_mac_step_guards_the_empty_address
+    answer('{}')
+    finish(id: SCVMM_ID, network_adapters: [{ index: 0 }])
+    assert_match(/if \(-not \$fogWant\) \{ continue \}/, last_script,
+                 'a row that names no MAC and an adapter that carries none must skip the ' \
+                 'write — the empty-address write is never the answer')
+  end
+
+  def test_the_grant_step_guards_the_empty_address
+    answer('{}')
+    finish(id: SCVMM_ID, network_adapters: [{ mac_address_pool: 'lab-pool' }])
+    assert_match(/if \(-not \$fogHex\) \{ continue \}/, last_script,
+                 'a pool row with no address anywhere must skip the grant, never compose one')
+  end
+
   def test_the_runner_rides_the_hashtable_state
     answer('{}')
     finish(id: SCVMM_ID)
