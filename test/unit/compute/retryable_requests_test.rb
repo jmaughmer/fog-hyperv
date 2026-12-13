@@ -13,6 +13,13 @@ require 'fog/hyperv/compute/requests/convert_vm_network_adapter'
 require 'fog/hyperv/compute/requests/get_vm'
 require 'fog/hyperv/compute/models/network_adapter'
 
+# The family test below drives the whole removal/rename mutator list, and
+# fog-core requires a provider's request files only when the service class is
+# first instantiated — a bare Real subclass never travels that path. The suite
+# loads them via sibling files, but this file must not ride the random seed:
+# the declaration load is triggered here, as get_vm_target_test.rb does.
+Fog::Hyperv::Compute.send(:setup_requirements)
+
 # `runs` counts round trips that RETURNED, and the whole joined script is ONE
 # round trip — so a response lost after the host executed the script re-ran it
 # end to end, duplicating whatever it mutated. The mutating requests now
@@ -117,7 +124,12 @@ class UnitRetryableRequestsTest < Minitest::Test
 
   # The removal/rename/switch family and the destructive file delete are all
   # writes a lost response must never repeat: each declares itself explicitly.
+  # The compound create joins the family — a retried create builds the machine
+  # twice — and the checkpoint remove with it.
   def test_the_removal_rename_and_switch_family_declares_itself_unretryable
+    @client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
+      '{"removed": true, "error": null}', '', 0
+    )
     @client.remove_vm(id: VM_ID)
     @client.remove_vm_switch(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
     @client.remove_vm_dvd_drive(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709', vm_id: VM_ID)
@@ -129,11 +141,16 @@ class UnitRetryableRequestsTest < Minitest::Test
     @client.remove_item(path: 'C:\\VMs\\vm1\\a.vhdx')
     @client.new_vm_switch(name: 'sw1', switch_type: 'Private')
     @client.add_cluster_virtual_machine_role(id: VM_ID)
+    @client.remove_vm_checkpoint(vm_id: VM_ID, id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
+    @client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
+      '{"vm": {"Id": "7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709"}}', '', 0
+    )
+    @client.new_vm_compound(name: 'vm1', path: 'C:\\VMs\\vm1')
 
     flags = @client.recorded_shells.map { |_kind, _subject, options| options.fetch(:_retryable) { options[:retryable] } }
 
-    assert_equal 11, @client.recorded_shells.size, 'one call per mutator'
-    assert_equal Array.new(11, false), flags, 'every mutator is declared unretryable'
+    assert_equal 13, @client.recorded_shells.size, 'one call per mutator'
+    assert_equal Array.new(13, false), flags, 'every mutator is declared unretryable'
   end
 
   # --- the SCVMM seam declares both sides ---------------------------------------
@@ -150,18 +167,20 @@ class UnitRetryableRequestsTest < Minitest::Test
     client.get_scvmm_fabric
     client.get_scvmm_vm(id: VM_ID)
     client.get_scvmm_vm_display_summary(id: VM_ID)
+    client.get_scvmm_vm_checkpoints(id: VM_ID)
     client.get_scvmm_job(id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
     client.refresh_scvmm_vm(id: VM_ID)
     client.start_scvmm_vm(id: VM_ID)
     client.remove_scvmm_vm(id: VM_ID)
+    client.remove_scvmm_vm_checkpoint(id: VM_ID, checkpoint_id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
     client.finish_scvmm_vm(id: VM_ID)
 
     read_flags, write_flags = client.recorded_shells.each_with_object([[], []]) do |(_kind, _subject, options), (reads, writes)|
       (options[:_retryable] ? reads : writes) << options[:_retryable]
     end
 
-    assert_equal Array.new(6, true), read_flags, 'every SCVMM read opts into the one retry'
-    assert_equal Array.new(3, false), write_flags,
+    assert_equal Array.new(7, true), read_flags, 'every SCVMM read opts into the one retry'
+    assert_equal Array.new(4, false), write_flags,
                  'every SCVMM mutator rides the default: unretryable — the finisher included'
   end
 

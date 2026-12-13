@@ -304,7 +304,13 @@ module Fog::Hyperv
       end
 
       def close
+        @closed = true
         nil
+      end
+
+      # A mock has no shell and no transport to taint: reusable unless closed.
+      def reusable?
+        !@closed
       end
 
       def local_host_names

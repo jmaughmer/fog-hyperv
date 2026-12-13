@@ -21,6 +21,7 @@ module Fog
         ].join('; ').freeze
 
         def close
+          @closed = true
           keys = shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity).keys }
           keys.each do |key|
             mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] }
@@ -38,6 +39,13 @@ module Fog
           nil
         end
 
+        # Whether the warm-session pool may reuse this client's shell: no
+        # call in flight, no error escaped the last call unrecovered, and
+        # not closed. The flag trio rides the call guard below.
+        def reusable?
+          !@in_flight_script && !@transport_error_seen && !@closed
+        end
+
         private
 
         def with_reusable_shell(conn, retryable: true)
@@ -48,11 +56,7 @@ module Fog
             reopened = false
             begin
               runs = 0
-              shell = shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] }
-              unless shell
-                shell = open_reusable_shell(conn)
-                shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] = shell }
-              end
+              shell = cached_or_open_shell(key, conn)
               run = lambda do |script|
                 payload = shell_settings_applied?(key) ? script : "#{SHELL_SETTINGS}\n#{script}"
                 result = shell.run(payload)
@@ -60,18 +64,43 @@ module Fog
                 runs += 1
                 result
               end
-              yield run
+              result = with_in_flight_flag { yield run }
+              @transport_error_seen = false
+              result
             rescue StandardError => e
               # A lost shell is EVICTED whether or not this call may retry — a
               # dead runspace never stays cached — and the retry only ever
               # repeats a call that returned nothing.
               lost = shell_lost?(e)
               close_cached_shell_unlocked(key) if lost
-              raise unless retryable && runs.zero? && !reopened && lost
-
-              reopened = true
-              retry
+              if retryable && runs.zero? && !reopened && lost
+                reopened = true
+                retry
+              end
+              @transport_error_seen = true
+              raise
             end
+          end
+        end
+
+        # The registry's cached shell, opened and registered when none is there.
+        def cached_or_open_shell(key, conn)
+          shell = shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] }
+          return shell if shell
+
+          shell = open_reusable_shell(conn)
+          shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] = shell }
+          shell
+        end
+
+        # A call in flight is never idle, and the flag clears even when the
+        # call's error escapes: tainting is the rescue leg's work, not this.
+        def with_in_flight_flag
+          @in_flight_script = true
+          begin
+            yield
+          ensure
+            @in_flight_script = false
           end
         end
 

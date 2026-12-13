@@ -9,7 +9,7 @@ class Fog::Hyperv::Compute
     # positively classified miss — every other state raises. Filters are validated
     # before going on the wire; unrecognised ones are refused, not dropped.
     def get_cluster_virtual_machine_role(**options)
-      unknown = options.keys.reject { |key| key.to_s.start_with?('_') || %i[vm_id name].include?(key) }
+      unknown = options.keys.reject { |key| key.to_s.start_with?('_') || %i[vm_id name include_owners].include?(key) }
       unless unknown.empty?
         raise ArgumentError,
               "get_cluster_virtual_machine_role cannot filter on #{unknown.join ', '}; it reads by " \
@@ -18,8 +18,9 @@ class Fog::Hyperv::Compute
 
       vm_id = Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(options[:vm_id], __method__) unless options[:vm_id].nil?
       name = Fog::Hyperv::Utils::ClusterRole.validate_role_name!(options[:name], __method__) unless options[:name].nil?
+      include_owners = options[:include_owners].nil? || options[:include_owners]
 
-      script = Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: vm_id, name: name)
+      script = Fog::Hyperv::Utils::ClusterRole.build_read_script(vm_id: vm_id, name: name, include_owners: include_owners)
       out = run_cmd(script, _skip_json: true)
       rows = Fog::Hyperv::Utils::ClusterRole.parse_role_read(out.stdout, vm_id: vm_id, name: name)
       single = vm_id || name
@@ -37,7 +38,7 @@ class Fog::Hyperv::Compute
   class Mock
     # Mirrors the real answer shapes; the guards apply on either side.
     def get_cluster_virtual_machine_role(**options)
-      unknown = options.keys.reject { |key| key.to_s.start_with?('_') || %i[vm_id name].include?(key) }
+      unknown = options.keys.reject { |key| key.to_s.start_with?('_') || %i[vm_id name include_owners].include?(key) }
       unless unknown.empty?
         raise ArgumentError,
               "get_cluster_virtual_machine_role cannot filter on #{unknown.join ', '}; it reads by " \

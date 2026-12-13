@@ -12,6 +12,8 @@ require 'fog/hyperv/compute/models/bios'
 require 'fog/hyperv/compute/models/firmware'
 require 'fog/hyperv/compute/models/network_adapter'
 require 'fog/hyperv/compute/models/network_adapters'
+require 'fog/hyperv/compute/models/network_adapter_vlan'
+require 'fog/hyperv/compute/models/security'
 require 'fog/hyperv/compute/models/hard_drive'
 require 'fog/hyperv/compute/models/hard_drives'
 require 'fog/hyperv/compute/models/vhd'
@@ -113,6 +115,34 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     refute_includes script, "'VlanSetting'", 'the nested VLAN row is not serializable in a batch'
   end
 
+  # The VLAN and security legs ride the SAME batch: each adapter object is
+  # asked for its own VLAN row (the batch pairs them at construction — the
+  # row's identity shape is unmeasurable otherwise), and the security row is
+  # asked only of a generation 2 machine.
+  def test_the_vlan_and_security_legs_ride_the_same_batch
+    client.verdict = answer
+    client.get_vm_display_summary(vm_id: VM_ID)
+
+    script = client.list_calls.first.first.first.first
+
+    assert_includes script, 'Get-VMNetworkAdapterVlan', 'the per-adapter VLAN read rides the batch'
+    assert_includes script, "Add-Member -NotePropertyName 'adapter_id'",
+                    'every VLAN row carries the adapter it was read from'
+    assert_includes script, 'Get-VMSecurity', 'the security read rides the batch'
+    assert_includes script, '$fogVM.Generation -eq 2',
+                    'a generation 1 machine is never asked for a security row it does not have'
+  end
+
+  def test_the_vlan_and_security_projections_are_the_models_own_fields
+    client.verdict = answer
+    client.get_vm_display_summary(vm_id: VM_ID)
+
+    script = client.list_calls.first.first.first.first
+
+    assert_includes script, "'OperationMode'", 'the VLAN leg projects what the VLAN model holds'
+    assert_includes script, "'TpmEnabled'", 'the security leg projects what the Security model holds'
+  end
+
   def test_an_identifier_that_is_not_a_guid_never_reaches_the_host
     assert_raises(ArgumentError) { client.get_vm_display_summary(vm_id: 'web1') }
     assert_empty client.list_calls
@@ -193,6 +223,68 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal 42, server.hard_drives.first.vhd.size, 'the VHD rode the path match, case-insensitively'
     assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'NODE1', bios: false }]], @service.calls,
                  'and the page never dialed again'
+  end
+
+  # The VLAN rows pair with their adapters by the id the batch stamped on each
+  # row: the second adapter gets the second row's setting, and the pairing key
+  # itself never rides into the model.
+  def test_the_vlan_rows_hydrate_their_own_adapters
+    server = build_server
+    @service.reply[:network_adapters] = [
+      { id: '11111111-1111-1111-1111-111111111111', name: 'eth0' },
+      { id: '22222222-2222-2222-2222-222222222222', name: 'eth1' }
+    ]
+    @service.reply[:vlans] = [
+      { adapter_id: '22222222-2222-2222-2222-222222222222', operation_mode: 'Access', access_vlan_id: 20 }
+    ]
+
+    assert server.load_display_summary!
+
+    first = server.network_adapters.first
+    second = server.network_adapters.last
+
+    assert_equal 20, second.vlan_setting.access_vlan_id, 'the row rode the adapter it was read from'
+    assert_equal :Access, second.vlan_setting.operation_mode
+    assert_nil first.associations[:vlan_setting], 'the adapter without a row stays lazy'
+    refute_includes second.vlan_setting.attributes, :adapter_id,
+                    'the pairing key is a batch stamp, never a model attribute'
+  end
+
+  def test_a_vlan_row_without_its_adapter_id_stays_out
+    server = build_server
+    @service.reply[:network_adapters] = [{ id: '11111111-1111-1111-1111-111111111111', name: 'eth0' }]
+    @service.reply[:vlans] = [{ operation_mode: 'Access', access_vlan_id: 20 }]
+
+    assert server.load_display_summary!
+    assert_nil server.network_adapters.first.associations[:vlan_setting],
+               'a row that cannot name its adapter hydrates nobody'
+  end
+
+  # The security row hydrates the memo the lazy getter reads; a generation 1
+  # machine (the batch never asks it) and an empty row both stay lazy.
+  def test_the_security_row_hydrates_the_memo
+    server = build_server
+    @service.reply[:security] = { tpm_enabled: true, ksd_enabled: false }
+
+    assert server.load_display_summary!
+    assert server.security.tpm_enabled
+    refute server.security.ksd_enabled
+  end
+
+  def test_a_gen_one_machine_never_hydrates_a_security_row
+    server = build_server(generation: :BIOS)
+    @service.reply[:security] = nil
+
+    assert server.load_display_summary!
+    assert_nil server.associations[:security], 'the batch answered no security row for a generation 1 machine'
+  end
+
+  def test_an_empty_security_row_stays_lazy
+    server = build_server
+    @service.reply[:security] = {}
+
+    assert server.load_display_summary!
+    assert_nil server.associations[:security]
   end
 
   def test_a_bios_machine_hydrates_the_bios_model

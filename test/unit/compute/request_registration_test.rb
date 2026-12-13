@@ -38,16 +38,22 @@ class UnitRequestRegistrationTest < Minitest::Test
     get_scvmm_job
     get_scvmm_server_info
     get_scvmm_vm
+    get_scvmm_vm_checkpoints
     get_scvmm_vm_display_summary
     grant_scvmm_ip_address
     grant_scvmm_mac_address
+    get_vm_checkpoints
+    get_vm_states
     new_scvmm_vm
+    new_vm_compound
     refresh_scvmm_vm
     remove_file
     remove_files
     remove_scvmm_vm
+    remove_scvmm_vm_checkpoint
     remove_scvmm_vm_hard_disk_drive
     remove_scvmm_vm_network_adapter
+    remove_vm_checkpoint
     restart_scvmm_vm
     revoke_scvmm_ip_address
     set_scvmm_vm

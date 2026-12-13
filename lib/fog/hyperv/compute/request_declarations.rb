@@ -37,12 +37,14 @@ class Fog::Hyperv::Compute
     get_scvmm_job
     get_scvmm_server_info
     get_scvmm_vm
+    get_scvmm_vm_checkpoints
     get_scvmm_vm_display_summary
     get_scvmm_vm_network_adapters
     get_scvmm_vm_states
     get_vhd
     get_vm
     get_vm_bios
+    get_vm_checkpoints
     get_vm_com_port
     get_vm_display_summary
     get_vm_dvd_drive
@@ -55,12 +57,14 @@ class Fog::Hyperv::Compute
     get_vm_network_adapter
     get_vm_network_adapter_vlan
     get_vm_security
+    get_vm_states
     get_vm_switch
     grant_scvmm_ip_address
     grant_scvmm_mac_address
     new_scvmm_vm
     new_vhd
     new_vm
+    new_vm_compound
     new_vm_switch
     refresh_scvmm_vm
     remove_cluster_virtual_machine_role
@@ -68,9 +72,11 @@ class Fog::Hyperv::Compute
     remove_files
     remove_item
     remove_scvmm_vm
+    remove_scvmm_vm_checkpoint
     remove_scvmm_vm_hard_disk_drive
     remove_scvmm_vm_network_adapter
     remove_vm
+    remove_vm_checkpoint
     remove_vm_dvd_drive
     remove_vm_hard_disk_drive
     remove_vm_network_adapter

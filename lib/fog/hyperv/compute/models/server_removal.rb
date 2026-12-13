@@ -37,7 +37,9 @@ module Fog
         #   a child names, or whose folder holds a disk that cannot be read, is kept and logged,
         #   and so is the folder that holds it.
         # @param [Boolean] underlying also remove the verified configuration directory, same proof as {#destroy}.
-        def teardown(delete_vhd_paths: [], underlying: false)
+        # @param [Boolean] remove_cluster_role first remove the machine's clustered role, so a
+        #   clustered destroy runs the whole chain in one shell.
+        def teardown(delete_vhd_paths: [], underlying: false, remove_cluster_role: false)
           # SCVMM removes through the VMM server — a teardown that never unregistered is worse than a refusal.
           raise Fog::Hyperv::Errors::OperationRefused, 'use service.remove_scvmm_vm in SCVMM mode' if service.scvmm?
 
@@ -47,10 +49,18 @@ module Fog
           vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
             Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: false)
           end
-          folder_present = underlying && verify_underlying_deletable!
+          # The containment legs ride before any wire: a folder whose last
+          # segment is not the machine's name, or a drive/CSV root, never
+          # reaches a mutating shell. The junction walk fuses into the script
+          # (right before the folder delete — the TOCTOU gap between proof and
+          # delete is closed).
+          if underlying
+            Fog::Hyperv::Utils::FolderProof.refuse_segment!(path, attributes[:name])
+            Fog::Hyperv::Utils::FolderProof.refuse_root!(path)
+          end
 
           out = service.run_cmd(
-            teardown_script(vhd_paths, folder_present),
+            teardown_script(vhd_paths, underlying, remove_cluster_role),
             _target_computer: computer_name,
             _skip_json: true,
             _retryable: false
@@ -66,11 +76,18 @@ module Fog
 
         private
 
-        # The one script #teardown runs: stop unless Off, unregister, delete approved disks,
-        # then the verified folder. A disk that cannot be proven childless is kept, and
-        # so is the folder that holds it.
-        def teardown_script(vhd_paths, folder_present)
-          lines = [
+        # The one script #teardown runs: the optional role removal, stop unless Off, unregister,
+        # delete approved disks, then the verified folder — the proof walk fused in right before
+        # the folder delete. A disk that cannot be proven childless is kept, and so is the folder
+        # that holds it.
+        def teardown_script(vhd_paths, underlying, remove_cluster_role)
+          lines = []
+          if remove_cluster_role
+            lines << "$WarningPreference = 'SilentlyContinue'"
+            lines << Fog::Hyperv::Utils::ClusterRole::VM_ID_HELPER
+            lines << Fog::Hyperv::Utils::ClusterRole.build_role_removal_body(id)
+          end
+          lines += [
             "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
             # A Saved machine holds its state in the file: discard it first;
             # only another state rides the hard stop.
@@ -95,12 +112,40 @@ module Fog
               '}'
             ]
           end
-          if folder_present
-            folder = Fog::Hyperv::Utils::PsQuote.escape(path)
-            lines << "if ($fogKept) { Write-Output 'KEPT-FOLDER #{folder}' } " \
-                     "else { Remove-Item -LiteralPath '#{folder}' -Recurse -Force }"
-          end
+          lines << folder_proof_half if underlying
           lines.join("\n")
+        end
+
+        # The fused folder half: the reparse-safe walk runs HERE — after the
+        # unregister and the disk sweep, right before the delete — so nothing
+        # can plant a junction between proof and delete. The attribution check
+        # mirrors FolderProof.refute_foreign_configs! (the two must agree).
+        def folder_proof_half
+          folder = Fog::Hyperv::Utils::PsQuote.quote(path)
+          proof = format(Fog::Hyperv::Utils::FolderProof::FOLDER_PROOF_SCRIPT, path: folder)
+          name_lc = Fog::Hyperv::Utils::PsQuote.quote(attributes[:name].to_s.downcase)
+          id_lc = Fog::Hyperv::Utils::PsQuote.quote(id.to_s.downcase)
+          <<~PS
+            $fogProof = & {
+            #{proof}
+            }
+            if ($fogKept) { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: DISKS-KEPT') }
+            elseif ($fogProof -eq 'ABSENT') {
+              # already gone, nothing to delete
+            }
+            elseif ($fogProof -match '^KEEP:(?<reason>[A-Z-]+)$') { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: ' + $Matches['reason']) }
+            elseif ($fogProof -like 'NAMES:*') {
+              $fogNameList = @($fogProof.Substring(6) -split '\\|' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+              $fogOwn = @(#{name_lc}, #{id_lc})
+              $fogConfigs = @($fogNameList | Where-Object { $_ -like '*.vmcx' -or $_ -like '*.vmrs' })
+              $fogForeign = @($fogConfigs | Where-Object { $fogOwn -notcontains ($_ -replace '\\.(vmcx|vmrs)$', '') })
+              $fogOwnVmcx = @($fogConfigs | Where-Object { $_ -like '*.vmcx' -and $fogOwn -contains ($_ -replace '\\.(vmcx|vmrs)$', '') })
+              if ($fogForeign.Count -gt 0) { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: FOREIGN-CONFIG') }
+              elseif ($fogOwnVmcx.Count -eq 0) { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: NO-OWN-CONFIG') }
+              else { Remove-Item -LiteralPath #{folder} -Recurse -Force }
+            }
+            else { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: UNREADABLE-VERDICT') }
+          PS
         end
 
         # @return [Boolean] false only when the folder is already absent

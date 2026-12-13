@@ -25,10 +25,40 @@ module Fog
           self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
           self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
           load_display_vhds(reply[:vhds])
+          load_display_vlans(reply[:vlans])
+          load_display_security(reply[:security])
           true
         end
 
         private
+
+        # Pin each VLAN row to the adapter whose read produced it — the batch
+        # pairs them at construction; a row without its adapter's id stays lazy.
+        def load_display_vlans(rows)
+          Array(rows).each do |row|
+            adapter_id = row[:adapter_id]
+            next if adapter_id.nil? || adapter_id.to_s.empty?
+
+            network_adapters.each do |nic|
+              next unless nic.id.to_s.casecmp(adapter_id.to_s).zero?
+
+              nic.vlan_setting = Fog::Hyperv::Compute::NetworkAdapterVlan.new(
+                **row.except(:adapter_id), parent_adapter: nic, service: @service, vm: self
+              )
+            end
+          end
+        end
+
+        # The security row hydrates the memo the lazy getter reads; a Gen 1
+        # machine (or an absent Get-VMSecurity) leaves it nil and lazy.
+        def load_display_security(row)
+          return if row.nil? || row.empty?
+          return if associations[:security]
+
+          associations[:security] = Fog::Hyperv::Compute::Security.new(
+            **row, vm: self, service: @service, computer: @computer, cluster: @cluster
+          )
+        end
 
         # The first firmware row of the machine's own generation; a nil section stays lazy.
         def load_display_firmware(rows)

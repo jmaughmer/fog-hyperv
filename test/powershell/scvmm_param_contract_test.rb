@@ -50,6 +50,7 @@ class UnitScvmmParamContractTest < Minitest::Test
       c.get_scvmm_job(id: JOB_ID)
       c.get_scvmm_vm_states
       c.get_scvmm_vm_network_adapters
+      c.get_scvmm_vm_checkpoints(id: VM_ID)
     end
   end
 
@@ -75,6 +76,7 @@ class UnitScvmmParamContractTest < Minitest::Test
                      memory: 2_147_483_648, cpu_count: 4, cloud: 'cloud-1',
                      secure_boot_enabled: false)
       c.remove_scvmm_vm(id: VM_ID, force: true, delete_vhd: true)
+      c.remove_scvmm_vm_checkpoint(id: VM_ID, checkpoint_id: '9c1e4f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6')
       c.start_scvmm_vm(id: VM_ID)
       c.stop_scvmm_vm(id: VM_ID, turn_off: true)
       c.restart_scvmm_vm(id: VM_ID)

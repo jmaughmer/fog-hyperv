@@ -5,9 +5,10 @@ class Fog::Hyperv::Compute
     require 'fog/hyperv/utils/cluster_capacity'
 
     #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'node2')
-    # Reads firmware, network adapters, hard drives and their VHDs in one shell; a
-    # failed section rides as nil, a missing machine raises. No Mock: the display page
-    # falls back to the lazy reads.
+    # Reads firmware, network adapters, hard drives, their VHDs, each adapter's
+    # VLAN setting, and the Gen 2 security row in one shell; a failed section
+    # rides as nil, a missing machine raises. No Mock: the display page falls
+    # back to the lazy reads.
     def get_vm_display_summary(vm_id:, bios: false, computer_name: nil)
       vm_id = vm_id.to_s
       raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
@@ -18,7 +19,9 @@ class Fog::Hyperv::Compute
         firmware_fields: projection_fields(bios ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware),
         adapter_fields: projection_fields(Fog::Hyperv::Compute::NetworkAdapter),
         drive_fields: projection_fields(Fog::Hyperv::Compute::HardDrive),
-        vhd_fields: projection_fields(Fog::Hyperv::Compute::Vhd)
+        vhd_fields: projection_fields(Fog::Hyperv::Compute::Vhd),
+        vlan_fields: projection_fields(Fog::Hyperv::Compute::NetworkAdapterVlan),
+        security_fields: projection_fields(Fog::Hyperv::Compute::Security)
       )
       out = run_cmd script, _skip_json: true, _target_computer: computer_name
       Fog::Hyperv::Utils::DisplaySummary.decode(out)

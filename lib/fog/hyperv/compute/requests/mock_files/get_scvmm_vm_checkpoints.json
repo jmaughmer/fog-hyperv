@@ -1,0 +1,4 @@
+[
+  {"ID": "9c1e4f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6", "Name": "cp-before-build", "Description": "", "AddedTime": "2026-12-01T08:00:00.0000000Z"},
+  {"ID": "7d8e9f0a-1b2c-4d5e-8f90-a1b2c3d4e5f6", "Name": "cp-after-patch", "Description": "pre-patch snapshot", "AddedTime": "2026-12-10T16:30:00.0000000Z"}
+]

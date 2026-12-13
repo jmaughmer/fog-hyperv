@@ -1,0 +1,8 @@
+{
+  "vm": {"Id": "6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e", "Name": "mockvm9", "State": 3},
+  "network_adapters": [
+    {"Id": "8e9f0a1b-2c3d-4e4f-8a5b-6c7d8e9f0a1b", "Name": "Network Adapter", "SwitchName": "mock-switch", "MacAddress": "00155D0A0B0C", "DynamicMacAddressEnabled": false, "IsLegacy": false}
+  ],
+  "hard_drives": [],
+  "role_added": false
+}

@@ -108,7 +108,31 @@ class UnitPowershellAstTest < Minitest::Test
                     firmware_fields: %i[secure_boot preferred_network_boot_protocol],
                     adapter_fields: %i[name mac_address vm_id],
                     drive_fields: %i[name path controller_type],
-                    vhd_fields: %i[disk_identifier size]
+                    vhd_fields: %i[disk_identifier size],
+                    vlan_fields: %i[operation_mode access_vlan_id],
+                    security_fields: %i[tpm_enabled ksd_enabled]
+                  )
+    # The compound create's one script, minimal and fully loaded: every leg,
+    # every step name, the FOG_ERROR catch.
+    assert_parses 'VmCompound.build_create_script minimal',
+                  Fog::Hyperv::Utils::VmCompound.build_create_script(
+                    Fog::Hyperv::Utils::VmCompound.normalize!(name: 'vm1', path: 'C:\\VMs\\vm1')
+                  )
+    assert_parses 'VmCompound.build_create_script full',
+                  Fog::Hyperv::Utils::VmCompound.build_create_script(
+                    Fog::Hyperv::Utils::VmCompound.normalize!(
+                      name: 'vm1', path: 'C:\\VMs\\vm1', generation: 2,
+                      memory_startup: 2_147_483_648, memory_minimum: 1_073_741_824,
+                      memory_maximum: 8_589_934_592, dynamic_memory_enabled: true,
+                      processor_count: 4, notes: 'compound',
+                      firmware_secure_boot: true, tpm_enabled: true,
+                      network_adapters: [{ name: 'nic-1', switch_name: 'sw0',
+                                           static_mac_address: '00155D0A0B0C',
+                                           vlan_mode: 'Access', vlan_id: 20 },
+                                         { vlan_mode: 'Trunk', allowed_vlan_ids: '10,20', native_vlan_id: 1 }],
+                      hard_drives: [{ path: 'C:\\VMs\\vm1\\d1.vhdx', size_bytes: 536_870_912 }],
+                      cluster_role: true, auto_failback: true, start: true
+                    )
                   )
     assert_parses 'ContainedPath.build_file_removal_script',
                   Fog::Hyperv::Utils::ContainedPath.build_file_removal_script('C:\\VMs\\web1\\web1.vhdx')
@@ -177,7 +201,12 @@ class UnitPowershellAstTest < Minitest::Test
     assert_parses 'Server#teardown_script with two disks and the folder',
                   Fog::Hyperv::Compute::Server.new(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]'
-                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true)
+                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true, false)
+    assert_parses 'Server#teardown_script fully fused with the cluster role',
+                  Fog::Hyperv::Compute::Server.new(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]',
+                    name: 'web1'
+                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx'], true, true)
 
     # The SCVMM seam's composed scripts: the envelope around the server probe,
     # the full fabric, a filtered fabric (clusters + csvs — the shared read),

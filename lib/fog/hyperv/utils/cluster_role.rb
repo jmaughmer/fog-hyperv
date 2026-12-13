@@ -159,7 +159,7 @@ module Fog
         # Build the role-read shell: one JSON object pairing Get-Cluster's name with role rows.
         # Filtered reads resolve ids via VM_ID_HELPER; the unfiltered read uses BULK_VM_ID_MAP.
         # rubocop:disable-next Metrics/MethodLength -- the filter arms are one script template
-        def build_read_script(vm_id: nil, name: nil)
+        def build_read_script(vm_id: nil, name: nil, include_owners: true)
           filter =
             if vm_id
               vm_id = validate_role_identifier!(vm_id, __method__)
@@ -182,6 +182,23 @@ module Fog
             group_filter = "$groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })"
           end
 
+          # The owner read is the Index lane's saved RTT: an include_owners:
+          # false read skips it per group and answers the empty array (the
+          # read was not asked, not failed — a failed owner read stays nil).
+          owner_read =
+            if include_owners
+              <<~PS
+                $preferredOwners = $null
+                try {
+                  $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
+                } catch {
+                  $preferredOwners = $null
+                }
+              PS
+            else
+              '$preferredOwners = @()'
+            end
+
           <<~SCRIPT
             & {
               $WarningPreference = 'SilentlyContinue'
@@ -197,12 +214,7 @@ module Fog
               #{group_filter}
               $answer['roles'] = @(foreach ($group in $groups) {
                 #{id_source}
-                $preferredOwners = $null
-                try {
-                  $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
-                } catch {
-                  $preferredOwners = $null
-                }
+                #{owner_read}
                 [ordered]@{
                   name = [string]$group.Name
                   groupType = [string]$group.GroupType
@@ -224,44 +236,53 @@ module Fog
         # Build the role-removal shell: resolves the group from the GUID, asserts one VM role with
         # matching id, removes it, and requires the ClusterObjectNotFound read-back to prove it.
         def build_removal_script(vm_id)
-          vm_id = validate_role_identifier!(vm_id, __method__)
-
           <<~SCRIPT
             & {
               $WarningPreference = 'SilentlyContinue'
               #{VM_ID_HELPER}
-              $vmid = '#{vm_id}'
-              $miss = ''
-              try {
-                $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
-              } catch {
-                $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-                if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
-              }
-              if ($miss -ne 'PSArgument') {
-                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to remove a role') }
-                $group = $groups[0]
-                if ($group.GroupType -ne 'VirtualMachine') { throw ('the matched cluster group is not a virtual machine role; refusing to remove it') }
-                $resolvedId = Get-FogHypervGroupVmId $group
-                if ($resolvedId -eq '') { throw ('the matched cluster group carries no machine id at all; refusing to remove it') }
-                if ($resolvedId -ine $vmid) { throw ('the matched cluster group carries a different machine id than the one asked about; refusing to remove it') }
-                # -InputObject rides the resolved group: -Name would bind the
-                # name as a wildcard, and a bracketed name matches nothing.
-                $null = Remove-ClusterGroup -InputObject $group -Force -RemoveResources
-                try {
-                  $left = @(Get-ClusterGroup -VMId ([guid]$vmid))
-                } catch {
-                  $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-                  if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }
-                  $left = $null
-                }
-                if ($null -ne $left) {
-                  if ($left.Count -eq 0) { throw ('the role read-back answered no group without the expected miss error; the removal is not proven') }
-                  throw ('the clustered role is still present after the removal was issued')
-                }
-              }
+              #{build_role_removal_body(vm_id)}
             }
           SCRIPT
+        end
+
+        # The removal body on its own: the fused teardown interpolates it after
+        # the VM_ID_HELPER so a clustered destroy runs role removal + unregister
+        # + disks + folder in ONE shell (its guards are the request's own).
+        def build_role_removal_body(vm_id)
+          vm_id = validate_role_identifier!(vm_id, __method__)
+
+          <<~PS
+            $vmid = '#{vm_id}'
+            $miss = ''
+            try {
+              $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
+            } catch {
+              $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
+              if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
+            }
+            if ($miss -ne 'PSArgument') {
+              if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to remove a role') }
+              $group = $groups[0]
+              if ($group.GroupType -ne 'VirtualMachine') { throw ('the matched cluster group is not a virtual machine role; refusing to remove it') }
+              $resolvedId = Get-FogHypervGroupVmId $group
+              if ($resolvedId -eq '') { throw ('the matched cluster group carries no machine id at all; refusing to remove it') }
+              if ($resolvedId -ine $vmid) { throw ('the matched cluster group carries a different machine id than the one asked about; refusing to remove it') }
+              # -InputObject rides the resolved group: -Name would bind the
+              # name as a wildcard, and a bracketed name matches nothing.
+              $null = Remove-ClusterGroup -InputObject $group -Force -RemoveResources
+              try {
+                $left = @(Get-ClusterGroup -VMId ([guid]$vmid))
+              } catch {
+                $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
+                if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }
+                $left = $null
+              }
+              if ($null -ne $left) {
+                if ($left.Count -eq 0) { throw ('the role read-back answered no group without the expected miss error; the removal is not proven') }
+                throw ('the clustered role is still present after the removal was issued')
+              }
+            }
+          PS
         end
 
         # Turn the read script's stdout into role rows, refusing any answer not tied to the machine
