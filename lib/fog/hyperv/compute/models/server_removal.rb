@@ -135,7 +135,7 @@ module Fog
             }
             elseif ($fogProof -match '^KEEP:(?<reason>[A-Z-]+)$') { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: ' + $Matches['reason']) }
             elseif ($fogProof -eq 'DIRS-ONLY') {
-              # No file remains — this destroy's own unregister and sweep emptied it.
+              # No file remains: this destroy's own unregister and sweep emptied it.
               Remove-Item -LiteralPath #{folder} -Recurse -Force
             }
             elseif ($fogProof -like 'NAMES:*') {
