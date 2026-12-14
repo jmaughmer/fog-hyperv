@@ -278,7 +278,8 @@ function Stop-VM {
 # ---- the cluster surface -------------------------------------------------------------
 
 # The removal state: a removed group's id is remembered, and the proof
-# re-read answers the ClusterObjectNotFound miss a real removal leaves.
+# re-read answers the miss the VM-id filter really leaves — the
+# PSArgument InvalidArgument measured on the platform.
 $script:FogRemovedGroupVmIds = @{}
 
 function Get-Cluster {

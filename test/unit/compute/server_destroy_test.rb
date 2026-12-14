@@ -279,6 +279,18 @@ class UnitServerDestroyTest < Minitest::Test
     assert_equal %i[read remove_vm], call_kinds
   end
 
+  # The husk the unregister emptied answers DIRS-ONLY: no file remains,
+  # nothing foreign can — the standalone proof reads it as deletable and
+  # the opt-in delete proceeds on the verified verdict.
+  def test_underlying_deletes_the_husk_the_unregister_left
+    server = build_server
+    @service.contents_answer = 'DIRS-ONLY'
+
+    assert server.destroy(underlying: true)
+
+    assert_equal %i[read remove_vm remove_item], call_kinds
+  end
+
   # The machine's GUID is an attribution too: Hyper-V names config files by
   # id as readily as by name.
   def test_underlying_accepts_the_config_named_by_the_machine_guid
