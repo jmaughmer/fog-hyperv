@@ -22,7 +22,7 @@ module Fog
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/
 
         # Hostname shape a node-identity guard accepts; must match $env:COMPUTERNAME.
-        NODE_NAME_SHAPE = /\A[A-Za-z0-9][A-Za-z0-9.-]{0,252}\z/
+        NODE_NAME_SHAPE = /\A[A-Za-z0-9][A-Za-z0-9._-]{0,252}\z/
 
         # Longest NETBIOS name; a node's $env:COMPUTERNAME is its truncated form.
         NETBIOS_MAX_LENGTH = 15

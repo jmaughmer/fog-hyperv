@@ -14,8 +14,8 @@ module Fog
 
         MAX_HOST_LENGTH = 253
 
-        # Letters, digits, dots and hyphens — IPv4 and bracketed IPv6 included.
-        SAFE_HOST_SHAPE = /\A(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)\z/
+        # Letters, digits, dots, hyphens and underscores — IPv4 and bracketed IPv6 included.
+        SAFE_HOST_SHAPE = /\A(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\z/
 
         def valid_host_input?(value)
           value.is_a?(String) &&
@@ -61,7 +61,7 @@ module Fog
 
           raise Fog::Hyperv::Errors::InvalidHostInput,
                 "#{request} takes one host name or address and got #{value.inspect}: letters, digits, " \
-                'dots and hyphens (or a bracketed IPv6 literal), up to 253 characters, and nothing ' \
+                'dots, hyphens and underscores (or a bracketed IPv6 literal), up to 253 characters, and nothing ' \
                 'a shell or a URI reads as special'
         end
 
