@@ -97,6 +97,16 @@ class UnitScvmmDevicesTest < Minitest::Test
                             "-GrantToObjectID $fogState.Nic1.Id -IPAddress '192.0.2.10'"
   end
 
+  def test_the_answer_carries_the_written_mac_addresses
+    answer('{"steps": [], "network_adapters": [{"action": "add", "id": "nic-9", "mac_address": "00:16:d3:cc:00:1a", ' \
+           '"from_pool": true}], "completed": true}')
+
+    reply = edit(network_adapters: [{ action: 'add', vm_network: 'net-a', mac_address_pool: 'pool-1' }])
+
+    assert_equal ['add', 'nic-9', '00:16:d3:cc:00:1a', true],
+                 reply[:network_adapters].first.values_at(:action, :id, :mac_address, :from_pool)
+  end
+
   def test_an_expand_is_sent_in_whole_gib
     edit(hard_drives: [{ action: 'expand', hard_disk_drive_id: DISK_ID, size: 8 * GIB }])
 

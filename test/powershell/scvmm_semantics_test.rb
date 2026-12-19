@@ -1147,6 +1147,27 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_match(/MACAddress=00:15:5D:0A:0B:0C MACAddressType=Static/, calls_for('Set-SCVirtualNetworkAdapter').first)
   end
 
+  # Foreman stores these addresses, so each row that writes one must report it.
+  def test_every_written_mac_is_reported
+    reply = answer(edit_devices(
+                     network_adapters: [{ action: 'set', network_adapter_id: OTHER_ADAPTER_ID, mac_address: '00155D0A0B0E' },
+                                        { action: 'add', vm_network: 'net-a', mac_address: '00155D0A0B0F' },
+                                        { action: 'add', vm_network: 'net-b', mac_address_pool: 'mac-pool' }]
+                   ))
+
+    assert_equal [['set', OTHER_ADAPTER_ID, '00:15:5d:0a:0b:0e', false], ['add', ADAPTER_ID, '00:15:5d:0a:0b:0f', false],
+                  ['add', ADAPTER_ID, '00:15:5D:0A:0B:0C', true]],
+                 reply[:network_adapters].map { |row| row.values_at(:action, :id, :mac_address, :from_pool) }
+  end
+
+  def test_a_row_that_writes_no_mac_reports_none
+    reply = answer(edit_devices(network_adapters: [{ action: 'remove', network_adapter_id: OTHER_ADAPTER_ID },
+                                                   { action: 'set', network_adapter_id: ADAPTER_ID, vm_network: 'net-a' }]))
+
+    assert reply[:completed]
+    assert_empty reply[:network_adapters]
+  end
+
   def test_an_address_already_released_is_skipped_and_the_removal_still_runs
     out = edit_devices(device_fixtures('Get-SCIPAddress' => [{ 'Id' => 'ip-1', 'Address' => '192.0.2.5' }]),
                        network_adapters: [{ action: 'remove', network_adapter_id: ADAPTER_ID,

@@ -57,6 +57,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
         adapter_lookups(adapters, seen, pools),
         drive_lookups(drives, intent[:storage_classification]),
         Fog::Hyperv::Utils::ScvmmFinish.scvmm_finish_runner,
+        '$fogState.Written = @()',
         adapters.map { |row| adapter_steps(row, seen, pools) },
         drives.map { |row| drive_step(row, intent[:storage_classification]) },
         scvmm_devices_answer
@@ -186,7 +187,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
       steps << adapter_write_step(row, nic, target, adapter_parameters(row, seen))
       pool = pools[['Get-SCMACAddressPool', row[:mac_address_pool].to_s]]
-      steps << step('grant_mac_address', target, mac_grant(nic, pool)) if pool
+      steps << step('grant_mac_address', target, mac_grant(row, nic, pool)) if pool
       steps + ip_grant_steps(row, nic, target, pools)
     end
 
@@ -200,13 +201,15 @@ module Fog::Hyperv::Utils::ScvmmDevices
       if row[:action] == 'set'
         return if parameters.empty?
 
-        return step('set_adapter', target, "$null = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}")
+        set = "$null = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
+        return step('set_adapter', target, [set, (written_mac(row, nic) if row[:mac_address])].compact.join("\n"))
       end
 
       # A Generation 2 machine refuses the default adapter type.
       step('add_adapter', target, <<~PS)
         #{nic} = New-SCVirtualNetworkAdapter -VM $fogVM #{(parameters + ['-Synthetic']).join(' ')}
         if ($null -eq #{nic}) { throw 'SCVMM answered no adapter for the add' }
+        #{written_mac(row, nic) if blank?(row[:mac_address_pool])}
       PS
     end
 
@@ -219,17 +222,25 @@ module Fog::Hyperv::Utils::ScvmmDevices
                                      mac_address: row[:mac_address], mac_address_type: row[:mac_address] && 'Static')
     end
 
+    # Reports the address that a row wrote, so that Foreman can keep the same one.
+    def written_mac(row, nic, source: nic)
+      mac = row[:mac_address] ? quote(row[:mac_address]) : "\"$(#{source}.MACAddress)\""
+      "$fogState.Written += [PSCustomObject]@{ action = '#{row[:action]}'; id = \"$(#{nic}.Id)\"; " \
+        "mac_address = #{mac}; from_pool = $#{!blank?(row[:mac_address_pool])} }"
+    end
+
     # The grant assigns the pool's next address. An adapter that still reports
     # Dynamic afterwards is made Static with the address it was given.
-    def mac_grant(nic, pool)
+    def mac_grant(row, nic, pool)
       <<~PS
         $null = Grant-SCMACAddress -MACAddressPool #{pool} -VirtualNetworkAdapter #{nic}
         $fogNow = Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer |
           Where-Object { $_.Id -eq #{nic}.Id } | Select-Object -First 1
+        if (-not $fogNow.MACAddress) { throw 'the pool granted no MAC address' }
         if ("$($fogNow.MACAddressType)" -ne 'Static') {
-          if (-not $fogNow.MACAddress) { throw 'the pool granted no MAC address' }
           $null = $fogNow | Set-SCVirtualNetworkAdapter -MACAddress "$($fogNow.MACAddress)" -MACAddressType 'Static'
         }
+        #{written_mac(row, nic, source: '$fogNow')}
       PS
     end
 
@@ -265,7 +276,9 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
     def scvmm_devices_answer
       <<~PS
-        $fogOut = [PSCustomObject]@{ steps = @($fogState.Steps); completed = (-not $fogState.Failed) }
+        $fogOut = [PSCustomObject]@{
+          steps = @($fogState.Steps); network_adapters = @($fogState.Written); completed = (-not $fogState.Failed)
+        }
         Fog-ScvmmJson $fogOut
       PS
     end

@@ -13,13 +13,15 @@ class Fog::Hyperv::Compute
     # @param hard_drives [Array<Hash>] rows with action: add (bus, lun, file_name, size,
     #   controller_type, path), remove (hard_disk_drive_id), or expand (that id and size)
     # @param storage_classification [String, nil] the class of every added disk
-    # @return [Hash] steps (name, target, result, message) and completed
+    # @return [Hash] steps (name, target, result, message), network_adapters (the action, id,
+    #   mac_address, and from_pool of each row that wrote a MAC address), and completed
     def edit_scvmm_vm_devices(id:, scvmm_id: nil, network_adapters: [], hard_drives: [], storage_classification: nil)
       devices = Fog::Hyperv::Utils::ScvmmDevices
       intent = devices.scvmm_devices_intent(id: id, scvmm_id: scvmm_id, network_adapters: network_adapters,
                                             hard_drives: hard_drives, storage_classification: storage_classification)
       reply = run_scvmm_script(devices.scvmm_devices_body(intent))
-      { steps: Fog::Hyperv.wrap_rows(reply[:steps]), completed: reply[:completed] }
+      { steps: Fog::Hyperv.wrap_rows(reply[:steps]), network_adapters: Fog::Hyperv.wrap_rows(reply[:network_adapters]),
+        completed: reply[:completed] }
     end
   end
 
@@ -28,7 +30,8 @@ class Fog::Hyperv::Compute
       requires args, :id
 
       reply = handle_mock_response(_method: 'edit_scvmm_vm_devices')
-      { steps: Fog::Hyperv.wrap_rows(reply[:steps]), completed: reply[:completed] }
+      { steps: Fog::Hyperv.wrap_rows(reply[:steps]), network_adapters: Fog::Hyperv.wrap_rows(reply[:network_adapters]),
+        completed: reply[:completed] }
     end
   end
 end
