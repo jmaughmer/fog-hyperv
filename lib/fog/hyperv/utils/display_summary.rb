@@ -30,7 +30,7 @@ module Fog
               $fogNicObjs = $null
               try { $fogNicObjs = @($fogVM | Get-VMNetworkAdapter -ErrorAction Stop) } catch { $fogNicObjs = $null }
               $fogNic = $null
-              if ($fogNicObjs) { $fogNic = @($fogNicObjs | Select-Object -Property #{fields(adapter_fields)}) }
+              if ($null -ne $fogNicObjs) { $fogNic = @($fogNicObjs | Select-Object -Property #{fields(adapter_fields)}) }
               $fogDsk = @($fogVM | Get-VMHardDiskDrive -ErrorAction Stop | Select-Object -Property #{fields(drive_fields)})
               $fogVhd = @()
               foreach ($fogD in $fogDsk) {
@@ -39,7 +39,7 @@ module Fog
                 }
               }
               $fogVlans = $null
-              if ($fogNicObjs) {
+              if ($null -ne $fogNicObjs) {
                 $fogVlans = @()
                 foreach ($fogNicWalk in $fogNicObjs) {
                   try {

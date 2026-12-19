@@ -209,6 +209,15 @@ class UnitDirectPsSemanticsTest < Minitest::Test
     assert_equal 1, calls_for('Get-VMSecurity').size, 'the security row is asked once, of the machine'
   end
 
+  def test_a_machine_without_adapters_answers_an_empty_section
+    fixtures_for('Get-VM' => [{ 'Id' => VM_ID, 'Name' => 'vm1', 'Generation' => 1 }],
+                 'Get-VMNetworkAdapter' => [])
+
+    reply = @client.get_vm_display_summary(vm_id: VM_ID)
+
+    assert_equal [], reply[:network_adapters], 'nil would mean the read failed and cost a second read'
+  end
+
   def test_a_failed_leg_degrades_its_section_to_nil_and_the_batch_answers
     fixtures_for(
       'Get-VM' => [{ 'Id' => VM_ID, 'Name' => 'vm1', 'Generation' => 2 }],
