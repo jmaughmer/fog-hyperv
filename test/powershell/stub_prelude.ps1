@@ -207,7 +207,7 @@ function New-SCVirtualNetworkAdapter {
 }
 function Set-SCVirtualNetworkAdapter {
   [CmdletBinding()]
-  param($VMNetwork, $VMSubnet, $LogicalSwitch, $LogicalNetwork, $PortClassification,
+  param($VMNetwork, $VMSubnet, $LogicalNetwork, $PortClassification,
         $VLanEnabled, $VLanID, $MACAddress, $MACAddressType,
         [Parameter(ValueFromPipeline)]$InputObject)
   process {
