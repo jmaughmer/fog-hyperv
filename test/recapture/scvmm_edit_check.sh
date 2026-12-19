@@ -191,6 +191,14 @@ if [[ ${BASELINE:-0} != 1 ]]; then
   accepted "case 8c"
   check_macs "case 8c" 2
 
+  # --- 8d. a disk removed with the flag of a JSON client ---------------------------
+  save "case 8d, remove a disk with true" \
+    "$(body '{}' "$(volumes "$(jq -nc --arg id "$(disk_at 22)" '{ id: $id, _delete: true }')")")"
+  accepted "case 8d"
+  read_machine
+  check "case 8d: one disk is gone" $((DISKS + 1)) "$(count DISK)"
+  check "case 8d: it is the right one" "" "$(disk_at 22)"
+
   # --- 9. a running machine keeps its MAC ----------------------------------------
   wait_status() { local n; for n in $(seq 1 30); do [[ $(vm_status "$TAG") =~ ^($1)$ ]] && return 0; sleep 10; done; return 1; }
   api -X PUT "$FORMAN_API/v2/hosts/$HOST_ID/power" -d '{"power_action":"start"}' >/dev/null
