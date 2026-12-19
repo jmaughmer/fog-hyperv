@@ -47,6 +47,20 @@ module Fog
           line.split(':', 2).last.strip
         end
 
+        # Refuses options the role read cannot honour; returns the checked filters.
+        def validate_read_filters!(options, request)
+          unknown = options.keys.reject { |key| key.to_s.start_with?('_') || %i[vm_id name include_owners].include?(key) }
+          unless unknown.empty?
+            raise ArgumentError,
+                  "#{request} cannot filter on #{unknown.join ', '}; it reads by " \
+                  'vm_id or name, and a filter it cannot apply would widen the read to every role'
+          end
+
+          vm_id = validate_role_identifier!(options[:vm_id], request) unless options[:vm_id].nil?
+          name = validate_role_name!(options[:name], request) unless options[:name].nil?
+          [vm_id, name]
+        end
+
         # Accept a canonical GUID and nothing else: nil/blank, the all-zero GUID, and
         # quote/wildcard chars are refused client-side.
         def validate_role_identifier!(value, request)

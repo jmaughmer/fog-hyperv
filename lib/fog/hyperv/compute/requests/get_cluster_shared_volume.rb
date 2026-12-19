@@ -9,20 +9,7 @@ class Fog::Hyperv::Compute
     # witnesses the answering cluster (checked against an expected id) and a
     # filtered miss answers []. Only id and name are recognised, never dropped.
     def get_cluster_shared_volume(id: nil, name: nil, **options)
-      unknown = options.keys.reject { |key| key.to_s.start_with?('_') }
-      unless unknown.empty?
-        raise ArgumentError,
-              "get_cluster_shared_volume cannot honour #{unknown.join ', '}; it reads every volume of " \
-              'the cluster behind the endpoint, optionally checked against an expected cluster id ' \
-              'or narrowed to one volume name'
-      end
-
-      cluster_id = id.to_s.strip
-      unless cluster_id.empty? || cluster_id.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
-        raise ArgumentError,
-              'get_cluster_shared_volume takes the expected cluster as a canonical GUID, so the ' \
-              'answering cluster can be checked against it'
-      end
+      cluster_id = Fog::Hyperv::Utils::ClusterCapacity.validate_read_request!(id, options)
 
       script = Fog::Hyperv::Utils::ClusterCapacity.build_read_script
       out = run_cmd(script, _skip_json: true)
@@ -36,20 +23,7 @@ class Fog::Hyperv::Compute
   class Mock
     # Mirrors the real answer shapes; the guards apply on either side.
     def get_cluster_shared_volume(id: nil, name: nil, **options)
-      unknown = options.keys.reject { |key| key.to_s.start_with?('_') }
-      unless unknown.empty?
-        raise ArgumentError,
-              "get_cluster_shared_volume cannot honour #{unknown.join ', '}; it reads every volume of " \
-              'the cluster behind the endpoint, optionally checked against an expected cluster id ' \
-              'or narrowed to one volume name'
-      end
-
-      cluster_id = id.to_s.strip
-      unless cluster_id.empty? || cluster_id.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
-        raise ArgumentError,
-              'get_cluster_shared_volume takes the expected cluster as a canonical GUID, so the ' \
-              'answering cluster can be checked against it'
-      end
+      Fog::Hyperv::Utils::ClusterCapacity.validate_read_request!(id, options)
 
       data = handle_mock_response(**options)
       return data if name.nil?

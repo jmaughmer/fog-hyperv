@@ -16,6 +16,24 @@ module Fog
         # the script builders and ClusterRole read one definition.
         GUID_SHAPE = Fog::Hyperv::GUID_SHAPE
 
+        # Refuses options the volume read cannot honour; returns the expected cluster id.
+        def validate_read_request!(id, options)
+          unknown = options.keys.reject { |key| key.to_s.start_with?('_') }
+          unless unknown.empty?
+            raise ArgumentError,
+                  "get_cluster_shared_volume cannot honour #{unknown.join ', '}; it reads every volume of " \
+                  'the cluster behind the endpoint, optionally checked against an expected cluster id ' \
+                  'or narrowed to one volume name'
+          end
+
+          cluster_id = id.to_s.strip
+          return cluster_id if cluster_id.empty? || cluster_id.match?(GUID_SHAPE)
+
+          raise ArgumentError,
+                'get_cluster_shared_volume takes the expected cluster as a canonical GUID, so the ' \
+                'answering cluster can be checked against it'
+        end
+
         def build_read_script
           <<~SCRIPT
             & {
