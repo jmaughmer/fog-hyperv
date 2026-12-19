@@ -74,7 +74,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
   end
 
   def setup
-    skip 'pwsh absent — the PowerShell semantics harness runs where pwsh exists' unless PWSH
+    require_pwsh!(PWSH)
     @workspace = Dir.mktmpdir('direct-ps-semantics')
     @fixtures = File.join(@workspace, 'fixtures.json')
     @call_log = File.join(@workspace, 'calls.log')

@@ -50,7 +50,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
   GOP_ID = 'f6a7b8c9-d0e1-4f2a-9b3c-5d6e7f8a9b01'
 
   def setup
-    skip 'pwsh absent — the PowerShell semantics harness runs where pwsh exists' unless PWSH
+    require_pwsh!(PWSH)
     @client = TestSupport::RecordingClient.new(
       hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
       hyperv_username: 'test', hyperv_password: 'test',

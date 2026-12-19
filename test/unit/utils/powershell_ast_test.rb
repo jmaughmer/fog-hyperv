@@ -16,7 +16,7 @@ class UnitPowershellAstTest < Minitest::Test
   PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
 
   def setup
-    skip 'pwsh not installed — PowerShell AST gate skipped' unless PWSH
+    require_pwsh!(PWSH)
   end
 
   # Returns [parses?, error_report]

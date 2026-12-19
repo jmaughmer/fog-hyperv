@@ -104,6 +104,18 @@ require 'fog/hyperv'
 # it calls.
 require 'fog/hyperv/utils/winrm_identity'
 
+# The tests that run composed scripts need PowerShell. With REQUIRE_PWSH=1 a
+# machine without it fails them, so CI cannot skip them unnoticed.
+module PwshRequirement
+  def require_pwsh!(pwsh)
+    return if pwsh
+
+    flunk 'pwsh is missing and REQUIRE_PWSH=1 is set' if ENV['REQUIRE_PWSH'] == '1'
+    skip 'pwsh is missing; REQUIRE_PWSH=1 makes this a failure'
+  end
+end
+Minitest::Test.include(PwshRequirement)
+
 # The host-identity store is process-scoped on purpose; tests faking the wire
 # must not inherit each other's endpoint answers.
 Minitest::Test.prepend(Module.new do
