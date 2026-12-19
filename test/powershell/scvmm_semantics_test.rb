@@ -1065,6 +1065,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
 
   OTHER_ADAPTER_ID = '1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9'
   DISK_ID = '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0'
+  OTHER_DISK_ID = '6d7e8f90-ab1c-42d3-84f5-a6b7c8d9e0f1'
   MUTATIONS = /\A(?:New|Set|Remove|Expand|Grant|Revoke)-SC/
 
   def device_fixtures(overrides = {})
@@ -1176,6 +1177,67 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
 
     assert_equal %w[done skipped done], reply[:steps].map { |step| step[:result] }
     assert_equal %w[Revoke-SCIPAddress Remove-SCVirtualNetworkAdapter], mutations
+  end
+
+  # ---- a failure at every step ------------------------------------------------
+
+  # Runs clean first, then fails each changing cmdlet in turn. What ran before
+  # the failure must be reported, and nothing may run after it.
+  def assert_stops_at_every_change(expected, fixtures)
+    yield fixtures
+    assert_equal expected, mutations
+
+    expected.uniq.each do |cmdlet|
+      reply = answer(yield(fixtures.merge('FailIn' => [cmdlet])))
+      last = reply[:steps].last
+
+      refute reply[:completed], cmdlet
+      assert_equal 'failed', last[:result], cmdlet
+      assert_includes last[:message], "injected failure in #{cmdlet}"
+      assert_equal expected[0..expected.index(cmdlet)], mutations
+      assert_empty calls_for('Start-SCVirtualMachine')
+    end
+  end
+
+  def test_a_device_edit_stops_at_whichever_change_fails
+    fixtures = device_fixtures(
+      'Get-SCVirtualDiskDrive' => [{ 'Id' => DISK_ID, 'VirtualHardDisk' => { 'Size' => 4_294_967_296 } },
+                                   { 'Id' => OTHER_DISK_ID, 'VirtualHardDisk' => nil }],
+      'Get-SCIPAddress' => [{ 'Id' => 'ip-1', 'Address' => '192.0.2.5' }],
+      'Get-SCStaticIPAddressPool' => [{ 'Id' => V4_POOL_ID, 'Name' => 'v4-pool' }]
+    )
+    adapters = [{ action: 'remove', network_adapter_id: OTHER_ADAPTER_ID, revoke_ip_addresses: ['192.0.2.5'] },
+                { action: 'set', network_adapter_id: ADAPTER_ID, vm_network: 'net-a' },
+                { action: 'add', vm_network: 'net-b', mac_address_pool: 'mac-pool', ipv4_address_pool: 'v4-pool' }]
+    disks = [{ action: 'remove', hard_disk_drive_id: OTHER_DISK_ID },
+             { action: 'expand', hard_disk_drive_id: DISK_ID, size: 8_589_934_592 },
+             { action: 'add', bus: 0, lun: 1, file_name: 'data.vhdx', size: 1_073_741_824 }]
+    changes = %w[Revoke-SCIPAddress Remove-SCVirtualNetworkAdapter Set-SCVirtualNetworkAdapter
+                 New-SCVirtualNetworkAdapter Grant-SCMACAddress Grant-SCIPAddress
+                 Remove-SCVirtualDiskDrive Expand-SCVirtualDiskDrive New-SCVirtualDiskDrive]
+
+    assert_stops_at_every_change(changes, fixtures) do |rows|
+      edit_devices(rows, network_adapters: adapters, hard_drives: disks)
+    end
+  end
+
+  def test_the_finisher_stops_at_whichever_change_fails
+    adapter = finish_adapter('Dynamic', '00-15-5D-0A-0B-0C', 'VLanEnabled' => false, 'VLanID' => 0, 'IPv4Addresses' => [])
+    fixtures = { 'Get-SCVirtualMachine' => [vm_row], 'Get-SCVirtualNetworkAdapter' => [adapter],
+                 'Get-SCCloud' => [{ 'Id' => CLOUD_ID, 'Name' => 'lab-cloud' }],
+                 'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'lab-pool' }],
+                 'Get-SCStaticIPAddressPool' => [{ 'Id' => V4_POOL_ID, 'Name' => 'v4-pool' }] }
+    row = { mac_address: '00:15:5d:0a:0b:0c', mac_address_pool: 'lab-pool', vlan_id: 7, ipv4_address_pool: 'v4-pool' }
+    # The second Set- calls are the VLAN and the memory setting.
+    changes = %w[Set-SCVirtualNetworkAdapter Grant-SCMACAddress Set-SCVirtualNetworkAdapter Grant-SCIPAddress
+                 Set-SCVirtualMachine Set-SCVirtualMachine]
+
+    assert_stops_at_every_change(changes, fixtures) do |rows|
+      execute(compose_script do
+        @client.finish_scvmm_vm(id: SCVMM_ID, cloud: 'lab-cloud', dynamic_memory_enabled: true, start: true,
+                                network_adapters: [row])
+      end, rows)
+    end
   end
 
   private

@@ -13,6 +13,8 @@ function script:Fog-StubRecord([string]$cmdlet, $bound) {
   $line = $cmdlet
   if ($parts.Count -gt 0) { $line = "$cmdlet $($parts -join ' ')" }
   Add-Content -Path $env:HV_SCVMM_CALLLOG -Value $line
+  # A test names the cmdlets that must fail in the fixture row 'FailIn'.
+  if (@(Fog-StubRows 'FailIn') -contains $cmdlet) { throw "injected failure in $cmdlet" }
 }
 
 # A bound value's readable identity: a resolved fabric object rides its Id
