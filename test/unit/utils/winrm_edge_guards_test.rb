@@ -54,6 +54,55 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
     assert_includes error.message, '2'
   end
 
+  # --- secrets stay out of the log, of errors and of inspect ------------------
+
+  NONCE = '0123456789abcdef0123456789abcdef'
+
+  # One command whose shell gives +answer+; returns the debug lines and the error.
+  def run_logged(command, stdout: '', stderr: '', exitcode: 0, **args)
+    answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(stdout, stderr, exitcode)
+    client.define_singleton_method(:connection) { |_computer = nil| Object.new }
+    client.define_singleton_method(:build_pscall) { |cmd, **options| "#{cmd} #{options.except(:_to_json)}" }
+    client.define_singleton_method(:with_reusable_shell) { |_conn, **_opts, &work| work.call(->(_script) { answer }) }
+    lines = []
+    error = nil
+    Fog::Logger.stub(:[], true) do
+      Fog::Logger.stub(:debug, ->(line) { lines << line }) do
+        client.send(:run_cmdlist, [[command, args]], skip_json: true)
+      rescue Fog::Hyperv::Errors::PSError => e
+        error = e
+      end
+    end
+    [lines.join("\n"), error]
+  end
+
+  def test_a_pull_nonce_in_the_answer_reaches_neither_the_log_nor_the_error
+    url = "https://foreman.example.com/bootdisk-pull/#{NONCE}.iso"
+    log, error = run_logged('Get-Item', stdout: url, stderr: "no answer from #{url}", exitcode: 1)
+
+    refute_includes log, NONCE
+    [error.message, error.stdout, error.stderr, error.info].each { |text| refute_includes text, NONCE }
+  end
+
+  def test_a_key_protector_is_never_logged
+    log, = run_logged('$VM | Get-VMKeyProtector', stdout: '76,114,100')
+
+    refute_includes log, '76,114,100'
+    log, error = run_logged("$VM | Set-VMKeyProtector -KeyProtector '76,114,100'", stderr: 'refused', exitcode: 1)
+
+    refute_includes log, '76,114,100'
+    refute_includes error.info, '76,114,100'
+    assert_equal 'refused', error.message
+  end
+
+  def test_inspect_shows_the_endpoint_and_no_password
+    text = GuardClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+                           hyperv_username: 'test', hyperv_password: 'hidden-value').inspect
+
+    assert_includes text, 'http://recorded.invalid:5985/wsman'
+    refute_includes text, 'hidden-value'
+  end
+
   # --- valid?: a Boolean, never nil --------------------------------------------
 
   # rubocop:disable Minitest/AssertTruthy, Minitest/RefuteFalse -- the pin is the EXACT

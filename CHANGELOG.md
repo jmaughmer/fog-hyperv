@@ -5,6 +5,7 @@
 - Accept file shares on servers whose name has a dot or a hyphen, and remove machines and disks that are stored on a file share. A share that the WinRM session cannot open keeps its files, and the log names them
 - Accept host and node names with an underscore, which Windows allows
 - Check the host name, dates and chain of the server certificate when `ca_thumbprint` names a CA. Any certificate of that CA was accepted for any host
+- Keep boot disk pull addresses and key protectors out of the debug log and of `PSError`, and the password out of `Compute#inspect`
 - Add failover cluster support: `Cluster`, `ClusterNode`, `ClusterSharedVolume`, and `ClusterVirtualMachineRole` models with capacity reads, role creation and removal (optional node-identity guard), owner-node writes, and auto-failback configuration
 - Add `attach_vm_boot_dvd` compound request with Gen-1 BIOS and Gen-2 UEFI/Secure Boot template support
 - Add `convert_vm_network_adapter` compound request: take a legacy NIC off a machine and add a synthetic one in its place in one shell, carrying a materialized MAC and the switch across, with read-back verification and a best-effort legacy restore on disagreement

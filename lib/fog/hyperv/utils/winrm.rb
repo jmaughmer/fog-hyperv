@@ -47,6 +47,15 @@ module Fog::Hyperv::Utils::Winrm
 
   module_function :redact_script_secrets
 
+  # What a log line or an error may show of a script or of its answer.
+  def loggable(text, script)
+    return '[key protector, not logged]' if script.match?(/Get-VMKeyProtector|\s-KeyProtector\b/) && !text.to_s.empty?
+
+    redact_script_secrets(text)
+  end
+
+  module_function :loggable
+
   # Run a command on the Hyper-V system
   # @param cmd [String] the PowerShell command to execute
   # @param _skip_json [Boolean] should the return data be returned as-is, instead of being sent as JSON
@@ -103,18 +112,22 @@ module Fog::Hyperv::Utils::Winrm
         pscalls.each do |pscall|
           script = Array(pscall).join("\n")
           if Fog::Logger[:debug]
-            Fog::Logger.debug "PS; >>> \"#{redact_script_secrets(script).split("\n").join("\n\t")}\""
+            Fog::Logger.debug "PS; >>> \"#{loggable(script, script).split("\n").join("\n\t")}\""
           end
 
           out = run.call(script)
           if Fog::Logger[:debug]
-            Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
+            Fog::Logger.debug "PS; <<< OUT=[#{loggable(out.stdout, script).inspect}] " \
+                              "ERR=[#{loggable(out.stderr, script).inspect}] EXIT=[#{out.exitcode}]"
           end
 
           is_success = out.exitcode.zero? &&
                        (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
 
-          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{redact_script_secrets(script)}") unless is_success
+          next if is_success
+
+          shown = LocalExecOutput.new(loggable(out.stdout, script), redact_script_secrets(out.stderr), out.exitcode)
+          raise Fog::Hyperv::Errors::PSError.new(shown, "When executing #{loggable(script, script)}")
         end
       end
     end

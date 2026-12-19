@@ -192,6 +192,11 @@ module Fog::Hyperv
         connect
       end
 
+      # The default inspect prints the password and the key passphrase.
+      def inspect
+        "#<#{self.class.name} #{@hyperv_endpoint}>"
+      end
+
       # Is the Hyper-V provider valid - i.e. can it communicate with a Hyper-V install
       # @return [Boolean] is the endpoint running a working Hyper-V setup
       def valid?
