@@ -139,15 +139,17 @@ module Fog
           end
 
           endpoint = connection_endpoint(base) || @hyperv_endpoint
-          registry = shell_registry_mutex.synchronize { @long_operation_connections ||= {} }
-          registry[[endpoint, operation_timeout]] ||= begin
-            require 'winrm'
-            opts = winrm_connection_opts(endpoint).merge(operation_timeout: operation_timeout)
-            opts[:receive_timeout] = [opts[:receive_timeout].to_i, operation_timeout + 30].max
-            Fog::Logger.debug "Creating long-operation WinRM connection with #{opts.merge password: '<REDACTED>', key_pass: '<REDACTED>'}"
-            connection = WinRM::Connection.new opts
-            connection.logger.level = :error
-            connection
+          shell_registry_mutex.synchronize do
+            @long_operation_connections ||= {}
+            @long_operation_connections[[endpoint, operation_timeout]] ||= begin
+              require 'winrm'
+              opts = winrm_connection_opts(endpoint).merge(operation_timeout: operation_timeout)
+              opts[:receive_timeout] = [opts[:receive_timeout].to_i, operation_timeout + 30].max
+              Fog::Logger.debug "Creating long-operation WinRM connection with #{opts.merge password: '<REDACTED>', key_pass: '<REDACTED>'}"
+              connection = WinRM::Connection.new opts
+              connection.logger.level = :error
+              connection
+            end
           end
         end
 
