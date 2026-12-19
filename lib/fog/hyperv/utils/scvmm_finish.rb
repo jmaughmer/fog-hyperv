@@ -24,6 +24,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
         '$fogAdapters = @(Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer)',
         "$fogExistingIds = @#{existing.empty? ? '()' : "(#{existing.join(', ')})"}",
         scvmm.scvmm_cloud_resolution(intent[:cloud]),
+        '$fogTaken = @{}',
         scvmm_finish_default_pool(intent),
         scvmm_finish_row_pools(intent),
         scvmm.scvmm_owner_resolution(intent[:preferred_owners]),
@@ -120,7 +121,6 @@ module Fog::Hyperv::Utils::ScvmmFinish
                       PS
                     end
       <<~PS
-        $fogTaken = @{}
         #{seeds.join("\n")}
         #{server_seed}
       PS

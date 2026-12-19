@@ -781,6 +781,22 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                  'the pick rides the pool range')
   end
 
+  def test_the_finisher_never_picks_an_address_the_pool_already_granted
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, default_mac_pool: 'lab-pool', existing_adapter_ids: [ADAPTER_ID])
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row],
+                  'Get-SCVirtualNetworkAdapter' => [finish_adapter('Dynamic', '00-15-5D-00-00-AA')],
+                  'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'lab-pool',
+                                               'MACAddressRangeStart' => '00:15:5D:00:01:05',
+                                               'MACAddressRangeEnd' => '00:15:5D:00:01:06' }],
+                  'Get-SCMACAddress' => [{ 'Address' => '00:15:5D:00:01:05' }])
+    answer(out)
+
+    assert_match(/MACAddress=00:15:5d:00:01:06/, calls_for('Grant-SCMACAddress').first.to_s)
+  end
+
   def test_the_finisher_skips_a_grant_the_pool_already_lists
     script = compose_script do
       @client.finish_scvmm_vm(id: SCVMM_ID,

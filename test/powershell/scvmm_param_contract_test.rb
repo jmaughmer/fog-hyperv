@@ -134,6 +134,42 @@ class UnitScvmmParamContractTest < Minitest::Test
     end
   end
 
+  # The default pool and the host group resolve the MAC pool in two different ways.
+  def test_the_finisher_composes_only_real_parameters
+    finish = {
+      id: VM_ID, scvmm_id: SCVMM_ID, cloud: 'cloud-1', avoid_macs: ['00155D0A0B0D'], existing_adapter_ids: [NIC_ID],
+      preferred_owners: [HOST], dynamic_memory_enabled: true, memory_minimum: 1024, memory_maximum: 4096,
+      highly_available: true, start: true,
+      network_adapters: [
+        { mac_address: '00155D0A0B0C', mac_address_pool: 'pool-1', vlan_id: 10, ipv4_address_pool: 'pool-4',
+          ip_address: '192.0.2.10', ipv6_address_pool: 'pool-6', ip6_address: '2001:db8::10' },
+        { mac_address_pool: 'pool-1', ipv4_address_pool: 'pool-4' }
+      ]
+    }
+    assert_no_violations('finish') do |c|
+      c.finish_scvmm_vm(**finish, default_mac_pool: 'pool-1')
+      c.finish_scvmm_vm(**finish, host_group: 'group-1')
+    end
+  end
+
+  # The settings call passes its parameters in a hashtable, so the gate must read that too.
+  def test_the_gate_reads_parameters_passed_in_a_hashtable
+    script = "$fogSplat['HighlyAvailable'] = $true\n$fogSplat['CPUCount'] = 2\n" \
+             '$null = Set-SCVirtualMachine -VM $fogVM @fogSplat'
+
+    assert_equal [['Set-SCVirtualMachine', %w[vm highlyavailable cpucount]]], calls_in(script)
+  end
+
+  def test_every_scvmm_request_is_in_this_file
+    requests = Dir[File.expand_path('../../lib/fog/hyperv/compute/requests/*scvmm*.rb', __dir__)]
+               .map { |path| File.basename(path, '.rb') }
+    source = File.read(__FILE__)
+
+    refute_empty requests
+    assert_empty requests.reject { |request| source.match?(/\bc\.#{request}\b/) },
+                 'these requests never pass through the parameter gate'
+  end
+
   private
 
   # The gate's one assertion shape: compose, extract, compare. A violation
@@ -171,7 +207,11 @@ class UnitScvmmParamContractTest < Minitest::Test
     pos = 0
     while (match = SC_CMDLET.match(stripped, pos))
       segment = (stripped[match.end(0)..] || '').split(/[|;\n]/, 2).first.to_s
-      flags = segment.scan(/-([A-Z][A-Za-z0-9]*)/).flatten.map(&:downcase).uniq - COMMON
+      flags = segment.scan(/-([A-Z][A-Za-z0-9]*)/).flatten
+      segment.scan(/@([A-Za-z]\w*)/).flatten.each do |table|
+        flags.concat(script.scan(/\$#{table}\['(\w+)'\]\s*=/).flatten)
+      end
+      flags = flags.map(&:downcase).uniq - COMMON
       calls << [match[1], flags]
       pos = match.end(0)
     end
