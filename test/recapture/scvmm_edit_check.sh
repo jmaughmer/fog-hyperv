@@ -58,9 +58,11 @@ check_macs() { # check_macs <case> <adapters>: every adapter Static, every MAC t
   check "$1: every Foreman interface matches an adapter by MAC" "$2" "$(grep -vc ' none$' <<<"$ROWS" || true)"
 }
 
-save() { # save <case> <host json>: sets CODE, TIME and ANSWER
+save() { request "$1" PUT "" "{\"host\": $2}"; } # save <case> <host json>
+
+request() { # request <case> <method> <path below the host> <json>: sets CODE, TIME and ANSWER
   local out
-  out=$(api -w '\nCODE=%{http_code} TIME=%{time_total}' -X PUT "$FORMAN_API/v2/hosts/$HOST_ID" -d "{\"host\": $2}")
+  out=$(api -w '\nCODE=%{http_code} TIME=%{time_total}' -X "$2" "$FORMAN_API/v2/hosts/$HOST_ID$3" -d "$4")
   ANSWER=${out%$'\n'CODE=*}
   CODE=$(sed -n 's/^CODE=\([0-9]*\) TIME=.*/\1/p' <<<"$out" | tail -1)
   TIME=$(sed -n 's/^CODE=[0-9]* TIME=\([0-9.]*\).*/\1/p' <<<"$out" | tail -1)
@@ -198,6 +200,24 @@ if [[ ${BASELINE:-0} != 1 ]]; then
   read_machine
   check "case 8d: one disk is gone" $((DISKS + 1)) "$(count DISK)"
   check "case 8d: it is the right one" "" "$(disk_at 22)"
+
+  # --- 8e to 8h. Foreman's own interface API -----------------------------------------
+  interface() { jq -nc --argjson row "$1" '{ interface: $row }'; }
+  newest() { sed 's/ .*//' <<<"$ROWS" | sort -n | tail -1; }
+  request "case 8e, add through the interface API" POST /interfaces "$(interface "$(added "$(new_mac)")")"
+  accepted "case 8e"
+  check_macs "case 8e" 3
+  request "case 8f, new MAC through the interface API" PUT "/interfaces/$(newest)" "$(interface "{ \"mac\": \"$(new_mac)\" }")"
+  accepted "case 8f"
+  check_macs "case 8f" 3
+  request "case 8g, remove through the interface API" DELETE "/interfaces/$(newest)" '{}'
+  accepted "case 8g"
+  check_macs "case 8g" 2
+  BEFORE=$MACHINE
+  PRIMARY=$(api "$FORMAN_API/v2/hosts/$HOST_ID" | jq -r '.interfaces[] | select(.primary) | .id' | tr -d '\r')
+  request "case 8h, remove the primary interface" DELETE "/interfaces/$PRIMARY" '{}'
+  refused "case 8h" "cannot be removed"
+  unchanged "case 8h" "$BEFORE"
 
   # --- 9. a running machine keeps its MAC ----------------------------------------
   wait_status() { local n; for n in $(seq 1 30); do [[ $(vm_status "$TAG") =~ ^($1)$ ]] && return 0; sleep 10; done; return 1; }
