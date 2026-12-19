@@ -526,10 +526,12 @@ class UnitFetchUrlToPathTest < Minitest::Test
     # rubocop:disable Minitest/MultipleAssertions -- one pin per gate, in order
     assert_includes script, "$fogPin = '#{pin}'"
     assert_includes script, 'ServerCertificateValidationCallback'
-    assert_includes script, '$fogCert.GetCertHashString($fogAlgo) -ieq $fogPin',
+    assert_includes script, '(& $fogPrint $fogCert.GetRawCertData()) -ieq $fogPin',
                     'the presented certificate meets the pin'
-    assert_includes script, '$fogEl.Certificate.GetCertHashString($fogAlgo) -ieq $fogPin',
-                    'or any certificate in its chain does'
+    assert_operator index_of('[int]$fogErrors -band 3'), :<, index_of('$fogEl.Certificate.RawData'),
+                    'a CA in the chain meets the pin only for the right host name'
+    assert_operator index_of('$fogAllowed -notcontains'), :<, index_of('$fogEl.Certificate.RawData'),
+                    'and only when no certificate in the chain is expired or revoked'
     assert_operator index_of('$fogReq.ServerCertificateValidationCallback'), :<,
                     index_of('$fogReq.GetResponse()'),
                     'the callback is attached before the handshake dials'

@@ -15,7 +15,8 @@ module Fog
           # the stream, the size on disk, then Move-Item. A dead socket or early body
           # end resumes with Range under a deadline; failures remove the .part and
           # rethrow, and stdout ends in PULLED=<bytes> and nothing else. The part carries
-          # a per-run nonce; ca_thumbprint pins the server certificate's SHA-256 thumbprint.
+          # a per-run nonce; ca_thumbprint pins the SHA-256 thumbprint of the server certificate
+          # or of a CA; with a CA the host name, the dates and the chain must be right as well.
           def build_script(url:, path:, sha256:, size:, deadline:, # rubocop:disable Metrics/ParameterLists
                            ca_thumbprint: nil)
             quoted_url = Fog::Hyperv::Utils::PsQuote.escape(url)
@@ -31,14 +32,21 @@ module Fog
                   $fogReq.ServerCertificateValidationCallback = {
                     param($fogS, $fogCert, $fogChain, $fogErrors)
                     if ($null -eq $fogCert) { return $false }
-                    $fogAlgo = [System.Security.Cryptography.HashAlgorithmName]::new('SHA256')
-                    if ($fogCert.GetCertHashString($fogAlgo) -ieq $fogPin) { return $true }
-                    if ($null -ne $fogChain) {
-                      foreach ($fogEl in $fogChain.ChainElements) {
-                        if ($fogEl.Certificate.GetCertHashString($fogAlgo) -ieq $fogPin) { return $true }
+                    $fogSha2 = [System.Security.Cryptography.SHA256]::Create()
+                    try {
+                      $fogPrint = { param($fogRaw) [System.BitConverter]::ToString($fogSha2.ComputeHash($fogRaw)).Replace('-', '') }
+                      if ((& $fogPrint $fogCert.GetRawCertData()) -ieq $fogPin) { return $true }
+                      # 1 is no certificate and 2 is another host name; 4 is a chain error, read below.
+                      if (([int]$fogErrors -band 3) -ne 0 -or $null -eq $fogChain) { return $false }
+                      $fogAllowed = @('NoError', 'UntrustedRoot', 'PartialChain', 'RevocationStatusUnknown', 'OfflineRevocation')
+                      foreach ($fogState in $fogChain.ChainStatus) {
+                        if ($fogAllowed -notcontains [string]$fogState.Status) { return $false }
                       }
-                    }
-                    return $false
+                      foreach ($fogEl in $fogChain.ChainElements) {
+                        if ((& $fogPrint $fogEl.Certificate.RawData) -ieq $fogPin) { return $true }
+                      }
+                      return $false
+                    } finally { $fogSha2.Dispose() }
                   }
                 SCRIPT
                 raw.lines.map { |line| line.strip.empty? ? line : "      #{line}" }.join
