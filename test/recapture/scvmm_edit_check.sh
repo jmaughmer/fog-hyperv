@@ -181,6 +181,16 @@ if [[ ${BASELINE:-0} != 1 ]]; then
   check_macs "case 8 repeat" 3
   check "case 8 repeat: the disk was added" $((DISKS + 2)) "$(count DISK)"
 
+  # --- 8b, 8c. an interface named by its Foreman id alone, no compute attributes ---
+  foreman_id() { sed -n "${1}p" <<<"$ROWS" | cut -d' ' -f1; }
+  by_id() { jq -nc --argjson id "$(foreman_id "$1")" --argjson row "$2" '{ interfaces_attributes: { "0": ({ id: $id } + $row) } }'; }
+  save "case 8b, remove by Foreman id" "$(by_id 3 '{ "_destroy": true }')"
+  accepted "case 8b"
+  check_macs "case 8b" 2
+  save "case 8c, new MAC by Foreman id" "$(by_id 2 "{ \"mac\": \"$(new_mac)\" }")"
+  accepted "case 8c"
+  check_macs "case 8c" 2
+
   # --- 9. a running machine keeps its MAC ----------------------------------------
   wait_status() { local n; for n in $(seq 1 30); do [[ $(vm_status "$TAG") =~ ^($1)$ ]] && return 0; sleep 10; done; return 1; }
   api -X PUT "$FORMAN_API/v2/hosts/$HOST_ID/power" -d '{"power_action":"start"}' >/dev/null
