@@ -532,7 +532,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
       {"vm": {"VMId": "#{VM_ID}"}, "job": {"Id": "c3f8091a"}, "completed": false}
     JSON
 
-    reply = @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs', job_timeout: 10)
+    reply = @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs')
 
     refute reply[:completed], 'the ScvmmJobWait handoff shape'
     assert_equal VM_ID, reply[:vm][:id]
@@ -551,14 +551,6 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
 
     assert_equal SCVMM_ID, reply[:vm][:id], 'the immediate answer can read the machine before the VMId materializes'
     assert_equal SCVMM_ID, reply[:vm][:scvmm_id]
-  end
-
-  def test_a_non_whole_job_timeout_is_refused_verbatim
-    error = assert_raises(ArgumentError) do
-      @client.new_scvmm_vm(name: 'slow', vm_host: 'node1.example.com', path: 'C:\\VMs', job_timeout: 4.5)
-    end
-    assert_includes error.message, 'job_timeout'
-    assert_empty @client.recorded_shells
   end
 
   def test_a_name_carrying_quotes_and_punctuation_is_psquoted_verbatim

@@ -16,7 +16,7 @@ class Fog::Hyperv::Compute
                      generation: nil, secure_boot_template: nil, secure_boot_enabled: nil,
                      description: nil, memory: nil, memory_minimum: nil, memory_maximum: nil,
                      dynamic_memory_enabled: nil, cpu_count: nil,
-                     network_adapters: [], hard_drives: [], avoid_macs: [], job_timeout: nil)
+                     network_adapters: [], hard_drives: [], avoid_macs: [])
       intent = scvmm_create_intent(
         name: name, vm_host: vm_host, path: path, cloud: cloud, host_group: host_group,
         vm_template: vm_template, hardware_profile: hardware_profile,
@@ -26,7 +26,6 @@ class Fog::Hyperv::Compute
         memory_maximum: memory_maximum, dynamic_memory_enabled: dynamic_memory_enabled, cpu_count: cpu_count,
         network_adapters: network_adapters, hard_drives: hard_drives, avoid_macs: avoid_macs
       )
-      scvmm_job_timeout(job_timeout)
       reply = run_scvmm_script(scvmm_create_body(intent))
       {
         vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.create_vm_row(reply[:vm]),
@@ -89,16 +88,6 @@ class Fog::Hyperv::Compute
 
       raise ArgumentError,
             "a #{intent[:set]} create with a blank vm_host requires a cloud or host_group to resolve the host"
-    end
-
-    # @note Validated pre-wire (the plugin's contract passes it) but composing no window — the ScvmmJobWait handoff owns the wait.
-    def scvmm_job_timeout(job_timeout)
-      return nil if job_timeout.nil?
-
-      seconds = Fog::Hyperv::Utils::Scvmm.whole_number(job_timeout, 'job_timeout')
-      raise ArgumentError, "job_timeout must be positive, not #{job_timeout.inspect}" unless seconds.positive?
-
-      seconds
     end
 
     # One shell: template + profile + guest-OS-profile resolution, the

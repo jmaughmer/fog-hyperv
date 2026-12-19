@@ -63,7 +63,7 @@ class UnitScvmmParamContractTest < Minitest::Test
                      host_group: 'group-1', hardware_profile: 'profile-1', generation: 2,
                      secure_boot_template: 'Microsoft Windows', secure_boot_enabled: true,
                      description: 'created by the contract gate', memory: 4_294_967_296,
-                     cpu_count: 2, network_adapters: nics, hard_drives: disks, job_timeout: 30)
+                     cpu_count: 2, network_adapters: nics, hard_drives: disks)
       c.new_scvmm_vm(name: 'vm-clone', vm_template: 'template-1', path: PATH,
                      vm_host: '', cloud: 'cloud-1', hard_drives: disks)
       c.new_scvmm_vm(name: 'vm-rated', path: PATH, cloud: 'cloud-1', hard_drives: disks)
