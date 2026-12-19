@@ -688,17 +688,25 @@ module Fog::Hyperv::Utils::Scvmm
         next if spec.nil? || ref.to_s.strip.empty?
 
         cmdlet, var, label = spec
-        # Identical refs across the create's NICs resolve ONCE — the second
-        # NIC's child rides the first's resolved variable.
-        pair = [cmdlet, ref.to_s]
-        next if seen&.key?(pair)
+        # Each distinct ref is looked up once and keeps its own variable.
+        if seen
+          pair = [cmdlet, ref.to_s]
+          next if seen.key?(pair)
 
-        seen[pair] = true if seen
+          taken = seen.keys.count { |seen_cmdlet, _ref| seen_cmdlet == cmdlet }
+          var = "#{var}#{taken + 1}" if taken.positive?
+          seen[pair] = var
+        end
         quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
         require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer",
                                var: var, ref: ref, label: label,
                                matches: "$_.Id -eq #{quoted} -or $_.Name -eq #{quoted}")
       end.join("\n")
+    end
+
+    # The variable a create's earlier lookup stored this ref in.
+    def nic_object_var(key, ref, seen)
+      "$#{seen.fetch([NIC_OBJECT_REFS.fetch(key).first, ref.to_s])}"
     end
 
     # The NIC wire list — the probe's VM-set surface — as ONE list of PS

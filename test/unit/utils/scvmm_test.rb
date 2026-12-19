@@ -499,6 +499,16 @@ class UnitScvmmTest < Minitest::Test
     assert_empty second, 'the identical ref resolves once — the second NIC rides the resolved variable'
   end
 
+  def test_distinct_refs_keep_their_own_variables
+    seen = {}
+    Scvmm.nic_object_resolutions({ vm_network: 'net-a' }, seen: seen)
+    second = Scvmm.nic_object_resolutions({ vm_network: 'net-b' }, seen: seen)
+
+    assert_includes second, '$fogNicNetwork2'
+    assert_equal '$fogNicNetwork', Scvmm.nic_object_var(:vm_network, 'net-a', seen)
+    assert_equal '$fogNicNetwork2', Scvmm.nic_object_var(:vm_network, 'net-b', seen)
+  end
+
   # The direct wire projection never carries the SCVMM-only fields —
   # the direct WMI surface answers no such property, and a projection that
   # asks for one degrades the whole row. The per-class exclusions hold: the

@@ -135,10 +135,12 @@ class Fog::Hyperv::Compute
           seen: resolved_refs
         )
         args = {}
-        args[:VMNetwork] = '$fogNicNetwork' unless nic[:vm_network].to_s.strip.empty?
-        args[:VMSubnet] = '$fogNicSubnet' unless nic[:vm_subnet].to_s.strip.empty?
-        args[:LogicalSwitch] = '$fogNicSwitch' unless nic[:logical_switch].to_s.strip.empty?
-        args[:PortClassification] = '$fogNicPort' unless nic[:port_classification].to_s.strip.empty?
+        { VMNetwork: :vm_network, VMSubnet: :vm_subnet, LogicalSwitch: :logical_switch,
+          PortClassification: :port_classification }.each do |parameter, key|
+          next if nic[key].to_s.strip.empty?
+
+          args[parameter] = Fog::Hyperv::Utils::Scvmm.nic_object_var(key, nic[key], resolved_refs)
+        end
         args[:Synthetic] = true # a Generation-2 machine refuses the default NIC type
         mac_lines, mac_args = Fog::Hyperv::Utils::ScvmmMac.scvmm_nic_mac_vlan_args(nic, index: index, seed: intent[:name])
         lines.concat(mac_lines)

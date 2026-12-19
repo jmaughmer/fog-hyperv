@@ -187,6 +187,20 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_empty calls_for('New-SCVirtualNetworkAdapter'), 'the guard stops before every child (zero mutations)'
   end
 
+  def test_each_adapter_of_a_create_gets_the_network_it_named
+    networks = %w[net-a net-b net-a]
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           network_adapters: networks.map { |network| { vm_network: network } })
+    end
+    execute(script, 'Get-SCVirtualMachine' => [],
+                    'Get-SCVMNetwork' => [{ 'Id' => 'net-a', 'Name' => 'net-a' },
+                                          { 'Id' => 'net-b', 'Name' => 'net-b' }])
+
+    asked = calls_for('New-SCVirtualNetworkAdapter').map { |call| call[/\bVMNetwork=(\S+)/, 1] }
+    assert_equal networks, asked
+  end
+
   # ---- the rating pre-step (the filter-position class) ----------------------
 
   def test_the_best_positively_rated_host_wins_the_rating
