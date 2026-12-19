@@ -102,16 +102,19 @@ module Fog::Hyperv::Utils::Winrm
       with_reusable_shell(conn, retryable: retryable) do |run|
         pscalls.each do |pscall|
           script = Array(pscall).join("\n")
-          redacted = redact_script_secrets(script)
-          Fog::Logger.debug "PS; >>> \"#{redacted.split("\n").join("\n\t")}\""
+          if Fog::Logger[:debug]
+            Fog::Logger.debug "PS; >>> \"#{redact_script_secrets(script).split("\n").join("\n\t")}\""
+          end
 
           out = run.call(script)
-          Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
+          if Fog::Logger[:debug]
+            Fog::Logger.debug "PS; <<< OUT=[#{out.stdout.inspect}] ERR=[#{out.stderr.inspect}] EXIT=[#{out.exitcode}]"
+          end
 
           is_success = out.exitcode.zero? &&
                        (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
 
-          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{redacted}") unless is_success
+          raise Fog::Hyperv::Errors::PSError.new(out, "When executing #{redact_script_secrets(script)}") unless is_success
         end
       end
     end

@@ -93,11 +93,10 @@ class Fog::Hyperv::Compute
       requires :id
       requires :vm_id
 
-      row = service.set_scvmm_vm_network_adapter(
-        id: vm_id,
-        network_adapter_id: id,
-        **scvmm_dirty_changes
-      )
+      changes = scvmm_dirty_changes
+      return self if changes.empty?
+
+      row = service.set_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id, **changes)
       merge_attributes(row)
     end
 
