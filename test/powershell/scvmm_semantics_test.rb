@@ -1041,6 +1041,27 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_equal 'C:\\ClusterStorage\\Volume1', reply[:placement_path]
   end
 
+  # A host group covers the groups below it, and not a group whose name only starts the same.
+  def test_a_host_group_rates_the_hosts_of_its_nested_groups
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm', host_group: 'hg-1', vm_template: 'lab-golden', memory: 2048)
+    end
+    hosts = { 'node1' => 'hg-1', 'node2' => 'hg-2', 'node3' => 'hg-3' }
+    execute(script,
+            'Get-SCVirtualMachine' => [],
+            'Get-SCVMHostGroup' => [{ 'Id' => 'hg-1', 'Name' => 'Lab', 'Path' => 'All Hosts\\Lab' },
+                                    { 'Id' => 'hg-2', 'Name' => 'Rack', 'Path' => 'All Hosts\\Lab\\Rack' },
+                                    { 'Id' => 'hg-3', 'Name' => 'Lab2', 'Path' => 'All Hosts\\Lab2' }],
+            'Get-SCVMHost' => hosts.map { |name, group| { 'Name' => name, 'Data' => { 'HostGroupID' => group } } },
+            'Get-SCVMTemplate' => [{ 'Id' => TPL_ID, 'Name' => 'lab-golden' }],
+            'Get-SCVMHostRating' => [])
+    rating = calls_for('Get-SCVMHostRating').first
+
+    assert_match(/node1/, rating)
+    assert_match(/node2/, rating)
+    refute_match(/node3/, rating)
+  end
+
   # ---- the guest OS profile create: it resolves to its typed object ------------
 
   def test_the_template_create_resolves_the_guest_os_profile_and_computer_name

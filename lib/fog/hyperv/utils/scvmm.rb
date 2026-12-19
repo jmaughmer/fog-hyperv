@@ -443,14 +443,19 @@ module Fog::Hyperv::Utils::Scvmm
     def scvmm_host_group_scope(host_group)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(host_group.to_s)
       <<~PS
-        $fogGroup = Get-SCVMHostGroup -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
+        $fogGroups = @(Get-SCVMHostGroup -VMMServer $script:FogVmmServer)
+        $fogGroup = $fogGroups | Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} } | Select-Object -First 1
         if ($null -eq $fogGroup) {
           Fog-ScvmmSentinel '#{NOT_FOUND}' 'no virtual machine host matches the placement scope'
           return
         }
+        # The group and every group below it: the path of a nested group starts with the path of its parent.
+        $fogTree = "$($fogGroup.Path)".ToLower() + '\'
+        $fogGroupIds = @($fogGroups | Where-Object {
+          $_.Id -eq $fogGroup.Id -or ($fogGroup.Path -and "$($_.Path)".ToLower().StartsWith($fogTree))
+        } | ForEach-Object { $_.Id })
         $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
-          Where-Object { $null -ne $fogGroup -and $null -ne $_.Data -and $_.Data.HostGroupID -eq $fogGroup.Id })
+          Where-Object { $null -ne $_.Data -and $fogGroupIds -contains $_.Data.HostGroupID })
       PS
     end
 
