@@ -30,6 +30,7 @@ class UnitRequestRegistrationTest < Minitest::Test
     add_scvmm_vm_network_adapter
     attach_vm_boot_dvd
     convert_vm_network_adapter
+    edit_scvmm_vm_devices
     eject_vm_dvd_drive
     expand_scvmm_vm_hard_disk_drive
     fetch_url_to_path

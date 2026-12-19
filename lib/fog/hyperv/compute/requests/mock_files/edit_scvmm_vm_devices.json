@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "name": "set_adapter", "target": "adapter 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f70819", "result": "done", "message": null },
+    { "name": "add_disk", "target": "new disk mockvm1-data.vhdx", "result": "done", "message": null }
+  ],
+  "completed": true
+}

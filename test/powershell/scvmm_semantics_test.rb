@@ -17,6 +17,7 @@ require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm'
 require 'fog/hyperv/compute/requests/finish_scvmm_vm'
+require 'fog/hyperv/compute/requests/edit_scvmm_vm_devices'
 require 'fog/hyperv/compute/requests/refresh_scvmm_vm'
 require_relative '../support/recording_client'
 
@@ -1042,6 +1043,102 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
 
     assert_match(/GuestOSProfile=#{GOP_ID}/, create_call)
     assert_match(/ComputerName=img-01/, create_call)
+  end
+
+  # ---- the device edit -------------------------------------------------------
+
+  OTHER_ADAPTER_ID = '1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9'
+  DISK_ID = '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0'
+  MUTATIONS = /\A(?:New|Set|Remove|Expand|Grant|Revoke)-SC/
+
+  def device_fixtures(overrides = {})
+    { 'Get-SCVirtualMachine' => [vm_row],
+      'Get-SCVirtualNetworkAdapter' => [
+        { 'Id' => ADAPTER_ID, 'Name' => 'nic-1', 'MACAddress' => '00:15:5D:0A:0B:0C', 'MACAddressType' => 'Static' },
+        { 'Id' => OTHER_ADAPTER_ID, 'Name' => 'nic-2', 'MACAddress' => '00:15:5D:0A:0B:0D', 'MACAddressType' => 'Static' }
+      ],
+      'Get-SCVirtualDiskDrive' => [{ 'Id' => DISK_ID, 'VirtualHardDisk' => { 'Size' => 4_294_967_296 } }],
+      'Get-SCVMNetwork' => [{ 'Id' => 'net-a', 'Name' => 'net-a' }, { 'Id' => 'net-b', 'Name' => 'net-b' }],
+      'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'mac-pool' }] }.merge(overrides)
+  end
+
+  def edit_devices(fixtures = device_fixtures, **args)
+    execute(compose_script { @client.edit_scvmm_vm_devices(id: SCVMM_ID, **args) }, fixtures)
+  end
+
+  def mutations
+    calls.grep(MUTATIONS).map { |call| call[/\A\S+/] }
+  end
+
+  def test_the_device_edit_removes_then_changes_then_adds
+    out = edit_devices(
+      network_adapters: [{ action: 'add', vm_network: 'net-b' },
+                         { action: 'set', network_adapter_id: ADAPTER_ID, vm_network: 'net-a', mac_address: '00155D0A0B0E' },
+                         { action: 'remove', network_adapter_id: OTHER_ADAPTER_ID }],
+      hard_drives: [{ action: 'add', bus: 0, lun: 1, file_name: 'data.vhdx', size: 1_073_741_824 },
+                    { action: 'expand', hard_disk_drive_id: DISK_ID, size: 8_589_934_592 }]
+    )
+    reply = answer(out)
+
+    assert reply[:completed]
+    assert_equal %w[done] * 5, reply[:steps].map { |step| step[:result] }
+    assert_equal %w[Remove-SCVirtualNetworkAdapter Set-SCVirtualNetworkAdapter New-SCVirtualNetworkAdapter
+                    Expand-SCVirtualDiskDrive New-SCVirtualDiskDrive], mutations
+    assert_match(/Adapter=#{OTHER_ADAPTER_ID}/, calls_for('Remove-SCVirtualNetworkAdapter').first)
+    assert_match(/VMNetwork=net-a/, calls_for('Set-SCVirtualNetworkAdapter').first)
+    assert_match(/VMNetwork=net-b/, calls_for('New-SCVirtualNetworkAdapter').first)
+  end
+
+  def test_a_device_edit_naming_a_missing_object_changes_nothing
+    good = { action: 'remove', network_adapter_id: OTHER_ADAPTER_ID }
+    [{ network_adapters: [good, { action: 'add', mac_address_pool: 'gone' }] },
+     { network_adapters: [good, { action: 'set', network_adapter_id: 'gone', vlan_id: 7 }] },
+     { network_adapters: [good], hard_drives: [{ action: 'remove', hard_disk_drive_id: 'gone' }] }].each do |args|
+      error = assert_raises(Fog::Errors::NotFound) { answer(edit_devices(**args)) }
+
+      assert_includes error.message, 'gone'
+      assert_empty mutations
+    end
+  end
+
+  def test_a_device_edit_never_shrinks_a_disk
+    out = edit_devices(network_adapters: [{ action: 'remove', network_adapter_id: OTHER_ADAPTER_ID }],
+                       hard_drives: [{ action: 'expand', hard_disk_drive_id: DISK_ID, size: 2_147_483_648 }])
+
+    assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_empty mutations
+  end
+
+  def test_a_failed_step_names_its_row_and_stops_the_rest
+    blank = [{ 'Id' => ADAPTER_ID, 'Name' => 'nic-1', 'MACAddress' => nil, 'MACAddressType' => 'Dynamic' }]
+    out = edit_devices(device_fixtures('Get-SCVirtualNetworkAdapter' => blank),
+                       network_adapters: [{ action: 'set', network_adapter_id: ADAPTER_ID, mac_address_pool: 'mac-pool' }],
+                       hard_drives: [{ action: 'remove', hard_disk_drive_id: DISK_ID }])
+    reply = answer(out)
+
+    refute reply[:completed]
+    assert_equal [['grant_mac_address', "adapter #{ADAPTER_ID}", 'failed', 'the pool granted no MAC address']],
+                 reply[:steps].map { |step| step.values_at(:name, :target, :result, :message) }
+    assert_empty calls_for('Remove-SCVirtualDiskDrive')
+  end
+
+  def test_a_granted_mac_that_stays_dynamic_is_made_static
+    dynamic = [{ 'Id' => ADAPTER_ID, 'Name' => 'nic-1', 'MACAddress' => '00:15:5D:0A:0B:0C', 'MACAddressType' => 'Dynamic' }]
+    out = edit_devices(device_fixtures('Get-SCVirtualNetworkAdapter' => dynamic),
+                       network_adapters: [{ action: 'add', vm_network: 'net-a', mac_address_pool: 'mac-pool' }])
+
+    assert answer(out)[:completed]
+    assert_match(/MACAddress=00:15:5D:0A:0B:0C MACAddressType=Static/, calls_for('Set-SCVirtualNetworkAdapter').first)
+  end
+
+  def test_an_address_already_released_is_skipped_and_the_removal_still_runs
+    out = edit_devices(device_fixtures('Get-SCIPAddress' => [{ 'Id' => 'ip-1', 'Address' => '192.0.2.5' }]),
+                       network_adapters: [{ action: 'remove', network_adapter_id: ADAPTER_ID,
+                                            revoke_ip_addresses: %w[192.0.2.5 192.0.2.6] }])
+    reply = answer(out)
+
+    assert_equal %w[done skipped done], reply[:steps].map { |step| step[:result] }
+    assert_equal %w[Revoke-SCIPAddress Remove-SCVirtualNetworkAdapter], mutations
   end
 
   private

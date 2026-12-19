@@ -228,6 +228,11 @@ class UnitMockParityTest < Minitest::Test
                                                      file_name: 'd.vhdx', size: 134_217_728)[:id]
     assert_equal 257_698_037_760,
                  client.expand_scvmm_vm_hard_disk_drive(id: vm_id, hard_disk_drive_id: 'disk', size: 1)[:size]
+
+    devices = client.edit_scvmm_vm_devices(id: vm_id, hard_drives: [{ action: 'remove', hard_disk_drive_id: 'disk' }])
+
+    assert devices[:completed]
+    assert_equal %w[done done], devices[:steps].map { |step| step[:result] }
   end
 
   def test_the_direct_mock_client_still_answers_direct

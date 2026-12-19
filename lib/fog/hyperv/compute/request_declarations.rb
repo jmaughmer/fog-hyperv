@@ -23,6 +23,7 @@ class Fog::Hyperv::Compute
     disable_vm_integration_service
     disable_vm_tpm
     disconnect_vm_network_adapter
+    edit_scvmm_vm_devices
     eject_vm_dvd_drive
     enable_vm_integration_service
     enable_vm_tpm

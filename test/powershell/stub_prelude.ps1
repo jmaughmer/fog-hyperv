@@ -221,6 +221,15 @@ function Set-SCVirtualNetworkAdapter {
     Fog-StubRows 'Set-SCVirtualNetworkAdapter' | Select-Object -First 1
   }
 }
+# The removals take their object from the pipeline, as the composed calls do.
+function Remove-SCVirtualNetworkAdapter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject)
+  process { Fog-StubRecord 'Remove-SCVirtualNetworkAdapter' @{ Adapter = $InputObject } }
+}
+function Remove-SCVirtualDiskDrive {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject)
+  process { Fog-StubRecord 'Remove-SCVirtualDiskDrive' @{ Drive = $InputObject } }
+}
 # The disk verbs: the add rides the VM set and answers the created row; the
 # expand carries the drive object and the GB target, and NO server parameter
 # (the measured shape). The stubs bind exactly the parameters the composed

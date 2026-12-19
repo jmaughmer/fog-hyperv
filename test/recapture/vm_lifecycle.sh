@@ -362,6 +362,14 @@ if [[ ! ( $ST == Off || $ST == PowerOff ) || -z $VMID ]]; then
 fi
 log "machine Off with VMId (SCVMM ID $SCVMM_ROW_ID)"
 
+# AFTER_PLACED names a script to run on the placed machine in place of the
+# captures. It is sourced, so it has this script's functions and variables.
+if [[ -n ${AFTER_PLACED:-} ]]; then
+  source "$AFTER_PLACED"; after_rc=$?
+  teardown
+  exit "$after_rc"
+fi
+
 # --- 3. the captures --------------------------------------------------------------
 capture display_summary vm_display_summary 240 __SCVMM_VM__ "$VMID" || exit 1
 NIC1=$(jq -r '.network_adapters[0].ID // empty' "$raw/display_summary.json")

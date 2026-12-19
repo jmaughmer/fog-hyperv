@@ -114,6 +114,26 @@ class UnitScvmmParamContractTest < Minitest::Test
     end
   end
 
+  def test_the_device_edit_composes_only_real_parameters
+    assert_no_violations('devices') do |c|
+      c.edit_scvmm_vm_devices(
+        id: VM_ID, scvmm_id: SCVMM_ID, storage_classification: 'sc-1',
+        network_adapters: [
+          { action: 'remove', network_adapter_id: JOB_ID, revoke_ip_addresses: ['192.0.2.10'] },
+          { action: 'set', network_adapter_id: NIC_ID, vm_network: 'net-1', vm_subnet: 'sub-1', port_classification: 'pc-1',
+            vlans_enabled: true, vlan_id: 10, mac_address: '00155D0A0B0C' },
+          { action: 'add', vm_network: 'net-1', mac_address_pool: 'pool-1',
+            ipv4_address_pool: 'pool-4', ip_address: '192.0.2.10', ipv6_address_pool: 'pool-6' }
+        ],
+        hard_drives: [
+          { action: 'remove', hard_disk_drive_id: DISK_ID },
+          { action: 'expand', hard_disk_drive_id: VM_ID, size: 8_589_934_592 },
+          { action: 'add', bus: 0, lun: 2, controller_type: 'SCSI', path: PATH, file_name: 'disk4.vhdx', size: 134_217_728 }
+        ]
+      )
+    end
+  end
+
   private
 
   # The gate's one assertion shape: compose, extract, compare. A violation

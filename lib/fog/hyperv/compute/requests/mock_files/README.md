@@ -45,7 +45,7 @@ Fixtures come in three kinds, and the difference matters:
   * `get_cluster_shared_volume.json`, `get_cluster_virtual_machine_role.json`,
     and the `mock-node2` / `MOCK-NODE2` entries (the failover-cluster set).
   * The remaining SCVMM request fixtures — the compound create and its
-    job read, the edit/power/refresh verbs, the NIC removal, the MAC/IP grants
+    job read, the edit/power/refresh verbs, the device edit, the NIC removal, the MAC/IP grants
     and revocation, the checkpoint pairs, and the disk operations. They stay
     provisional: each needs its own live surface exercised (a create, a grant,
     a disk op) to re-record; `test/recapture/`'s spine extends to them the same

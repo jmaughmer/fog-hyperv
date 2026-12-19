@@ -326,6 +326,17 @@ class UnitPowershellAstTest < Minitest::Test
       'disk expand' => lambda {
         ast_client.expand_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd',
                                                    size: 1_073_741_824)
+      },
+      'device edit' => lambda {
+        ast_client.edit_scvmm_vm_devices(
+          id: ast_vm, storage_classification: 'sc',
+          network_adapters: [{ action: 'remove', network_adapter_id: 'nic-1', revoke_ip_addresses: ['192.0.2.55'] },
+                             { action: 'set', network_adapter_id: 'nic-2', vm_network: 'n', vlans_enabled: true, vlan_id: 1 },
+                             { action: 'add', vm_network: 'n', mac_address_pool: 'p', ipv4_address_pool: 'p4' }],
+          hard_drives: [{ action: 'remove', hard_disk_drive_id: 'd1' },
+                        { action: 'expand', hard_disk_drive_id: 'd2', size: 1_073_741_824 },
+                        { action: 'add', bus: 0, lun: 1, file_name: "it's.vhdx", size: 1_048_576 }]
+        )
       }
     }.each do |name, call|
       ast_client.recorded_shells.clear
