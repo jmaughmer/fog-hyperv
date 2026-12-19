@@ -212,6 +212,19 @@ class UnitVhdDestroyTest < Minitest::Test
     end
   end
 
+  def test_a_disk_on_a_file_share_is_deleted_or_reported
+    share = '\\\\files.example.com\\vms\\web1\\web1.vhdx'
+
+    assert build_vhd(path: share).destroy
+    assert_operator script.index('KEPT-UNREACHABLE'), :<, script.index("'ABSENT'")
+
+    vhd = build_vhd(path: share)
+    @service.answer = "KEPT-UNREACHABLE #{share}"
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { vhd.destroy }
+
+    assert_match(/cannot open the share/, error.message)
+  end
+
   # Brackets are the name the old refusal punished: a legal NTFS name now
   # rides as itself.
   def test_a_bracketed_name_is_a_legal_file_and_rides

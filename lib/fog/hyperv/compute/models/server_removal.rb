@@ -47,7 +47,7 @@ module Fog
           requires :path if underlying
 
           vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
-            Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: false)
+            Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: true)
           end
           # The containment legs ride before any wire: a folder whose last
           # segment is not the machine's name, or a drive/CSV root, never
@@ -100,9 +100,10 @@ module Fog
             '$fogKept = $false'
           ]
           vhd_paths.each do |vhd_path|
+            share_arm = Fog::Hyperv::Utils::DestructivePath.unreachable_share_arm(vhd_path)
             lines += [
               "$fogTarget = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
-              'if (Test-Path -LiteralPath $fogTarget) {',
+              "#{share_arm}if (Test-Path -LiteralPath $fogTarget) {",
               '$fogDir = [System.IO.Path]::GetDirectoryName($fogTarget)',
               Fog::Hyperv::Utils::VhdChildGuard.scan_half,
               "if ($fogKids.Count -gt 0) { $fogKept = $true; Write-Output ('KEPT-CHAIN ' + $fogTarget) }",

@@ -380,6 +380,17 @@ class UnitServerDestroyTest < Minitest::Test
     refute_includes script, 'KEPT-FOLDER', 'without the opt-in there is no folder to keep'
   end
 
+  # A disk on a file share is deleted when the session can open the share, and reported when it cannot.
+  def test_teardown_takes_a_disk_on_a_file_share
+    share = '\\\\files.example.com\\vms\\web1\\web1.vhdx'
+    build_server.teardown(delete_vhd_paths: [share, 'C:\VMs\web1\web1.vhdx'])
+    _kind, script, = @service.calls.last
+
+    assert_includes script, "$fogTarget = '#{share}'"
+    assert_equal 1, script.scan('KEPT-UNREACHABLE').size, 'only the share is asked whether it can be opened'
+    assert_operator script.index('KEPT-UNREACHABLE'), :<, script.index("$fogTarget = 'C:")
+  end
+
   # The folder opt-in's delete rides the FUSED proof: the reparse-safe
   # walk runs inside the same script — after the unregister and the disk
   # sweep, right before the delete — so nothing can plant a junction between

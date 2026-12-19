@@ -171,7 +171,7 @@ class Fog::Hyperv::Compute
 
       # Refused before any traffic: a path this side cannot name exactly is a scope
       # this side cannot bound, so one literal file goes now — or nothing does.
-      exact = Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, __method__)
+      exact = Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, __method__, allow_unc: true)
 
       # One shell: the script answers one verdict word and only a known verdict
       # decides. An orphan VHD (no vm bound — the collection path binds none)
@@ -201,7 +201,7 @@ class Fog::Hyperv::Compute
       lines = [
         "$fogTarget = #{kill}",
         "$fogDir = #{folder}",
-        "if (-not (Test-Path -LiteralPath $fogTarget)) { 'ABSENT' }",
+        "#{Fog::Hyperv::Utils::DestructivePath.unreachable_share_arm(exact)}if (-not (Test-Path -LiteralPath $fogTarget)) { 'ABSENT' }",
         'else {',
         Fog::Hyperv::Utils::VhdChildGuard.scan_half,
         "if ($fogKids.Count -gt 0) { 'CHAIN' }",
@@ -225,6 +225,10 @@ class Fog::Hyperv::Compute
     # own text in the error, so an unexpected shape is never read as success.
     def raise_vhd_destroy_verdict(verdict, detail, answer, exact, vmpath)
       case verdict
+      when /\AKEPT-UNREACHABLE/
+        raise Fog::Hyperv::Errors::OperationRefused,
+              "#{exact.inspect} was not deleted: this WinRM session cannot open the share. " \
+              'Delete the file on the file server'
       when 'CHAIN'
         raise Fog::Hyperv::Errors::CheckpointChainRefused,
               "refusing to delete #{exact.inspect}: a child disk in #{vmpath.inspect} names it as " \

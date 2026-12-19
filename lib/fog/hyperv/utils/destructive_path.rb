@@ -20,6 +20,20 @@ module Fog
         CSV_ROOT = %r{\A[A-Za-z]:\\(?:ClusterStorage|.*\\ClusterStorage)(?:\\Volume[^\\]+)?[\\/]*\z}i
         UNC_ROOT = /\A\\\\[^\\]+(?:\\[^\\]+)?\\*\z/
 
+        # WinRM cannot pass the login on to a file server, and Test-Path answers for a share
+        # it cannot open as if the file were gone. The arm goes in front of the if that tests
+        # $fogTarget; a local path needs none.
+        def unreachable_share_arm(path)
+          return '' unless unc_path?(path)
+
+          <<~'PS'.chomp
+            if (-not (Test-Path -LiteralPath ([System.IO.Path]::GetDirectoryName($fogTarget)) -ErrorAction SilentlyContinue)) {
+              $fogKept = $true; Write-Output ('KEPT-UNREACHABLE ' + $fogTarget)
+            }
+            else
+          PS
+        end
+
         # One exact location on a local drive, returned as given. Refused: a
         # non-string or list, a blank, a wildcard or control character, a relative
         # path, a .. segment, a root, or UNC unless allow_unc. root: true exempts
@@ -84,7 +98,8 @@ module Fog
 
         def refuse_foreign_location!(value, request, unc:, allow_unc:)
           if unc
-            return if allow_unc
+            # \\.\ is the device prefix of Windows, not a share.
+            return if allow_unc && !value.start_with?('\\\\.\\')
 
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} refuses the UNC path #{value.inspect}: a share on another machine is " \
