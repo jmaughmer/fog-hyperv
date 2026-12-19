@@ -95,17 +95,16 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
 
   # -- include_owners: false skips the saved RTT ---------------------------------
 
-  # The Index lane's read never shows the owners column: the skip composes a
-  # script that never asks Get-ClusterOwnerNode per group, and the rows answer
-  # [] — "not asked", a third state that is neither the restricted list nor
-  # the failed read's nil.
+  # The VM list never shows owners: the script never asks for them, and the
+  # rows answer nil — unknown, never the [] that means "no restriction".
   def test_an_owners_skipped_read_never_asks_the_owner_cmdlet
     script = subject.build_read_script(vm_id: GUID, include_owners: false)
 
     refute_includes script, 'Get-ClusterOwnerNode',
                     'the skipped read must not spend the saved RTT on the owner cmdlet'
-    assert_includes script, '$preferredOwners = @()',
-                    'the skipped read answers the empty array — not asked, not failed'
+    assert_includes script, '$preferredOwners = $null'
+    refute_includes script, '$preferredOwners = @()',
+                    'an empty list would read as "any node may own this"'
   end
 
   def test_the_default_read_still_asks_for_owners
@@ -123,15 +122,15 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
       hyperv_username: 'test', hyperv_password: 'test'
     )
     client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
-      envelope(rows: [row(preferredNodeNames: [])]), '', 0
+      envelope(rows: [row(preferredNodeNames: nil)]), '', 0
     )
 
     role = client.get_cluster_virtual_machine_role(vm_id: GUID, include_owners: false)
     script = client.recorded_shells.last[1]
 
     refute_includes script, 'Get-ClusterOwnerNode', 'the skipped read never asks on the wire'
-    assert_equal 'role-vm', role[:name], 'the row still parses with the empty owner list'
-    assert_equal [], role[:preferred_node_names]
+    assert_equal 'role-vm', role[:name], 'the row still parses without an owner list'
+    assert_nil role[:preferred_node_names]
   end
   # rubocop:enable Minitest/MultipleAssertions
 

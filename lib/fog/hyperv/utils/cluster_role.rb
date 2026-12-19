@@ -182,9 +182,8 @@ module Fog
             group_filter = "$groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })"
           end
 
-          # The owner read is the Index lane's saved RTT: an include_owners:
-          # false read skips it per group and answers the empty array (the
-          # read was not asked, not failed — a failed owner read stays nil).
+          # include_owners: false skips one round trip per group and answers
+          # null: owners that were not asked for are unknown, never "none".
           owner_read =
             if include_owners
               <<~PS
@@ -196,7 +195,7 @@ module Fog
                 }
               PS
             else
-              '$preferredOwners = @()'
+              '$preferredOwners = $null'
             end
 
           <<~SCRIPT
@@ -288,8 +287,8 @@ module Fog
         end
 
         # Turn the read script's stdout into role rows, refusing any answer not tied to the machine
-        # asked about. Unfiltered reads keep only VirtualMachine groups; a failed owner read leaves
-        # preferredNodeNames nil (unknown, distinct from unset []).
+        # asked about. Unfiltered reads keep only VirtualMachine groups; an owner read that failed
+        # or was not asked for leaves preferredNodeNames nil (unknown, distinct from unset []).
         #
         # @param stdout [String] raw stdout of the read script
         # @param cluster_name [String,nil] expected cluster, if known

@@ -55,7 +55,7 @@
 - Fuse the teardown's folder proof into the delete's own script: the reparse-safe walk runs after the unregister and the disk sweep, right before the folder delete — nothing can plant a junction between proof and delete — while the containment legs (last-segment, root) still refuse before any wire
 - Extend the display summary with the last two legs: each adapter's own VLAN row (stamped with the adapter it was read from) and the Gen-2 security row, both hydrated into the model's associations so `nic.vlan_setting` and `vm.security` make zero extra reads; a failed leg rides nil and the lazy read serves it
 - Add `get_vm_states` (every machine's id and state in one projected shell, the wire integer mapped through the model's own enum) and `reusable?` (the warm-pool reuse gate: no call in flight, no error escaped unrecovered, not closed)
-- Let the clustered role read skip the owner round trip on request: `get_cluster_virtual_machine_role(include_owners: false)` never asks `Get-ClusterOwnerNode` per group and answers the empty list — "not asked", distinct from the failed read's unknown
+- Let the clustered role read skip the owner round trip on request: `get_cluster_virtual_machine_role(include_owners: false)` never asks `Get-ClusterOwnerNode` per group and answers `nil` owners, meaning unknown
 - Add the checkpoint pairs: `get_vm_checkpoints`/`remove_vm_checkpoint` (direct) and `get_scvmm_vm_checkpoints`/`remove_scvmm_vm_checkpoint` (SCVMM); timestamps project as round-trip ISO strings, and a miss names itself (the direct verdict raises, the SCVMM sentinel raises `Fog::Errors::NotFound`)
 
 ## v0.2.0 2026-06-11
