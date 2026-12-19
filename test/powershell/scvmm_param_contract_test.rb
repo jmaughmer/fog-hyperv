@@ -130,10 +130,11 @@ class UnitScvmmParamContractTest < Minitest::Test
           violations << "#{family}: #{cmdlet} is absent from the SCVMM 2025 parameter table"
           next
         end
-        known = SET_FLAGS.fetch(cmdlet)
-        flags.each do |flag|
-          violations << "#{family}: #{cmdlet} has no -#{flag} on any parameter set" unless known.include?(flag)
-        end
+        unknown = flags - SET_FLAGS.fetch(cmdlet)
+        unknown.each { |flag| violations << "#{family}: #{cmdlet} has no -#{flag} on any parameter set" }
+        next if unknown.any? || sets.values.any? { |set| (flags - set.map(&:downcase)).empty? }
+
+        violations << "#{family}: no single parameter set of #{cmdlet} takes -#{flags.join(' -')} together"
       end
     end
 

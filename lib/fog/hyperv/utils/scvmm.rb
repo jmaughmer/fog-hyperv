@@ -356,6 +356,21 @@ module Fog::Hyperv::Utils::Scvmm
                              matches: "$_.Name -eq #{quoted} -or $_.Id -eq #{quoted}")
     end
 
+    # Get-SCIPAddress takes -IPAddress or -GrantToObjectID, never both. Finds
+    # nothing when the address is already released.
+    def ip_allocation_snippet(nic:, var:, address:)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(address.to_s)
+      <<~PS
+        $#{var} = Get-SCIPAddress -VMMServer $script:FogVmmServer -GrantToObjectID #{nic}.Id -Assigned |
+          Where-Object { @("$($_.Address)", "$($_.IPAddress)", "$($_.Name)") -contains #{quoted} } |
+          Select-Object -First 1
+      PS
+    end
+
+    def ip_revocation(var)
+      "Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $#{var} -ReturnToPool $true -Force"
+    end
+
     # The typed-object resolutions the disk and create verbs compose ahead of
     # their call: every typed reference binds as a live OBJECT, a quoted name
     # binds nowhere.

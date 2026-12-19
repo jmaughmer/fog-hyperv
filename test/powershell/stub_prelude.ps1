@@ -78,9 +78,13 @@ function Get-SCJob {
   Fog-StubRows 'Get-SCJob'
 }
 function Get-SCIPAddress {
-  [CmdletBinding()] param($VMMServer, $IPAddress, $GrantToObjectID, [switch]$Assigned)
+  [CmdletBinding()] param($VMMServer, $GrantToObjectID, [switch]$Assigned)
   Fog-StubRecord 'Get-SCIPAddress' $PSBoundParameters
   Fog-StubRows 'Get-SCIPAddress'
+}
+function Revoke-SCIPAddress {
+  [CmdletBinding()] param($VMMServer, $AllocatedIPAddress, [bool]$ReturnToPool, [switch]$Force)
+  Fog-StubRecord 'Revoke-SCIPAddress' $PSBoundParameters
 }
 function Get-SCStaticIPAddressPool {
   [CmdletBinding()] param($VMMServer)

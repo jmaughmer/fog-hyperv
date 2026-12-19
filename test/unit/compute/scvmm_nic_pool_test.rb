@@ -237,10 +237,11 @@ class UnitScvmmNicPoolTest < Minitest::Test
     assert verdict[:revoked]
     script = last_script
 
+    assert_includes script, 'Get-SCIPAddress -VMMServer $script:FogVmmServer -GrantToObjectID $fogNic.Id -Assigned |'
+    assert_includes script, "-contains '192.0.2.55'"
+    refute_includes script, '-IPAddress ', 'the lookup by address and the lookup by adapter are separate parameter sets'
     assert_includes script,
-                    "Get-SCIPAddress -VMMServer $script:FogVmmServer -IPAddress '192.0.2.55' -GrantToObjectID $fogNic.Id -Assigned"
-    assert_includes script,
-                    'Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool -Force'
+                    'Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool $true -Force'
   end
 
   def test_a_revoke_miss_answers_the_sentinel

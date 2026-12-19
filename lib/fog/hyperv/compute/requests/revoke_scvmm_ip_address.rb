@@ -11,17 +11,15 @@ class Fog::Hyperv::Compute
     # @return [Hash] the revocation verdict
     def revoke_scvmm_ip_address(id:, network_adapter_id:, ip_address:, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(ip_address.to_s)
       body = <<~PS
         #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
         #{scvmm.require_adapter_snippet(id: network_adapter_id)}
-        $fogAlloc = @(Get-SCIPAddress -VMMServer $script:FogVmmServer -IPAddress #{quoted} -GrantToObjectID $fogNic.Id -Assigned) |
-          Select-Object -First 1
+        #{scvmm.ip_allocation_snippet(nic: '$fogNic', var: 'fogAlloc', address: ip_address)}
         if ($null -eq $fogAlloc) {
           #{scvmm.not_found_sentinel('allocated address', ip_address)}
           return
         }
-        $null = Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool -Force
+        $null = #{scvmm.ip_revocation('fogAlloc')}
         $fogOut = [PSCustomObject]@{ revoked = $true }
         Fog-ScvmmJson $fogOut
       PS

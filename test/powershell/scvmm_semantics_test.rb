@@ -168,6 +168,24 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     end
   end
 
+  # ---- the address release ---------------------------------------------------
+
+  def test_the_revoke_returns_the_named_address_and_no_other
+    %w[Address IPAddress Name].each do |property|
+      script = compose_script do
+        @client.revoke_scvmm_ip_address(id: SCVMM_ID, network_adapter_id: ADAPTER_ID, ip_address: '192.0.2.55')
+      end
+      out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                            'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'Name' => 'nic-1' }],
+                            'Get-SCIPAddress' => [{ 'Id' => 'ip-1', property => '192.0.2.5' },
+                                                  { 'Id' => 'ip-2', property => '192.0.2.55' }])
+
+      assert answer(out)[:revoked]
+      assert_equal 1, calls_for('Revoke-SCIPAddress').size
+      assert_match(/AllocatedIPAddress=ip-2 Force=True ReturnToPool=True/, calls_for('Revoke-SCIPAddress').first)
+    end
+  end
+
   # ---- the duplicate-name guard (the zero-mutation class) ---------------------
 
   # The guard reads the name BEFORE the children and the create compose into
