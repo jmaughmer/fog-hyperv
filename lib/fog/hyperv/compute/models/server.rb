@@ -352,7 +352,7 @@ class Fog::Hyperv::Compute
         post.merge!(dynamic_memory_enabled: true, memory_minimum: memory_minimum,
                     memory_maximum: memory_maximum)
       end
-      post.compact!
+      post.compact
     end
   end
 end

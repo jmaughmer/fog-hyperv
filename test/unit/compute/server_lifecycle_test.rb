@@ -96,6 +96,18 @@ class UnitServerLifecycleTest < Minitest::Test
     assert service.args_for(:new_vm), 'the create itself still ran'
   end
 
+  def test_create_applies_processors_and_notes_after_the_machine_exists
+    service = RecordingServerService.new
+    service.create_row = ROW.dup
+    server = Fog::Hyperv::Compute::Server.new(service: service, name: 'testvm', processor_count: 2, notes: 'x')
+
+    server.create
+
+    changes = service.args_for(:set_vm)
+    assert_equal 2, changes[:processor_count]
+    assert_equal 'x', changes[:notes]
+  end
+
   def test_update_never_projects_the_non_wire_knobs_and_keeps_a_local_placement
     service = RecordingServerService.new
     service.create_row = ROW.dup
