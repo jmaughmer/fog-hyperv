@@ -87,33 +87,23 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     # which is a different claim than the cluster having answered 0.
     # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, role.auto_failback
-    # 4294967295..4294967295 is the answer a cluster with no
-    # failback window gives; it means "off", not "a window at minute 4.2 billion".
-    assert_nil role.failback_window
   end
 
-  def test_the_model_reads_the_sentinel_and_the_reported_pair
-    on = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(
-      auto_failback_type: 1, failback_window_start: 1500, failback_window_end: 2400
-    )
+  def test_the_model_reads_the_three_failback_states
+    on = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(auto_failback_type: 1)
 
     assert on.auto_failback
-    assert_equal [1500, 2400], on.failback_window
 
-    off = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(
-      auto_failback_type: 0, failback_window_start: 4_294_967_295, failback_window_end: 4_294_967_295
-    )
+    off = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(auto_failback_type: 0)
 
     # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, off.auto_failback
-    assert_nil off.failback_window
 
     # A role that never reported the property answers "I do not know", not
     # "failback is off" — the same refusal-not-guessing rule as the reads.
     unknown = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(name: 'Virtual Machine x')
 
     assert_nil unknown.auto_failback
-    assert_nil unknown.failback_window
   end
 
   # -- the write script ---------------------------------------------------------

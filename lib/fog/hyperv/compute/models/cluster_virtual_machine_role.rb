@@ -21,9 +21,6 @@ class Fog::Hyperv::Compute
     attribute :failback_window_end, type: :integer
     attribute :preferred_node_names
 
-    # What the cluster answers for both window ends when no failback window is set.
-    FAILBACK_WINDOW_DISABLED = 4_294_967_295
-
     # @return [String] the machine's name, without the "Virtual Machine " prefix
     def vm_name
       name.to_s.sub(/\AVirtual Machine /, '')
@@ -38,17 +35,6 @@ class Fog::Hyperv::Compute
     def auto_failback
       type = attributes[:auto_failback_type]
       type.nil? ? nil : !type.to_i.zero?
-    end
-
-    # @return [Array(Integer,Integer),nil] [start, end]; nil when absent or the
-    # cluster answered the disabled sentinel
-    def failback_window
-      start_value = attributes[:failback_window_start]
-      end_value = attributes[:failback_window_end]
-      return nil if start_value.nil? || end_value.nil?
-      return nil if start_value.to_i == FAILBACK_WINDOW_DISABLED || end_value.to_i == FAILBACK_WINDOW_DISABLED
-
-      [start_value, end_value]
     end
   end
 end
