@@ -229,6 +229,20 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     end
   end
 
+  # Foreman's power actions besides on and off: soft, cycle and poweroff.
+  def test_every_power_action_of_foreman_has_a_method_and_the_right_force
+    direct, scvmm = %i[direct scvmm].map do |mode|
+      service = RecordingDispatchService.new(mode: mode)
+      vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID)
+      %i[reboot reset poweroff].each { |action| assert vm.public_send(action) }
+      service.calls.map { |verb, args| [verb, args.slice(:type, :graceful, :turn_off)] }
+    end
+
+    assert_equal [[:restart_vm, { type: :Reboot }], [:restart_vm, {}], [:stop_vm, { turn_off: true }]], direct
+    assert_equal [[:restart_scvmm_vm, { graceful: true }], [:restart_scvmm_vm, {}],
+                  [:stop_scvmm_vm, { turn_off: true }]], scvmm
+  end
+
   def test_the_scvmm_reload_merges_the_d3_row
     vm = server
     vm.reload

@@ -635,6 +635,17 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes last_script, 'Reset-SCVirtualMachine -VM $fogVM'
   end
 
+  def test_a_graceful_restart_stops_through_the_guest_and_starts_again
+    answer('{"restarted": true}')
+    @client.restart_scvmm_vm(id: VM_ID, graceful: true)
+
+    assert_operator last_script.index('$null = Stop-SCVirtualMachine -VM $fogVM'), :<,
+                    last_script.index('$null = Start-SCVirtualMachine -VM $fogVM')
+    refute_includes last_script, 'Reset-SCVirtualMachine'
+    refute_includes last_script, 'Stop-SCVirtualMachine -Force'
+    assert_equal 1, @client.recorded_shells.size
+  end
+
   def test_the_power_verbs_stay_at_one_shell_each
     answer('{"started": true}')
 

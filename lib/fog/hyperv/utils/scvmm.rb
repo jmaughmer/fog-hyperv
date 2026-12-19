@@ -843,12 +843,12 @@ module Fog::Hyperv::Utils::Scvmm
     end
 
     # The power-verb envelope the start/stop/restart requests share: resolve
-    # the machine by either id, run the verb — suppress whatever it emits so
-    # the answer stream stays ONE JSON object — and answer the verdict.
+    # the machine by either id, run the verbs in order — suppress whatever they emit
+    # so the answer stream stays ONE JSON object — and answer the verdict.
     def power_verb_body(id:, verb:, verdict:, scvmm_id: nil)
       <<~PS
         #{require_vm_snippet(id: id, scvmm_id: scvmm_id)}
-        $null = #{verb} -VM $fogVM
+        #{Array(verb).map { |name| "$null = #{name} -VM $fogVM" }.join("\n")}
         $fogOut = [PSCustomObject]@{ #{verdict} = $true }
         Fog-ScvmmJson $fogOut
       PS

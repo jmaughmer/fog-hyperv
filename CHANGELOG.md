@@ -1,5 +1,6 @@
 ## v0.3.0
 
+- Make `Server#reboot` restart the machine through its operating system instead of cutting the power, and add `Server#reset` and `Server#poweroff`, which Foreman's power actions call
 - Add failover cluster support: `Cluster`, `ClusterNode`, `ClusterSharedVolume`, and `ClusterVirtualMachineRole` models with capacity reads, role creation and removal (optional node-identity guard), owner-node writes, and auto-failback configuration
 - Add `attach_vm_boot_dvd` compound request with Gen-1 BIOS and Gen-2 UEFI/Secure Boot template support
 - Add `convert_vm_network_adapter` compound request: take a legacy NIC off a machine and add a synthetic one in its place in one shell, carrying a materialized MAC and the switch across, with read-back verification and a best-effort legacy restore on disagreement

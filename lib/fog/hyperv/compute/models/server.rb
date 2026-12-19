@@ -223,7 +223,21 @@ class Fog::Hyperv::Compute
       service.restart_vm(computer_name: computer_name, id: id)
       true
     end
-    alias reboot :restart
+    alias reset :restart
+
+    # Restart through the operating system of the machine; its data is written first.
+    def reboot
+      requires :id
+
+      return scvmm_restart(graceful: true) if service.scvmm?
+
+      service.restart_vm(computer_name: computer_name, id: id, type: :Reboot)
+      true
+    end
+
+    def poweroff
+      stop(turn_off: true)
+    end
 
     # Create the VM object if it doesn't exist
     # @param [Symbol] boot_device the default boot device to configure the VM with, one of BOOT_DEVICE

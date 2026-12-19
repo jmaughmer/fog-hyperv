@@ -33,8 +33,8 @@ class Fog::Hyperv::Compute
       true
     end
 
-    def scvmm_restart
-      service.restart_scvmm_vm(id: id, scvmm_id: scvmm_id)
+    def scvmm_restart(graceful: false)
+      service.restart_scvmm_vm(id: id, scvmm_id: scvmm_id, **(graceful ? { graceful: true } : {}))
       true
     end
 
