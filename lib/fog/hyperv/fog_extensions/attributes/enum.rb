@@ -38,28 +38,8 @@ module Fog::Attributes
         # value (stored as its key); nil clears; anything else must name one
         # of the enum's symbols and is stored as the symbol.
         def #{name}=(new_value)
-          _values = #{name}_values
-          if new_value.is_a?(Numeric)
-            # TODO: Better way to do class comparison in generated code
-            if _values.class.to_s == 'Array'
-              raise Fog::Hyperv::Errors::ServiceError, "\#{new_value} is not in the range (0..\#{_values.length - 1})" \
-                unless new_value >= 0 && new_value < _values.length
-              attributes[:#{name}] = _values[new_value]
-            elsif _values.class.to_s == 'Hash'
-              raise Fog::Hyperv::Errors::ServiceError, "\#{new_value} is not one of \#{_values.values}" \
-                unless _values.values.include? new_value
-              attributes[:#{name}] = _values.key(new_value)
-            end
-          elsif new_value.nil?
-            attributes[:#{name}] = nil
-          else
-            new_value = new_value.to_s.to_sym unless new_value.is_a? Symbol
-            # Ensure values is the array of enum symbols
-            _values = (_values.is_a?(Hash) ? _values.keys : _values)
-            raise Fog::Hyperv::Errors::ServiceError, "\#{new_value.inspect} is not one of \#{_values}" \
-              unless _values.include? new_value
-            attributes[:#{name}] = new_value
-          end
+          attributes[:#{name}] =
+            new_value.nil? ? nil : Fog::Attributes::HypervenumCast.cast(#{name}_values, new_value)
         end
       SETTER
     end
