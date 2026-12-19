@@ -149,8 +149,12 @@ class Fog::Hyperv::Compute
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter',
                                   args.map { |key, value| value == true ? "-#{key}" : "-#{key} #{value}" })
       end
+      storage_class = nil
       intent[:hard_drives].each do |disk|
-        lines << Fog::Hyperv::Utils::Scvmm.scvmm_storage_classification_resolution(disk[:storage_classification])
+        if disk[:storage_classification] != storage_class
+          storage_class = disk[:storage_classification]
+          lines << Fog::Hyperv::Utils::Scvmm.scvmm_storage_classification_resolution(storage_class)
+        end
         parts = Fog::Hyperv::Utils::Scvmm.scvmm_disk_drive_args(
           bus: disk[:bus], lun: disk[:lun], controller_type: disk[:controller_type],
           path: disk[:path], file_name: disk[:file_name], size: disk[:size],
@@ -232,8 +236,7 @@ class Fog::Hyperv::Compute
         }
         $fogVM = $null
         if ($fogNewId) {
-          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
-            Where-Object { [string]$_.ID -eq $fogNewId } | Select-Object -First 1
+          $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID $fogNewId -ErrorAction Stop | Select-Object -First 1 } catch { $null }
         }
         if (-not $fogVM) {
           $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{quoted} | Select-Object -First 1

@@ -488,6 +488,13 @@ class UnitScvmmTest < Minitest::Test
     refute_includes resolutions, 'fogNicSubnet', 'an absent ref resolves nothing'
   end
 
+  def test_the_owner_resolution_lists_the_hosts_once
+    script = Scvmm.scvmm_owner_resolution(['node-b.example.com', 'node-a.example.com'])
+
+    assert_equal 1, script.scan('Get-SCVMHost').size
+    assert_operator script.index('node-b'), :<, script.index('node-a'), 'the order is the failover priority'
+  end
+
   def test_seen_refs_resolve_once_across_the_creates_nics
     refs = { vm_network: 'lab-vlan-network' }
     seen = {}

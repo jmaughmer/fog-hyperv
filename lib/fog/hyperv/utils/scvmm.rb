@@ -601,11 +601,11 @@ module Fog::Hyperv::Utils::Scvmm
     def scvmm_owner_resolution(preferred_owners)
       return '' if preferred_owners.empty?
 
-      lines = ['$fogOwners = @()']
+      lines = ['$fogOwners = @()', '$fogHostRows = @(Get-SCVMHost -VMMServer $script:FogVmmServer)']
       preferred_owners.each do |owner|
         quoted = Fog::Hyperv::Utils::PsQuote.quote(owner.to_s)
         lines << <<~PS
-          $fogOwner = Get-SCVMHost -VMMServer $script:FogVmmServer |
+          $fogOwner = $fogHostRows |
             Where-Object { $_.Name -eq #{quoted} -or $_.ComputerName -eq #{quoted} -or $_.FQDN -eq #{quoted} } | Select-Object -First 1
           if ($null -eq $fogOwner) {
             #{not_found_sentinel('virtual machine host', owner)}
