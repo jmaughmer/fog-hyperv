@@ -94,6 +94,16 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_nil rows.last[:state], 'a status the map cannot name degrades, never crashes'
   end
 
+  def test_an_scvmm_id_alone_answers_one_machine
+    answer(%({"vm": {"VMId": null, "ID": "#{STORED_ID}", "Name": "mock-stored-vm", "Status": "OK"}}))
+
+    row = @client.get_scvmm_vm(scvmm_id: STORED_ID)
+
+    assert_kind_of Hash, row, 'the full listing would be merged into one model'
+    assert_equal STORED_ID, row[:scvmm_id]
+    assert_includes last_script, "-ID '#{STORED_ID}'"
+  end
+
   # --- the compound show read --------------------------------------------------
 
   def test_the_display_summary_costs_one_shell_and_answers_every_section

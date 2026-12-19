@@ -14,7 +14,7 @@ class Fog::Hyperv::Compute
     # @param scvmm_id [String,nil] the cached SCVMM ID hint for the fast path
     # @return [Hash,Array<Hash>] the mapped row, or every mapped row
     def get_scvmm_vm(id: nil, name: nil, scvmm_id: nil)
-      lookup = !id.nil? || !name.to_s.strip.empty?
+      lookup = !id.nil? || !name.to_s.strip.empty? || !scvmm_id.to_s.strip.empty?
       body = scvmm_vm_show_body(id: id, name: name, scvmm_id: scvmm_id)
       reply = run_scvmm_script(body, retryable: true)
       return Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm]) if lookup
@@ -26,7 +26,7 @@ class Fog::Hyperv::Compute
 
     def scvmm_vm_show_body(id:, name:, scvmm_id:)
       lookup =
-        if id
+        if id || !scvmm_id.to_s.strip.empty?
           Fog::Hyperv::Utils::Scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)
         elsif name && !name.to_s.strip.empty?
           scvmm_vm_name_lookup_body(name)
