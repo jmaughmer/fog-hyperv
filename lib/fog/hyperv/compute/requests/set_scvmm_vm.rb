@@ -4,7 +4,7 @@ class Fog::Hyperv::Compute
   class Real
     # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter, and the changes splat mirrors the verb's
     # The edit verb: Set-SCVirtualMachine carries only the named changes in
-    # ONE splat. The machine resolves first (the D3 rule — either GUID), and
+    # ONE splat. The machine resolves first (by either id), and
     # the answer is the re-resolved, model-mapped row, so the caller merges a
     # row SCVMM itself vouches for. The VM-off settings (dynamic memory, HA,
     # preferred owners) refuse while the machine is not Off — never auto-stop.
@@ -71,7 +71,7 @@ class Fog::Hyperv::Compute
     # Only the named changes ride the splat — an unnamed parameter is not a
     # nil write, it is an absent one. An EMPTY description is a named change
     # (the clear); the notes parameter itself does not exist on this
-    # cmdlet's surface (B4.4(c), measured), so Foreman's notes ride
+    # cmdlet's surface, so Foreman's notes ride
     # description. The cloud rides its resolved typed object; the owners ride
     # their resolved ordered array.
     def scvmm_vm_changes(name:, description:, memory:, cpu_count:, cloud:,

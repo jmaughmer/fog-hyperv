@@ -92,8 +92,8 @@ class Fog::Hyperv::Compute
     attribute :uptime, type: :hypervtimespan
 
     # The SCVMM management mode's identity and placement facts (the contract's
-    # model dispatch): the D3 rule carries Hyper-V VMId as #id and the SCVMM
-    # database ID as scvmm_id; the cloud/host-group/cluster names scope the
+    # model dispatch): #id is the Hyper-V VM ID and scvmm_id is the SCVMM
+    # database ID; the cloud/host-group/cluster names scope the
     # machine, and the job pair rides the async create window.
     # @!attribute [r] scvmm_id
     #   @return [String,nil] the SCVMM database ID of the machine

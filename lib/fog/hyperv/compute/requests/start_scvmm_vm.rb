@@ -2,9 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The power-on verb: Start-SCVirtualMachine on the resolved machine (the
-    # D3 rule — either GUID). The hybrid bootdisk seam routes its ride
-    # power-on through this request.
+    # The power-on verb: Start-SCVirtualMachine on the machine, found by
+    # either id. A boot disk build also powers on through this request.
     # @return [Hash] the start verdict
     def start_scvmm_vm(id:, scvmm_id: nil)
       run_scvmm_script(Fog::Hyperv::Utils::Scvmm.power_verb_body(id: id, verb: 'Start-SCVirtualMachine',

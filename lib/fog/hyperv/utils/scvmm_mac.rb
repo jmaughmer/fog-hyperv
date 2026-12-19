@@ -5,7 +5,7 @@ require 'fog/hyperv/utils/ps_quote'
 # The SCVMM static-MAC and VLAN machinery the compound create composes —
 # split from the projection module so both stay inside their length budgets:
 # the MAC normalization every surface rides, the 802.1Q VLAN validation, and
-# the D6 picker (taken-set seeding + the deterministic range walk).
+# the MAC picker (taken-set seeding + the deterministic range walk).
 module Fog::Hyperv::Utils::ScvmmMac
   # The 802.1Q VLAN id range — 0 is priority-tagging and 4095 reserved, so
   # both refuse pre-wire rather than ride the wire's own refusal.
@@ -33,10 +33,10 @@ module Fog::Hyperv::Utils::ScvmmMac
     end
 
     # The MAC/VLAN additions one NIC child of the compound create rides, as
-    # [PowerShell lines, parameter pairs]: D6 makes every NIC leave the create
+    # [PowerShell lines, parameter pairs]. Every NIC leaves the create
     # with a KNOWN static MAC — the caller's (normalized, reported) or the
     # pool picker's — so Foreman's NIC↔MAC match never waits on a dynamic
-    # allocation; the create-time VLAN (B4.3) rides enabled + the id.
+    # allocation; the create-time VLAN rides enabled + the id.
     def scvmm_nic_mac_vlan_args(nic, index:, seed:)
       lines = []
       args = {}

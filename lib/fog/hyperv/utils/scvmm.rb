@@ -6,7 +6,7 @@ require 'fog/hyperv/utils/ps_quote'
 
 # The SCVMM management-mode seam: the option parsing both client classes
 # share, the script envelope every SCVMM script rides (the VirtualMachineManager
-# preamble + the sentinel answer protocol), and the D3 identity lookup. In
+# preamble + the sentinel answer protocol), and the lookup by either id. In
 # SCVMM mode the CR url addresses the VMM server's own WinRM listener, so
 # every script rides the endpoint's own reused shell — the data plane never
 # changes shape.
@@ -35,7 +35,7 @@ module Fog::Hyperv::Utils::Scvmm
   # The projections every SCVMM script selects: the VM object properties the
   # design record names for the field mapping, and the child rows the display
   # summary rides. A library-stored machine's VMId is null until placement —
-  # it resolves through ID only (the D3 async window). Status rides its name
+  # until then it resolves through ID only. Status rides its name
   # and the live object exposes it as no raw property; Description
   # rides as-is — Foreman's notes map to it.
   SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
@@ -110,7 +110,7 @@ module Fog::Hyperv::Utils::Scvmm
       raise ArgumentError, "hyperv_management_mode takes :direct or :scvmm and got #{value.inspect}"
     end
 
-    # Blank falls to the localhost default — the D1 posture: Get-SCVMMServer
+    # Blank falls to the localhost default: Get-SCVMMServer
     # -ComputerName localhost on the VMM server itself avoids the Kerberos
     # double-hop. A named value is HostInput-validated, never repaired.
     def scvmm_server(options)
@@ -256,7 +256,7 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The D3 identity lookup: Get-SCVirtualMachine has no -VMId parameter, so
+    # The identity lookup: Get-SCVirtualMachine has no -VMId parameter, so
     # the match is client-side — EITHER the Hyper-V VMId or the SCVMM ID
     # resolves, which is how a direct-mode bootdisk vm_id and an in-flight
     # scvmm_id both find their machine.
@@ -358,7 +358,7 @@ module Fog::Hyperv::Utils::Scvmm
 
     # The typed-object resolutions the disk and create verbs compose ahead of
     # their call: every typed reference binds as a live OBJECT, a quoted name
-    # binds nowhere (the Stage 0-measured shape the NIC resolutions ride).
+    # binds nowhere.
     def scvmm_storage_classification_resolution(ref)
       return '' if ref.to_s.strip.empty?
 
@@ -582,7 +582,7 @@ module Fog::Hyperv::Utils::Scvmm
       disks + (intent[:memory].to_i * 1_048_576)
     end
 
-    # TPM rides no parameter on ANY New/Set set (Stage 0-measured) — the true
+    # No New/Set cmdlet has a TPM parameter: the true
     # form refuses naming the capability; the false form is a no-op, so
     # core's rollback replay of it succeeds unchanged. The edit verb and the
     # finisher refuse through this one builder.
@@ -622,12 +622,9 @@ module Fog::Hyperv::Utils::Scvmm
       "$_.Id -eq #{quoted} -or $_.Name -eq #{quoted}"
     end
 
-    # The shared new-disk composition: every new-disk parameter set REQUIRES
+    # The shared new-disk composition. Every new-disk parameter set REQUIRES
     # bus, lun, the controller switch, the disk-type switch, and the size in
-    # MB — the flags the old composition invented (-VMHost, -Size,
-    # -ControllerType, -Name) exist on no set (Stage 0-measured). The
-    # controller defaults to SCSI; the disk type rides -Dynamic (thin
-    # provisioning — the Fixed/Dynamic XOR is mandatory per the probe).
+    # MB. The controller defaults to SCSI and the disk type to -Dynamic.
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def scvmm_disk_drive_args(bus:, lun:, controller_type:, path:, file_name:, size:,
                               storage_classification: nil, fallback_path: nil)
@@ -777,7 +774,7 @@ module Fog::Hyperv::Utils::Scvmm
       raise ArgumentError, "#{option} must be a whole number, not #{value.inspect}"
     end
 
-    # The D3 row mapping: a cmdlet row answers the model's attribute names —
+    # The row mapping: a cmdlet row answers the model's attribute names —
     # VMId IS Server#id, the SCVMM ID rides as scvmm_id, Memory is MB while
     # the model carries bytes — and every unmappable value degrades to nil
     # instead of crashing the merge it feeds.
@@ -822,7 +819,7 @@ module Fog::Hyperv::Utils::Scvmm
       normalized
     end
 
-    # The create answer's row: `:id` carries the D3 wire identity (VMId, or
+    # The create answer's row: `:id` carries the VM ID (or
     # the SCVMM `ID` while unplaced) so the consumer's uuid is never blank.
     def create_vm_row(row)
       mapped = vm_row(row)
@@ -831,7 +828,7 @@ module Fog::Hyperv::Utils::Scvmm
     end
 
     # The power-verb envelope the start/stop/restart requests share: resolve
-    # the machine (the D3 rule), run the verb — suppress whatever it emits so
+    # the machine by either id, run the verb — suppress whatever it emits so
     # the answer stream stays ONE JSON object — and answer the verdict.
     def power_verb_body(id:, verb:, verdict:, scvmm_id: nil)
       <<~PS

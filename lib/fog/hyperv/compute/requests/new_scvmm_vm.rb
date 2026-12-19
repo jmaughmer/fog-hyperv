@@ -9,7 +9,7 @@ class Fog::Hyperv::Compute
     # -JobGroup GUID just before the VM; the create rides -RunAsynchronously
     # -JobVariable; the answer is immediate — the handoff owns the wait.
     # @note A measured in-window job-status read kills the process — the immediate answer is the fix; an in-script poll must not return.
-    # @return [Hash] vm (mapped row, :id = the D3 wire identity; nil while unplaced), job (Id alone or nil), completed (always false)
+    # @return [Hash] vm (mapped row; :id falls back to the SCVMM ID while unplaced), job (Id alone or nil), completed (always false)
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
                      vm_template: nil, hardware_profile: nil, guest_os_profile: nil, computer_name: nil,

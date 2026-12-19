@@ -43,9 +43,7 @@ class Fog::Hyperv::Compute
       true
     end
 
-    # The SCVMM-mode reload: the D3 row (id, scvmm_id, computer_name, state,
-    # memory in bytes, processor_count, generation, ...) merged over the
-    # model — the same identity rule the request answers.
+    # The SCVMM-mode reload: merges the machine's current row over the model.
     def scvmm_reload
       merge_attributes(service.get_scvmm_vm(id: id, scvmm_id: scvmm_id))
       @scvmm_summary_loaded = false

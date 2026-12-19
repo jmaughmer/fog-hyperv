@@ -2,7 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The IP pool grant — Foreman-IP-first (D7): when Foreman names the NIC's
+    # The IP pool grant, Foreman's address first: when Foreman names the NIC's
     # address, that address is the grant's -IPAddress; when it does not, the
     # pool auto-allocates. The grant targets the ALREADY-CREATED adapter, and
     # the wire is the measured generic grant surface (object type + object id).

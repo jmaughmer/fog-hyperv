@@ -2,8 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The compound show read: ONE shell answers the VM row (model-mapped, the
-    # D3 rule) plus its SCVMM network adapters, hard disk drives, DVD drives,
+    # The compound show read: ONE shell answers the VM row (found by either
+    # id) plus its SCVMM network adapters, hard disk drives, DVD drives,
     # and checkpoint count — the show page's sections, no lazy fan-out. A
     # machine the lookup cannot find raises Fog::Errors::NotFound.
     # @param id [String] the VMId or SCVMM ID to resolve

@@ -2,12 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The SCVMM disk add: New-SCVirtualDiskDrive on the VM set via the shared
-    # new-disk args — bus, lun, the controller switch, the disk type, the
-    # file name, and the MB size are the parameters the cmdlet's sets actually
-    # carry (the -ControllerType/-Name/-bytes-to-Size composition the review
-    # refuted exists on no set, Stage 0-measured). The answer is the created
-    # drive row.
+    # The SCVMM disk add, through the shared new-disk arguments: bus, lun, the
+    # controller switch, the disk type, the file name and the size in MB.
     # @param id [String] the VMId or SCVMM ID of the machine
     # @return [Hash] the created drive row
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter

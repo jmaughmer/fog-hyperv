@@ -74,7 +74,7 @@ module Fog::Hyperv
       # every machine in ONE shell (the SCVMM server IS the listing surface —
       # no per-node fan-out). A name or id routes DIRECTLY to the single-VM
       # lookup — native -Name filter, indexed hint, never a client-side scan —
-      # the id matching EITHER GUID (the D3 rule). A miss answers nil as the
+      # the id matching EITHER GUID. A miss answers nil as the
       # old scan did; a name alongside an id still filters the resolved row.
       def scvmm_vm_list(options)
         id = options[:id].to_s
@@ -237,7 +237,7 @@ module Fog::Hyperv
       # (Get-SCVMHostCluster) under the same tri-state: an answered-empty list
       # is a confident no, and ANY transport failure stays nil UNMEMORIZED —
       # a failed read says nothing about the cluster's existence, and a memo
-      # would freeze "could not tell" into "no" (B4.10(d)).
+      # would freeze "could not tell" into "no".
       def scvmm_supports_clusters?
         clusters = get_scvmm_fabric(sections: %i[clusters])[:clusters]
         @supports_clusters = clusters.is_a?(Array) && !clusters.empty?

@@ -14,7 +14,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
   # rubocop:disable-next Metrics/ClassLength -- the size-exempt decision above: one step ledger, one runner
   class << self
     # All references resolve BEFORE step 1 mutates anything (the contract's
-    # zero-changes promise): the machine (D3 + the cached-ID hint), its adapters, the
+    # zero-changes promise): the machine (by either id), its adapters, the
     # cloud, the default MAC pool, every row's pools, the owners, the taken set.
     def scvmm_finish_resolutions(intent)
       scvmm = Fog::Hyperv::Utils::Scvmm
@@ -32,7 +32,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     end
 
     # The default MAC pool: the named ref, or — host-group-only — the first
-    # pool whose live-verified HostGroups join (the D6 property) lists it. Its
+    # pool whose HostGroups property lists it. Its
     # grant rows seed the taken set, the step-3 idempotency source.
     def scvmm_finish_default_pool(intent)
       pool_ref = intent[:default_mac_pool].to_s.strip
@@ -170,9 +170,9 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # Step 1 — pairing: rows to live adapters by normalized MAC (D6); rows
+    # Step 1 — pairing: rows to live adapters by normalized MAC; rows
     # without a MAC pair with the unclaimed remainder by order (existing ids
-    # filtered out — the D6 fallback). Any unmatched row fails the run; the
+    # filtered out). Any unmatched row fails the run; the
     # unpaired live adapters ride as Extras for step 4.
     def scvmm_finish_step_pair(intent)
       <<~PS
@@ -271,7 +271,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     end
 
     # Step 4 — pin the extras: any unpaired live adapter still Dynamic rides
-    # the D6 picker (the default pool, the taken set, the deterministic walk).
+    # the MAC picker (the default pool, the taken set, the deterministic walk).
     # No pool named while an extra needs pinning fails the step.
     def scvmm_finish_step_pin
       walk = Fog::Hyperv::Utils::ScvmmMac.scvmm_mac_walk_block(

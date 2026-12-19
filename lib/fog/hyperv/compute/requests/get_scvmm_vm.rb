@@ -3,8 +3,8 @@
 class Fog::Hyperv::Compute
   class Real
     # The centralized VM listing — ONE shell, no per-node fan-out — and the
-    # D3 single-VM lookup: a named id matches EITHER the Hyper-V VMId or the
-    # SCVMM ID client-side (Get-SCVirtualMachine has no -VMId parameter), and
+    # single-VM lookup: an id matches EITHER the Hyper-V VM ID or the SCVMM
+    # ID client-side (Get-SCVirtualMachine has no -VMId parameter), and
     # a miss raises Fog::Errors::NotFound through the sentinel. Every answer
     # row is model-mapped at the seam (utils/scvmm.rb): VMId IS id, the SCVMM
     # ID rides as scvmm_id. The name: filter rides the cmdlet's own -Name
@@ -65,11 +65,11 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The D3 rule the fixture answers too: a named id resolves by EITHER
+    # Like the real read: a named id resolves by EITHER
     # GUID — the stored machine's null VMId resolves through ID only — a miss
     # raises NotFound; the listing answers every mapped row with no machine
     # behind the client. The scvmm_id hint rides the indexed lookup first — a
-    # miss falls to the D3 match, the wire's verified fallback.
+    # miss falls back to matching either id, as the real read does.
     def get_scvmm_vm(id: nil, name: nil, scvmm_id: nil)
       rows = handle_mock_response(_method: 'get_scvmm_vm').map do |row|
         Fog::Hyperv::Utils::Scvmm.vm_row(row)

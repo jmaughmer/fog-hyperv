@@ -115,7 +115,7 @@ class Fog::Hyperv::Compute
       changes
     end
 
-    # The SCVMM reload (B4.12(b)): the machine's display-summary adapter
+    # The SCVMM reload: the machine's display-summary adapter
     # section answers the row; the direct WMI read is not admitted to an
     # SCVMM client, and an unanswered read fails open to the model itself —
     # a page must never die on a reload.

@@ -18,9 +18,9 @@ class Fog::Hyperv::Compute
   }.freeze
 
   # The projected fields per section; a name the object lacks degrades to null.
-  # hosts/clouds ride the measured 7.2b live shape (Data.HostClusterID/
-  # Data.HostGroupID, cloud .HostGroup) as calculated properties; the confirmed
-  # always-null phantom fields are DROPPED — nulls the cache would serve as real.
+  # hosts and clouds need calculated properties (Data.HostClusterID,
+  # Data.HostGroupID, cloud .HostGroup). Fields SCVMM always answers as null
+  # are left out, so the cache never serves them as real.
   # The enum fields ride [string]-cast computeds; ip_pools the canonical is_ipv6;
   # vm_templates' OS rides as a name STRING; logical_switches has no HostIds.
   SCVMM_SECTION_FIELDS = {
