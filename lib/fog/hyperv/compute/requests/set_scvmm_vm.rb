@@ -68,12 +68,8 @@ class Fog::Hyperv::Compute
       PS
     end
 
-    # Only the named changes ride the splat — an unnamed parameter is not a
-    # nil write, it is an absent one. An EMPTY description is a named change
-    # (the clear); the notes parameter itself does not exist on this
-    # cmdlet's surface, so Foreman's notes ride
-    # description. The cloud rides its resolved typed object; the owners ride
-    # their resolved ordered array.
+    # Only named settings are written. An empty description clears it. Foreman's notes are the
+    # SCVMM description.
     def scvmm_vm_changes(name:, description:, memory:, cpu_count:, cloud:,
                          secure_boot_template:, secure_boot_enabled:,
                          dynamic_memory_enabled:, memory_minimum:, memory_maximum:,

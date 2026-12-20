@@ -2,10 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The compound show read: ONE shell answers the VM row (found by either
-    # id) plus its SCVMM network adapters, hard disk drives, DVD drives,
-    # and checkpoint count — the show page's sections, no lazy fan-out. A
-    # machine the lookup cannot find raises Fog::Errors::NotFound.
+    # Everything the show page needs in one shell: the machine, its adapters, disks, DVD drives
+    # and the number of checkpoints. A missing machine raises Fog::Errors::NotFound.
     # @param id [String] the VMId or SCVMM ID to resolve
     # @return [Hash] vm, network_adapters, hard_drives, dvd_drives, checkpoints_count
     def get_scvmm_vm_display_summary(id:, scvmm_id: nil)

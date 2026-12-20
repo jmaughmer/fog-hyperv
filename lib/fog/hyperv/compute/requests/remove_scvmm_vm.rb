@@ -2,14 +2,9 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The removal: the checkpoint guard refuses BEFORE any mutation when the
-    # machine carries checkpoints and the caller has not forced (composed in
-    # Ruby — a forced removal carries no dead clause), a non-off machine is
-    # stopped through the parameter set its status rides (Saved ->
-    # DiscardSavedState, live -> Force; separate sets, measured), and the
-    # removal releases the cluster role, the VHDs, and the MAC/IP pool grants.
-    # The guard derives from VMCheckpoints (the object has no HasCheckpoints)
-    # and the mutating verbs carry no -VMMServer — the wire proves it.
+    # Removes the machine with its cluster role, its pool addresses and, on request, its disks.
+    # A machine with checkpoints is refused before any change unless forced. A running or saved
+    # machine is stopped first.
     # @param force [Boolean] remove a machine that carries checkpoints too
     # @param delete_vhd [Boolean] take the disks (false keeps them; the live cmdlet removes files by DEFAULT)
     # @return [Hash] the removal verdict

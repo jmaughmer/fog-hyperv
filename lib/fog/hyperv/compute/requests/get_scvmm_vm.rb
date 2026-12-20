@@ -2,13 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The centralized VM listing — ONE shell, no per-node fan-out — and the
-    # single-VM lookup: an id matches EITHER the Hyper-V VM ID or the SCVMM
-    # ID client-side (Get-SCVirtualMachine has no -VMId parameter), and
-    # a miss raises Fog::Errors::NotFound through the sentinel. Every answer
-    # row is model-mapped at the seam (utils/scvmm.rb): VMId IS id, the SCVMM
-    # ID rides as scvmm_id. The name: filter rides the cmdlet's own -Name
-    # set; the scvmm_id: hint rides the indexed -ID fast path.
+    # Lists every machine in one shell, or reads one by name or by either id. A machine that
+    # does not exist raises Fog::Errors::NotFound.
     # @param id [String,nil] the VMId or SCVMM ID to resolve; nil lists all
     # @param name [String,nil] the machine name to resolve through -Name
     # @param scvmm_id [String,nil] the cached SCVMM ID hint for the fast path
@@ -65,11 +60,8 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # Like the real read: a named id resolves by EITHER
-    # GUID — the stored machine's null VMId resolves through ID only — a miss
-    # raises NotFound; the listing answers every mapped row with no machine
-    # behind the client. The scvmm_id hint rides the indexed lookup first — a
-    # miss falls back to matching either id, as the real read does.
+    # Like the real read: either GUID finds the machine, the scvmm_id hint is tried first, and a
+    # miss raises NotFound.
     def get_scvmm_vm(id: nil, name: nil, scvmm_id: nil)
       rows = handle_mock_response(_method: 'get_scvmm_vm').map do |row|
         Fog::Hyperv::Utils::Scvmm.vm_row(row)

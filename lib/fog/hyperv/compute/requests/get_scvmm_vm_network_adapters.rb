@@ -2,11 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The batch adapter MAC read: every SCVMM machine's NIC addresses in ONE
-    # shell — 50 machines never pay 50 per-node reads. Each row names the
-    # machine by BOTH identity shapes (the unplaced machine's VMId is null
-    # until placement; the SCVMM ID always answers) and carries the MAC as
-    # the wire projects it — the plugin normalizes through the one path.
+    # The MAC addresses of every machine in one shell. Each row has both ids of its machine; the
+    # Hyper-V id is null until the machine is placed.
     # @return [Array<Hash>] the adapter rows
     def get_scvmm_vm_network_adapters # rubocop:disable Naming/AccessorMethodName -- the contract names the read
       body = <<~PS

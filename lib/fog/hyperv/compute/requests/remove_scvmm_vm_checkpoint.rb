@@ -2,10 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The SCVMM checkpoint removal: the machine resolves, the checkpoint
-    # resolves by ID (a miss answers the named sentinel — zero changes), and
-    # the remover rides the checkpoint object with NO server parameter (the
-    # measured shape). Unretryable: a repeated remove must never re-run.
+    # Removes one SCVMM checkpoint by id. An unknown id changes nothing. Never retried.
     # @return [Hash] { removed: true }
     def remove_scvmm_vm_checkpoint(id:, checkpoint_id:, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm

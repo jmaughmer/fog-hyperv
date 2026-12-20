@@ -4,13 +4,9 @@ require 'fog/hyperv/utils/vm_compound'
 
 class Fog::Hyperv::Compute
   class Real
-    # The compound direct/clustered create: ONE script composes New-VM, the
-    # settings, the Gen 2 firmware + TPM, the adapters (static MACs + VLANs),
-    # the VHDs, the optional cluster role (+ failback), and the optional
-    # start — the answer is ALWAYS the JSON: the success rows, or the
-    # structured FOG_ERROR naming the failing step and the created machine's
-    # id, so the caller rolls back cleanly without guessing. Unretryable: a
-    # retried create builds the machine twice.
+    # The whole direct create in one script. Answers the rows, or FOG_ERROR with the failed step
+    # and the id of the machine, so the caller can roll back. Never retried: a second run would
+    # build a second machine.
     # @param attrs [Hash] the create keys (the contract names every one)
     # @return [Hash] the answer — rows on success, FOG_ERROR on a failed step
     def new_vm_compound(**attrs)

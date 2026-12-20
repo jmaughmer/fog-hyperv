@@ -2,10 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The refresh verb: Read-SCVirtualMachine re-syncs SCVMM's model of the
-    # machine after a direct Hyper-V node mutation (the hybrid bootdisk seam
-    # calls it after attach and, best-effort, after eject), and the answer is
-    # the re-resolved, model-mapped row SCVMM now vouches for.
+    # Makes SCVMM read the machine again after a change on its Hyper-V node, and answers the new
+    # row.
     # @return [Hash] the mapped VM row after the refresh
     def refresh_scvmm_vm(id:, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm

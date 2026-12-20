@@ -8,11 +8,8 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # Get-VMHost has no name filter to honour: -ComputerName says which machine the
-    # call runs against, and that machine answers with itself. So a mocked call that
-    # names a machine answers with that one entry only, which is what a cluster
-    # asking after each of its nodes needs — otherwise every node answers with the
-    # first host in the fixture and a two-node cluster looks like one host twice.
+    # Get-VMHost answers for the machine that -ComputerName names, so the mock answers only that
+    # host.
     def get_vm_host(**args)
       data = handle_mock_response(**args)
       name = args[:computer_name] || args[:name]

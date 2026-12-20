@@ -2,13 +2,9 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # Replace one legacy network adapter with a synthetic one in ONE shell.
-    # The identity contract: a materialized static MAC rides across, an
-    # unmaterialized one stays dynamic for the host flow to pin later; the
-    # switch, VLAN, and non-default guard settings carry across. The machine
-    # must be Off — Hyper-V will not take a legacy adapter off a running one —
-    # and a refused convert has changed nothing. An already synthetic adapter
-    # answers as itself without touching the machine.
+    # Replaces a legacy adapter with a synthetic one in one shell. Keeps a static MAC address,
+    # the switch, the VLAN and changed guard settings. The machine must be off; a refused
+    # convert changes nothing, and a synthetic adapter is returned as it is.
     #
     # @return [Hash] the adapter row in get_vm_network_adapter's shape, read
     #   by the same pipeline.

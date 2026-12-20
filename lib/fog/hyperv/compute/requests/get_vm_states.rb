@@ -2,10 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The direct-mode power-status fan-out source: every machine's id/state in
-    # ONE projected read — 50 hosts never pay 50 scans. The state rides the
-    # wire integer mapped through the same enum the Server model casts; a
-    # value the map cannot name answers nil, never a crash.
+    # The power state of every machine on one host in one read. An unknown value answers nil.
     # @return [Array<Hash>] the state rows
     def get_vm_states(computer_name: nil)
       script = <<~PS

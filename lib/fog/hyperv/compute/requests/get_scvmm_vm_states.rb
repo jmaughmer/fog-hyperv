@@ -2,10 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The shared power-status fan-out source: every machine's id/scvmm_id/
-    # state in ONE projected read — 50 hosts never pay 50 scans. The state
-    # rides the enum NAME (SCVMM serializes enums as integers); the unplaced
-    # machine's null VMId answers null, never an empty string.
+    # The power state of every machine in one read. The state is the enum name, and the id of an
+    # unplaced machine is null.
     # @return [Array<Hash>] the state rows
     def get_scvmm_vm_states # rubocop:disable Naming/AccessorMethodName -- the contract names the read
       body = <<~PS

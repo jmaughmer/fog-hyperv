@@ -2,12 +2,9 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The one-script post-create finisher: ONE shell pairs the requested
-    # adapters to the live ones, settles static MACs + pool grants, pins any
-    # template adapter, applies VLANs, IP grants, the cloud, and the
-    # post-create settings, verifies, and starts — each a fixed idempotent step that halts
-    # the rest on failure. The answer is ALWAYS the steps JSON (completed
-    # false on a failed step), so the caller persists whatever succeeded.
+    # Finishes a new machine in one shell: static MACs, VLANs, IP addresses, the cloud, the
+    # settings and the start. A failed step stops the rest. The answer is always the list of
+    # steps, so the caller can save what worked.
     # @param id [String] the VMId or SCVMM ID of the machine
     # @param scvmm_id [String, nil] the cached-SCVMM-ID hint
     # @param network_adapters [Array<Hash>] the requested rows: index, mac_address,

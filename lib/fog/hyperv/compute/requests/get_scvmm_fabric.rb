@@ -1,12 +1,8 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # The fabric read's own composition: the section tables and the body
-  # builders. utils/scvmm.rb owns the transport seam (preamble, sentinels,
-  # decode); this file owns WHAT the batched read asks the VMM server for.
-  #
-  # The cmdlet each list section reads; server, clusters, hosts, clouds, and
-  # csvs compose from the cached server connection and the clusters' reads instead.
+  # What the fabric read asks the VMM server for; utils/scvmm.rb runs the script. These are the
+  # cmdlets of the list sections; the others come from the connection and the cluster read.
   SCVMM_SECTION_CMDLETS = {
     host_groups: 'Get-SCVMHostGroup',
     storage_classifications: 'Get-SCStorageClassification',
@@ -17,12 +13,8 @@ class Fog::Hyperv::Compute
     guest_os_profiles: 'Get-SCGuestOSProfile'
   }.freeze
 
-  # The projected fields per section; a name the object lacks degrades to null.
-  # hosts and clouds need calculated properties (Data.HostClusterID,
-  # Data.HostGroupID, cloud .HostGroup). Fields SCVMM always answers as null
-  # are left out, so the cache never serves them as real.
-  # The enum fields ride [string]-cast computeds; ip_pools the canonical is_ipv6;
-  # vm_templates' OS rides as a name STRING; logical_switches has no HostIds.
+  # The fields of each section; a field the object does not have becomes null. Fields that SCVMM
+  # always answers as null are left out.
   SCVMM_SECTION_FIELDS = {
     clusters: %w[Id Name Description Status],
     hosts: %w[Id Name ComputerName Fqdn Status],
@@ -57,10 +49,8 @@ class Fog::Hyperv::Compute
   }.freeze
 
   class Real
-    # The batched fabric read: ONE shell for the whole contract fabric. The
-    # optional sections filter runs ONLY the named readers (clusters and csvs
-    # share ONE Get-SCVMHostCluster read); the warm-cache budget (0 shells) is
-    # the plugin's fabric cache, not this read.
+    # Reads the fabric in one shell; +sections+ limits it to the named ones. The plugin caches
+    # the answer.
     # @param sections [Array<Symbol>,nil] the sections to read; nil names all
     # @return [Hash] the decoded, uncamelized fabric, keyed by section
     def get_scvmm_fabric(sections: nil)

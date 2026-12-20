@@ -6,13 +6,10 @@ class Fog::Hyperv::Compute
     require 'fog/hyperv/utils/contained_path'
     require 'fog/hyperv/utils/file_pull'
 
-    # Pull a URL onto the host over HTTP into one literal path, verify it, then
-    # Move-Item the .part onto that name: response headers first (200, or 206 on a
-    # resume), the streamed sha256, the size on disk. A dead socket or early body end
-    # resumes with Range under a deadline; checks ride WinRM, not the URL. No Mock:
-    # the answer is a marker the script prints, not a drive shape a fixture carries.
-    # The WS-Man operation timeout stays bounded — raising it above the receive
-    # timeout kills a WAN pull mid-transfer; the heartbeat + deadline govern duration.
+    # Downloads a URL to one path on the host: checks the headers, the sha256 and the size, then
+    # renames the .part file. A broken download resumes until the deadline. The operation
+    # timeout stays below the receive timeout, or WinRM ends a long download. No Mock: the
+    # script answers a marker.
     def fetch_url_to_path(url:, path:, sha256:, size:, computer_name: nil, # rubocop:disable Metrics/ParameterLists
                           pull_timeout_seconds: nil, ca_thumbprint: nil)
       uri =

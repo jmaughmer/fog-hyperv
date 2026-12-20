@@ -4,10 +4,8 @@ require 'fog/json'
 
 class Fog::Hyperv::Compute
   class Real
-    # The direct checkpoint removal: the machine resolves (a miss raises the
-    # cmdlet's own error), the snapshot resolves by Id, and a miss answers the
-    # NOT_FOUND verdict with the remover never running. Unretryable: a
-    # repeated remove of a gone checkpoint must never re-run.
+    # Removes one checkpoint by id. An unknown id answers NOT_FOUND and changes nothing. Never
+    # retried.
     # @return [Boolean] true when the checkpoint was removed
     def remove_vm_checkpoint(vm_id:, id:, computer_name: nil)
       [vm_id, id].each do |value|

@@ -2,11 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # -ComputerName makes the endpoint machine re-authenticate and hop on to
-    # the target, and that delegated credential does not survive WinRM's
-    # double-hop restriction: a cross-node read answered AccessDenied. Naming
-    # the target to run_cmd dials that machine directly — same caller, same
-    # answer, no second hop.
+    # Runs on the node itself. With -ComputerName the endpoint would have to hand the
+    # credentials on, which WinRM does not do, and the read would answer AccessDenied.
     def get_vm(computer_name: nil, **options)
       return scvmm_vm_list(options) if scvmm?
 
@@ -15,12 +12,7 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # name and id filter together (a caller may pass both); the old sequential
-    # .find chain turned the first match into a Hash and then called .find on
-    # it, crashing on the second filter. One filtered read still answers the
-    # first matching row — the bare-hash shape Get-VM -Name/-Id answers.
-    # The SCVMM mode rides the Shared dispatch: the central listing answers,
-    # a name/id routes directly to the single-VM lookup.
+    # Filters by name and id together and answers the first match, like Get-VM -Name/-Id.
     def get_vm(**args)
       return scvmm_vm_list(args) if scvmm?
 

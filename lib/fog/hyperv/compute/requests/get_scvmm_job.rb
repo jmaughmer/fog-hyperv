@@ -2,11 +2,8 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The job read behind the Dynflow poll: Get-SCJob by id answers the
-    # create's job row — status, progress, error details. A non-GUID id is
-    # refused in Ruby before the shell; a miss raises NotFound. The error
-    # details ride the measured ErrorInfo shape with the ErrorCodeString /
-    # CSMMessageString fallbacks — absent or throwing fields answer null.
+    # Reads one SCVMM job by its GUID: status, progress and error. A missing job raises
+    # NotFound; absent error fields answer null.
     # @param id [String] the SCVMM job GUID
     # @return [Hash] the job row
     def get_scvmm_job(id:)

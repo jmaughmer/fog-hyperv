@@ -2,12 +2,9 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The compound create the probe gates: two sets carry the intent — a
-    # template clone rides -Name/-VMTemplate/-VMHost/-Path, the blank set
-    # rides -Name/-VMHost/-Path (the generation rides the blank alone; a
-    # clone's comes from its template). The children compose under ONE
-    # -JobGroup GUID just before the VM; the create rides -RunAsynchronously
-    # -JobVariable; the answer is immediate — the handoff owns the wait.
+    # Creates a machine from a template or blank. Its adapters and disks belong to one
+    # -JobGroup. The create runs asynchronously and answers at once; the caller waits for the
+    # job.
     # @note A measured in-window job-status read kills the process — the immediate answer is the fix; an in-script poll must not return.
     # @return [Hash] vm (mapped row; :id falls back to the SCVMM ID while unplaced), job (Id alone or nil), completed (always false)
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
