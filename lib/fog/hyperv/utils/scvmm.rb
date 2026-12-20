@@ -425,7 +425,7 @@ module Fog::Hyperv::Utils::Scvmm
           return
         }
         # The group and every group below it: the path of a nested group starts with the path of its parent.
-        $fogTree = "$($fogGroup.Path)".ToLower() + '\'
+        $fogTree = "$($fogGroup.Path)".ToLower() + '\\'
         $fogGroupIds = @($fogGroups | Where-Object {
           $_.Id -eq $fogGroup.Id -or ($fogGroup.Path -and "$($_.Path)".ToLower().StartsWith($fogTree))
         } | ForEach-Object { $_.Id })
