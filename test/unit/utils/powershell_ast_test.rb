@@ -30,7 +30,9 @@ class UnitPowershellAstTest < Minitest::Test
         [System.Management.Automation.Language.Parser]::ParseInput(
           (Get-Content -Raw $env:PSAST_FILE), [ref]$tokens, [ref]$errors) | Out-Null
         $errors | ForEach-Object { "{0}:{1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message }
-        exit [Math]::Min($errors.Count, 120)' 2>&1`
+        $newer = @($tokens | Where-Object { "$($_.Kind)" -match "^(Question|AndAnd|OrOr)" })
+        $newer | ForEach-Object { "{0}: {1} needs PowerShell 7; the hosts run 5.1" -f $_.Extent.StartLineNumber, $_.Text }
+        exit [Math]::Min($errors.Count + $newer.Count, 120)' 2>&1`
       [$CHILD_STATUS.success?, out.to_s.strip]
     end
   ensure
@@ -329,6 +331,10 @@ class UnitPowershellAstTest < Minitest::Test
   def test_hazard_shapes_are_caught
     refute_parses 'if missing parens', 'if -eq $true { "x" }'
     refute_parses 'unterminated string', "Write-Output 'oops"
+    # Valid in PowerShell 7 only, so a host that runs 5.1 would refuse the script.
+    refute_parses 'a null-coalescing operator', '$a ?? 1'
+    refute_parses 'a ternary', '$a ? 1 : 2'
+    refute_parses 'a pipeline chain', 'Get-Date && Get-Date'
     refute_parses 'dangling comparison after if-condition',
                   "if ((A) -join '|') -eq ((B) -join '|') { 'applied' } else { 'refused' }"
   end
