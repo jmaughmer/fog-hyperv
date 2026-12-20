@@ -94,23 +94,6 @@ class UnitScvmmParamContractTest < Minitest::Test
                                      vm_network: 'net-1', vlans_enabled: false, vlan_id: 0,
                                      mac_address_type: 'Dynamic')
       c.remove_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID)
-      c.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'pool-1')
-      c.grant_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID,
-                               ip_address_pool: 'pool-1', ip_address: '192.0.2.10')
-      c.revoke_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address: '192.0.2.10')
-    end
-  end
-
-  def test_the_disk_verbs_compose_only_real_parameters
-    assert_no_violations('disks') do |c|
-      c.add_scvmm_vm_hard_disk_drive(id: VM_ID, bus: 0, lun: 1, path: PATH,
-                                     file_name: 'disk2.vhdx', size: 257_698_037_760,
-                                     controller_type: 'SCSI', storage_classification: 'sc-1')
-      c.add_scvmm_vm_hard_disk_drive(id: VM_ID, bus: 0, lun: 0, size: 134_217_728,
-                                     file_name: 'disk3.vhdx')
-      c.remove_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID)
-      c.expand_scvmm_vm_hard_disk_drive(id: VM_ID, hard_disk_drive_id: DISK_ID,
-                                        size: 8_589_934_592, scvmm_id: SCVMM_ID)
     end
   end
 

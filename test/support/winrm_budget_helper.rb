@@ -42,7 +42,7 @@ module WinRmBudgetHelper
   #   SCVMM compound create              = 2 shells — the contract's 1–2; the
   #     implementation rides ONE (children + create + bounded in-script poll +
   #     final read share the script), the ceiling declares the contract's room.
-  #   SCVMM lifecycle/NIC/pool/disk ops  = 1 shell each (verb + resolve + read)
+  #   SCVMM lifecycle/NIC ops            = 1 shell each (verb + resolve + read)
   BUDGETS = {
     vms_standalone: { max_shells: 1 },
     available_storage_domains_warm: { max_shells: 0 },
@@ -58,8 +58,6 @@ module WinRmBudgetHelper
     scvmm_vm_adapters: { max_shells: 1 },
     scvmm_new_vm: { max_shells: 2 },
     scvmm_vm_verbs: { max_shells: 1 },
-    scvmm_nic_requests: { max_shells: 1 },
-    scvmm_pool_grants: { max_shells: 1 },
-    scvmm_disk_requests: { max_shells: 1 }
+    scvmm_nic_requests: { max_shells: 1 }
   }.freeze
 end

@@ -4,17 +4,11 @@ require 'test_helper'
 require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/remove_scvmm_vm_network_adapter'
-require 'fog/hyperv/compute/requests/grant_scvmm_mac_address'
-require 'fog/hyperv/compute/requests/grant_scvmm_ip_address'
-require 'fog/hyperv/compute/requests/revoke_scvmm_ip_address'
 require_relative '../../support/recording_client'
 require_relative '../../support/winrm_budget_helper'
 
-# The SCVMM NIC + pool requests' contract: the adapter CRUD rides the
-# probe's VM set, the MAC grant is the POST-create coupling (Grant-SCMACAddress
-# targets an ALREADY-CREATED adapter), the IP grant is Foreman-IP-first (D7 —
-# a named address rides -IPAddress, an absent one lets the pool
-# auto-allocate), and every op stays at its one-shell budget.
+# The SCVMM NIC requests' contract: the adapter CRUD rides the probe's VM set,
+# and every op stays at its one-shell budget.
 class UnitScvmmNicPoolTest < Minitest::Test
   include WinRmBudgetHelper
 
@@ -149,44 +143,6 @@ class UnitScvmmNicPoolTest < Minitest::Test
                     'the miss rides the resolve inside the one shell; the verb never ran'
   end
 
-  # --- the pool grants ----------------------------------------------------------
-
-  def test_the_mac_grant_is_the_post_create_coupling
-    answer(adapter_json(mac: '00-15-5D-B4-DC-01'))
-
-    row = assert_max_winrm_calls(@client, **WinRmBudgetHelper::BUDGETS[:scvmm_pool_grants]) do
-      @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool')
-    end
-
-    script = last_script
-
-    assert_equal '00-15-5D-B4-DC-01', row[:mac_address]
-    assert_includes script, 'Get-SCMACAddressPool'
-    assert_includes script, 'Grant-SCMACAddress -MACAddressPool $fogPool -VirtualNetworkAdapter $fogNic'
-    assert_includes script, "$_.Name -eq 'lab-mac-pool' -or $_.Id -eq 'lab-mac-pool'"
-  end
-
-  def test_the_mac_grant_carries_an_explicit_address_when_named
-    answer(adapter_json(mac: '00:15:5d:b4:dc:01'))
-
-    @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool',
-                                    mac_address: '00-15-5D-B4-DC-01')
-
-    assert_includes last_script,
-                    'Grant-SCMACAddress -MACAddressPool $fogPool -VirtualNetworkAdapter $fogNic ' \
-                    "-MACAddress '00:15:5d:b4:dc:01'",
-                    'the named grant rides the canonical normalized address'
-  end
-
-  def test_a_malformed_explicit_grant_mac_is_refused_before_the_wire
-    assert_raises(ArgumentError) do
-      @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'lab-mac-pool',
-                                      mac_address: '00:15:5D::XX')
-    end
-
-    assert_empty @client.recorded_shells, 'the refusal costs no wire'
-  end
-
   def test_the_set_adapter_with_no_parts_writes_nothing
     answer(adapter_json)
 
@@ -196,59 +152,5 @@ class UnitScvmmNicPoolTest < Minitest::Test
     refute_includes script, 'Set-SCVirtualNetworkAdapter',
                     'no parts: no write — the resolved adapter IS the answer'
     refute_includes script, 'Get-SCVMNetwork', 'no refs: no fabric lookups compose'
-  end
-
-  def test_the_ip_grant_is_foreman_ip_first
-    answer('{"ip_address": "192.0.2.55"}')
-
-    granted = @client.grant_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID,
-                                             ip_address_pool: 'lab-ip-pool', ip_address: '192.0.2.55')
-    script = last_script
-
-    assert_equal '192.0.2.55', granted, 'the request answers the granted address itself'
-    assert_includes script, 'Get-SCStaticIPAddressPool'
-    assert_includes script,
-                    'Grant-SCIPAddress -VMMServer $script:FogVmmServer -StaticIPAddressPool $fogPool',
-                    'the measured grant surface: the pool rides its typed parameter'
-    assert_includes script, '-GrantToObjectType VirtualNetworkAdapter -GrantToObjectID $fogNic.Id',
-                    'the adapter is named by the generic grant surface (no adapter parameter exists)'
-    assert_includes script, "-IPAddress '192.0.2.55'", 'Foreman named the address: it rides the grant'
-
-    answer('{"ip_address": "192.0.2.56"}')
-    granted = @client.grant_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address_pool: 'lab-ip-pool')
-
-    assert_equal '192.0.2.56', granted
-    refute_includes last_script, "-IPAddress '", 'no named address: the pool auto-allocates'
-  end
-
-  def test_the_pool_miss_raises_not_found
-    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no MAC address pool matches gone"}')
-
-    assert_raises(Fog::Errors::NotFound) do
-      @client.grant_scvmm_mac_address(id: VM_ID, network_adapter_id: NIC_ID, mac_address_pool: 'gone')
-    end
-  end
-
-  def test_the_revoke_costs_one_shell_and_answers_the_verdict
-    answer('{"revoked": true}')
-
-    verdict = @client.revoke_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address: '192.0.2.55')
-
-    assert verdict[:revoked]
-    script = last_script
-
-    assert_includes script, 'Get-SCIPAddress -VMMServer $script:FogVmmServer -GrantToObjectID $fogNic.Id -Assigned |'
-    assert_includes script, "-contains '192.0.2.55'"
-    refute_includes script, '-IPAddress ', 'the lookup by address and the lookup by adapter are separate parameter sets'
-    assert_includes script,
-                    'Revoke-SCIPAddress -VMMServer $script:FogVmmServer -AllocatedIPAddress $fogAlloc -ReturnToPool $true -Force'
-  end
-
-  def test_a_revoke_miss_answers_the_sentinel
-    answer('{"fog_error": "FOG_SCVMM_NOT_FOUND", "message": "no allocated address matches gone"}')
-
-    assert_raises(Fog::Errors::NotFound) do
-      @client.revoke_scvmm_ip_address(id: VM_ID, network_adapter_id: NIC_ID, ip_address: '192.0.2.55')
-    end
   end
 end

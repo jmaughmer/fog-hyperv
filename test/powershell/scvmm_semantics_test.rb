@@ -11,8 +11,6 @@ require 'fog/hyperv/compute/requests/get_scvmm_job'
 require 'fog/hyperv/compute/requests/get_scvmm_fabric'
 require 'fog/hyperv/compute/requests/get_scvmm_vm_states'
 require 'fog/hyperv/compute/requests/get_scvmm_vm_network_adapters'
-require 'fog/hyperv/compute/requests/revoke_scvmm_ip_address'
-require 'fog/hyperv/compute/requests/grant_scvmm_mac_address'
 require 'fog/hyperv/compute/requests/add_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_scvmm_vm'
@@ -157,33 +155,6 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       # nowhere, not even to the binder.
       error = assert_raises(Fog::Errors::NotFound) { @client.get_scvmm_job(id: payload) }
       assert_includes error.message, payload
-
-      script = compose_script do
-        @client.revoke_scvmm_ip_address(id: payload, network_adapter_id: 'ad-1', ip_address: '192.0.2.10')
-      end
-      out = execute(script, 'Get-SCVirtualMachine' => [])
-
-      error = assert_raises(Fog::Errors::NotFound) { answer(out) }
-      assert_includes error.message, payload
-      assert_empty calls_for('Revoke-SCIPAddress'), 'a miss stops before any mutation'
-    end
-  end
-
-  # ---- the address release ---------------------------------------------------
-
-  def test_the_revoke_returns_the_named_address_and_no_other
-    %w[Address IPAddress Name].each do |property|
-      script = compose_script do
-        @client.revoke_scvmm_ip_address(id: SCVMM_ID, network_adapter_id: ADAPTER_ID, ip_address: '192.0.2.55')
-      end
-      out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
-                            'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'Name' => 'nic-1' }],
-                            'Get-SCIPAddress' => [{ 'Id' => 'ip-1', property => '192.0.2.5' },
-                                                  { 'Id' => 'ip-2', property => '192.0.2.55' }])
-
-      assert answer(out)[:revoked]
-      assert_equal 1, calls_for('Revoke-SCIPAddress').size
-      assert_match(/AllocatedIPAddress=ip-2 Force=True ReturnToPool=True/, calls_for('Revoke-SCIPAddress').first)
     end
   end
 
@@ -353,23 +324,6 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_match(/VLanEnabled=True/, adapter)
     assert_match(/VLanID=5/, adapter)
     refute_match(/MACAddress/, adapter, 'a MAC-less NIC composes no MAC parameter')
-  end
-
-  # ---- the named MAC grant ------------------------------------------------------
-
-  def test_the_mac_grant_carries_the_named_address
-    script = compose_script do
-      @client.grant_scvmm_mac_address(id: SCVMM_ID, network_adapter_id: ADAPTER_ID,
-                                      mac_address_pool: 'pool-1', mac_address: '00-15-5D-B4-DC-01')
-    end
-    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
-                          'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID }],
-                          'Get-SCMACAddressPool' => [{ 'Id' => 'pool-id-1', 'Name' => 'pool-1' }])
-    answer(out)
-    grant = calls_for('Grant-SCMACAddress').first
-
-    assert_match(/MACAddress=00:15:5d:b4:dc:01/, grant, 'the named grant rides the canonical form')
-    assert_match(/MACAddressPool=pool-id-1/, grant)
   end
 
   # ---- blank fabric refs (the blank-ref emission class) ---------------------

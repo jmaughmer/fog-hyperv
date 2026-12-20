@@ -12,7 +12,6 @@
 class Fog::Hyperv::Compute
   REQUESTS = %i[
     add_cluster_virtual_machine_role
-    add_scvmm_vm_hard_disk_drive
     add_scvmm_vm_network_adapter
     add_vm_dvd_drive
     add_vm_hard_disk_drive
@@ -27,7 +26,6 @@ class Fog::Hyperv::Compute
     eject_vm_dvd_drive
     enable_vm_integration_service
     enable_vm_tpm
-    expand_scvmm_vm_hard_disk_drive
     fetch_url_to_path
     finish_scvmm_vm
     get_cluster
@@ -60,8 +58,6 @@ class Fog::Hyperv::Compute
     get_vm_security
     get_vm_states
     get_vm_switch
-    grant_scvmm_ip_address
-    grant_scvmm_mac_address
     new_scvmm_vm
     new_vhd
     new_vm
@@ -74,7 +70,6 @@ class Fog::Hyperv::Compute
     remove_item
     remove_scvmm_vm
     remove_scvmm_vm_checkpoint
-    remove_scvmm_vm_hard_disk_drive
     remove_scvmm_vm_network_adapter
     remove_vm
     remove_vm_checkpoint
@@ -87,7 +82,6 @@ class Fog::Hyperv::Compute
     resize_vhd
     restart_scvmm_vm
     restart_vm
-    revoke_scvmm_ip_address
     set_cluster_virtual_machine_role_auto_failback
     set_cluster_virtual_machine_role_owner_nodes
     set_scvmm_vm

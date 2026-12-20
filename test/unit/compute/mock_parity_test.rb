@@ -216,18 +216,6 @@ class UnitMockParityTest < Minitest::Test
 
     assert_equal '4eb3fb71-ad27-54dd-8c5b-72521e8a77a4',
                  client.add_scvmm_vm_network_adapter(id: vm_id)[:id]
-    assert_equal '00-15-5D-01-02-03',
-                 client.grant_scvmm_mac_address(id: vm_id, network_adapter_id: 'nic', mac_address_pool: 'pool')[:mac_address]
-    assert_equal '192.0.2.55',
-                 client.grant_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic', ip_address_pool: 'pool'),
-                 'the grant answers the address String on Real AND Mock (B4.10(c))'
-    assert_equal({ revoked: true }, client.revoke_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic',
-                                                                   ip_address: '192.0.2.55'))
-    assert_equal 'e51a2b3c-4d5e-46f7-a809-2a3b4c5d6e76',
-                 client.add_scvmm_vm_hard_disk_drive(id: vm_id, bus: 0, lun: 1, path: 'C:\\VMs',
-                                                     file_name: 'd.vhdx', size: 134_217_728)[:id]
-    assert_equal 257_698_037_760,
-                 client.expand_scvmm_vm_hard_disk_drive(id: vm_id, hard_disk_drive_id: 'disk', size: 1)[:size]
 
     devices = client.edit_scvmm_vm_devices(id: vm_id, hard_drives: [{ action: 'remove', hard_disk_drive_id: 'disk' }])
 

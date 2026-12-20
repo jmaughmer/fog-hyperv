@@ -306,27 +306,6 @@ class UnitPowershellAstTest < Minitest::Test
                                                 mac_address_type: 'Static')
       },
       'nic remove' => -> { ast_client.remove_scvmm_vm_network_adapter(id: ast_vm, network_adapter_id: 'nic') },
-      'mac grant' => lambda {
-        ast_client.grant_scvmm_mac_address(id: ast_vm, network_adapter_id: 'nic',
-                                           mac_address_pool: 'pool')
-      },
-      'ip grant' => lambda {
-        ast_client.grant_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
-                                          ip_address_pool: 'pool', ip_address: '192.0.2.55')
-      },
-      'ip revoke' => lambda {
-        ast_client.revoke_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
-                                           ip_address: '192.0.2.55')
-      },
-      'disk add' => lambda {
-        ast_client.add_scvmm_vm_hard_disk_drive(id: ast_vm, bus: 0, lun: 0, path: 'p',
-                                                file_name: 'd.vhdx', size: 1_048_576)
-      },
-      'disk remove' => -> { ast_client.remove_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd') },
-      'disk expand' => lambda {
-        ast_client.expand_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd',
-                                                   size: 1_073_741_824)
-      },
       'device edit' => lambda {
         ast_client.edit_scvmm_vm_devices(
           id: ast_vm, storage_classification: 'sc',

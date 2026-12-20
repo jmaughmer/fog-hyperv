@@ -340,22 +340,6 @@ module Fog::Hyperv::Utils::Scvmm
                              var: 'fogNic', ref: id, label: label)
     end
 
-    # The disk drive resolved INSIDE the already-resolved VM, same protocol.
-    def require_disk_snippet(id:, label: 'virtual hard disk drive')
-      require_object_snippet(cmdlet: 'Get-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer',
-                             var: 'fogDisk', ref: id, label: label)
-    end
-
-    # A fabric pool resolved by name OR GUID with the same miss sentinel: the
-    # grants and the pool-referencing requests name their pool the way every
-    # fabric object is named — the caller's choice of either identity shape.
-    def require_pool_snippet(cmdlet:, name:, label:)
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(name.to_s)
-      require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer",
-                             var: 'fogPool', ref: name, label: label,
-                             matches: "$_.Name -eq #{quoted} -or $_.Id -eq #{quoted}")
-    end
-
     # Get-SCIPAddress takes -IPAddress or -GrantToObjectID, never both. Finds
     # nothing when the address is already released.
     def ip_allocation_snippet(nic:, var:, address:)

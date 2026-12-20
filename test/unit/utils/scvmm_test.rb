@@ -417,17 +417,6 @@ class UnitScvmmTest < Minitest::Test
 
     assert_includes adapter, 'Get-SCVirtualNetworkAdapter -VM $fogVM'
     assert_includes adapter, '$fogNic'
-
-    disk = Scvmm.require_disk_snippet(id: 'disk-1')
-
-    assert_includes disk, 'Get-SCVirtualDiskDrive -VM $fogVM'
-    assert_includes disk, '$fogDisk'
-
-    pool = Scvmm.require_pool_snippet(cmdlet: 'Get-SCMACAddressPool', name: "lab'pool", label: 'MAC address pool')
-
-    assert_includes pool, 'Get-SCMACAddressPool'
-    assert_includes pool, "$_.Name -eq 'lab''pool' -or $_.Id -eq 'lab''pool'"
-    assert_includes pool, 'MAC address pool'
   end
 
   def test_the_nic_parameters_carry_only_the_named_fabric_fields

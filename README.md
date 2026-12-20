@@ -194,8 +194,8 @@ surface:
   idempotent post-create finisher: adapter settling, static MACs, VLANs, IP
   grants, cloud assignment, settings, start), `set_scvmm_vm`, `refresh_scvmm_vm`,
   `remove_scvmm_vm`, and the power verbs.
-* NICs and disks: the adapter add/set/remove/convert verbs, the IP and MAC
-  grant/revoke verbs, and the disk add/remove/expand verbs.
+* NICs and disks: `edit_scvmm_vm_devices` (every adapter and disk change of one
+  machine edit in one script), and the adapter add/set/remove verbs.
 
 Honesty notes ride along: the fabric projection casts its enums to their
 names, adapter rows carry theirs as raw integers, and the mocked SCVMM
