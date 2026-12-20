@@ -58,7 +58,7 @@ module Fog::Hyperv
 
       new data
     rescue Fog::Hyperv::Errors::PSError => e
-      raise Fog::Errors::NotFound, e if e.message =~ /Hyper-V was unable to find|^No .* is found/
+      raise Fog::Errors::NotFound, e if e.exitcode == 1 && e.stderr.to_s.match?(/Hyper-V was unable to find|^No .* is found/)
 
       raise
     end

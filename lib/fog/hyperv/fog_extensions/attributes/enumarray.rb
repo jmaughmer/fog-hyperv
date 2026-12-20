@@ -39,7 +39,7 @@ module Fog::Attributes
         # its key), anything else must name one of the enum's symbols.
         def #{name}=(new_values)
           new_values = [new_values].flatten unless new_values.is_a? Array
-          attributes[:#{name}] = new_values.select(&:itself).map do |new_value|
+          attributes[:#{name}] = new_values.reject(&:nil?).map do |new_value|
             Fog::Attributes::HypervenumCast.cast(#{name}_values, new_value)
           end
         end
