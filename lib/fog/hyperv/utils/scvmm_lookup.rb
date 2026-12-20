@@ -5,10 +5,7 @@ require 'fog/hyperv/utils/ps_quote'
 # Finds the machine and every object that a script needs, or answers the miss.
 module Fog::Hyperv::Utils::Scvmm
   class << self
-    # The identity lookup: Get-SCVirtualMachine has no -VMId parameter, so
-    # the match is client-side — EITHER the Hyper-V VMId or the SCVMM ID
-    # resolves, which is how a direct-mode bootdisk vm_id and an in-flight
-    # scvmm_id both find their machine.
+    # Resolves a VM by either Hyper-V VMId or SCVMM ID (trying an indexed -ID hint first).
     def vm_lookup_snippet(id:, scvmm_id: nil)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
       hint = scvmm_id.to_s
@@ -49,10 +46,7 @@ module Fog::Hyperv::Utils::Scvmm
       "Fog-ScvmmSentinel '#{NOT_FOUND}' #{Fog::Hyperv::Utils::PsQuote.quote("no #{label} matches #{ref}")}"
     end
 
-    # The shared resolve-and-refuse block every lookup rides: ONE cmdlet, ONE
-    # variable, ONE ref. The match fragment interpolates only the PsQuote-quoted
-    # ref (single-quoted — never interpolated), the sentinel rides
-    # not_found_sentinel's whole-string quoting.
+    # Resolves one typed SCVMM object or emits FOG_SCVMM_NOT_FOUND and returns.
     def require_object_snippet(cmdlet:, var:, ref:, label:, matches: nil)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
       matches ||= "$_.Id -eq #{quoted}"
@@ -67,10 +61,7 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The lookup PLUS the miss sentinel: every VM-targeted body resolves the
-    # machine first, and a miss answers FOG_SCVMM_NOT_FOUND — the sentinel
-    # protocol turns it into Fog::Errors::NotFound, never a nil-dereference
-    # deeper in the script.
+    # Resolves $fogVM or emits FOG_SCVMM_NOT_FOUND and returns.
     def require_vm_snippet(id:, scvmm_id: nil, label: 'virtual machine')
       ref = id.to_s.strip.empty? ? scvmm_id : id
       <<~PS
@@ -130,9 +121,7 @@ module Fog::Hyperv::Utils::Scvmm
                              var: 'fogCloud', ref: ref, label: 'cloud', matches: ref_matches(ref))
     end
 
-    # The preferred owners resolve to live VMHost objects IN ORDER — the
-    # failover priority is the caller's array order verbatim, never a sort.
-    # A miss names the owner and emits the sentinel before any write composes.
+    # Resolves preferred-owner names to VMHost objects in exact priority order.
     def scvmm_owner_resolution(preferred_owners)
       return '' if preferred_owners.empty?
 
@@ -186,9 +175,7 @@ module Fog::Hyperv::Utils::Scvmm
       "$#{seen.fetch([NIC_OBJECT_REFS.fetch(key).first, ref.to_s])}"
     end
 
-    # The NIC wire list — the probe's VM-set surface — as ONE list of PS
-    # fragments both NIC verbs compose from (shared parameters cannot drift).
-    # Fabric refs ride resolution VARIABLES; MAC/VLAN ride as literals.
+    # Builds shared adapter parameter fragments (resolved variables for fabric refs, literals for MAC/VLAN).
     def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_switch: nil, # rubocop:disable Metrics/ParameterLists
                         logical_network: nil, port_classification: nil, vlans_enabled: nil, vlan_id: nil,
                         mac_address: nil, mac_address_type: nil)

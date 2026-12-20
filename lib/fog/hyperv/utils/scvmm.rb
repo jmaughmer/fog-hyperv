@@ -62,10 +62,7 @@ module Fog::Hyperv::Utils::Scvmm
                       "@{Name='Size';Expression={ $_.VirtualHardDisk.Size }}"
   SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
 
-  # Measured on both verbs: every fabric-REFERENCE parameter of the adapter
-  # cmdlets is a TYPED object — a quoted GUID binds nowhere (key => cmdlet, var, label).
-  # The pool refs are NOT here (measured: the JobGroup adapter set has no pool
-  # parameter) — they ride the post-create grant verbs.
+  # Adapter fabric references that must resolve to typed objects (key => cmdlet, var, label).
   NIC_OBJECT_REFS = {
     vm_network: ['Get-SCVMNetwork', 'fogNicNetwork', 'VM network'],
     vm_subnet: ['Get-SCVMSubnet', 'fogNicSubnet', 'VM subnet'],
@@ -74,9 +71,7 @@ module Fog::Hyperv::Utils::Scvmm
     port_classification: ['Get-SCPortClassification', 'fogNicPort', 'port classification']
   }.freeze
 
-  # The sentinel protocol: a script answers a JSON object whose fog_error key
-  # names a miss, a refusal, or an infrastructure failure; each crosses the
-  # seam as a structured fog error, never a bare RuntimeError.
+  # Sentinel error codes mapped to structured fog exceptions.
   NOT_FOUND = 'FOG_SCVMM_NOT_FOUND'
   REFUSED = 'FOG_SCVMM_REFUSED'
   FAILED = 'FOG_SCVMM_ERROR'
@@ -94,9 +89,7 @@ module Fog::Hyperv::Utils::Scvmm
       raise ArgumentError, "hyperv_management_mode takes :direct or :scvmm and got #{value.inspect}"
     end
 
-    # Blank falls to the localhost default: Get-SCVMMServer
-    # -ComputerName localhost on the VMM server itself avoids the Kerberos
-    # double-hop. A named value is HostInput-validated, never repaired.
+    # Blank defaults to localhost to avoid a Kerberos double-hop; named values are validated.
     def scvmm_server(options)
       value = options[:hyperv_scvmm_server]
       return DEFAULT_SERVER if value.nil? || value.to_s.strip.empty?
@@ -104,9 +97,7 @@ module Fog::Hyperv::Utils::Scvmm
       Fog::Hyperv::Utils::HostInput.validate_host_input!(value.to_s, 'hyperv_scvmm_server')
     end
 
-    # The VMM service port — 8100 is Learn's own number. Base 10 is explicit
-    # for the string form, and refuse-don't-repair names the option: a Float
-    # is refused, never truncated into a whole number.
+    # VMM service port (default 8100, whole integer 1..65535).
     def scvmm_port(options)
       value = options[:hyperv_scvmm_port]
       return DEFAULT_PORT if value.nil? || value.to_s.strip.empty?
@@ -222,10 +213,7 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # No New/Set cmdlet has a TPM parameter: the true
-    # form refuses naming the capability; the false form is a no-op, so
-    # core's rollback replay of it succeeds unchanged. The edit verb and the
-    # finisher refuse through this one builder.
+    # Refuses tpm_enabled: true (no SCVMM cmdlet parameter); false is a no-op.
     def scvmm_refuse_tpm!(tpm_enabled)
       return if tpm_enabled.nil? || tpm_enabled == false
       return unless strict_bool(tpm_enabled, 'tpm_enabled')
@@ -244,9 +232,7 @@ module Fog::Hyperv::Utils::Scvmm
       raise ArgumentError, "#{option} must be true or false, not #{value.inspect}"
     end
 
-    # Whole-number coercion for the wire's numeric parameters: nil stays nil,
-    # the string form reads base 10, anything else — a Float included — is
-    # refused verbatim naming the parameter (refuse-don't-repair, never truncates).
+    # Strict base-10 integer coercion; rejects floats and non-integers.
     def whole_number(value, option)
       return nil if value.nil?
 
@@ -271,9 +257,7 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The answer protocol: JSON plus uncamelize on success; the sentinels map
-    # to the fog error surface, and an empty, undecodable, or non-object
-    # answer is a ServiceError — nothing bare crosses the seam.
+    # Decodes JSON answers and maps sentinel errors to fog exceptions.
     def decode(out)
       body = out.stdout.to_s.strip
       raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered nothing' if body.empty?

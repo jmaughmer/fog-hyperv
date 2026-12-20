@@ -3,9 +3,7 @@
 module Fog
   module Hyperv
     class Compute
-      # Removing a machine and everything the caller named: the plain remove,
-      # the one-script teardown with its approved-disk sweep and verified
-      # folder, and the proof the folder opt-in rides.
+      # Direct-mode VM removal and fused teardown with disk and folder safety guards.
       module ServerRemoval
         # Remove the VM object from Hyper-V
         # @param [Boolean] underlying remove the underlying configuration directory from disk
@@ -16,9 +14,7 @@ module Fog
         def destroy(underlying: false)
           requires :id
           requires :path if underlying
-          # The SCVMM mode removes through the VMM server — the folder proof
-          # is a direct-mode concept, and the plugin's lifecycle owns the
-          # richer SCVMM destroy flow.
+          # SCVMM removes machines through VMM rather than direct folder proofs.
           return scvmm_destroy if service.scvmm?
 
           # The opt-in is verified, not trusted: proof runs before anything mutates.
@@ -114,10 +110,7 @@ module Fog
           lines.join("\n")
         end
 
-        # The fused folder half: the reparse-safe walk runs HERE — after the
-        # unregister and the disk sweep, right before the delete — so nothing
-        # can plant a junction between proof and delete. The attribution check
-        # mirrors FolderProof.refute_foreign_configs! (the two must agree).
+        # Fused reparse-safe folder check right before deletion, mirroring FolderProof.
         def folder_proof_half
           folder = Fog::Hyperv::Utils::PsQuote.quote(path)
           proof = format(Fog::Hyperv::Utils::FolderProof::FOLDER_PROOF_SCRIPT, path: folder)

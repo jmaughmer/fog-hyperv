@@ -3,11 +3,8 @@
 class Fog::Hyperv::Compute
   class Real
     # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter, and the changes splat mirrors the verb's
-    # The edit verb: Set-SCVirtualMachine carries only the named changes in
-    # ONE splat. The machine resolves first (by either id), and
-    # the answer is the re-resolved, model-mapped row, so the caller merges a
-    # row SCVMM itself vouches for. The VM-off settings (dynamic memory, HA,
-    # preferred owners) refuse while the machine is not Off — never auto-stop.
+    # Updates named SCVMM VM settings in one call and returns the mapped row.
+    # Dynamic memory, HA and preferred owners refuse unless the VM is Off.
     # @return [Hash] the mapped VM row after the edit
     def set_scvmm_vm(id:, name: nil, description: nil, memory: nil, cpu_count: nil,
                      cloud: nil, secure_boot_template: nil, secure_boot_enabled: nil,
@@ -50,10 +47,7 @@ class Fog::Hyperv::Compute
       PS
     end
 
-    # The write leg: no changes, no write — the resolved row IS the
-    # answer. A write captures the object the cmdlet returns instead of paying
-    # a second full scan; the scan is the fallback for a cmdlet that answers
-    # nothing.
+    # Applies named changes and captures the updated VM (re-resolves only if empty).
     def scvmm_vm_write(changes, id:, scvmm_id:)
       return '' if changes.empty?
 

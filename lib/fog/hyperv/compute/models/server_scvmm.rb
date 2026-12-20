@@ -46,10 +46,7 @@ class Fog::Hyperv::Compute
       self
     end
 
-    # The compound show read fills the page's collections and merges the
-    # machine's own row first, so every attribute comes from ONE answer; it
-    # fails open exactly like the direct display read — a page must never die
-    # on a display read.
+    # Hydrates the VM and its collections from one display summary read (fails open).
     def scvmm_load_display_summary!
       # The unplaced window resolves through the SCVMM ID — the stored
       # machine's VMId is null until placement.
@@ -84,10 +81,7 @@ class Fog::Hyperv::Compute
       @scvmm_summary_loaded ? Fog::Hyperv.wrap_rows(@scvmm_summary[section]) : []
     end
 
-    # The unplaced stored-VM window: the wire's VMId is null until placement,
-    # and the adapter's edit path resolves the machine through vm_id — stamp
-    # the machine's resolving identity onto every hydrated row whose live VMId
-    # is null, so an adapter read in that window can still be edited.
+    # Stamps the resolving machine id onto adapter rows whose VMId is blank while unplaced.
     def stamped_adapter_rows(rows)
       stamp = scvmm_id.to_s.strip.empty? ? id : scvmm_id
       wrapped = Fog::Hyperv.wrap_rows(rows)

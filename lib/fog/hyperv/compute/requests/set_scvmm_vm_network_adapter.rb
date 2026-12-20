@@ -3,13 +3,8 @@
 class Fog::Hyperv::Compute
   class Real
     # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter
-    # The SCVMM NIC edit: Set-SCVirtualNetworkAdapter on the resolved
-    # adapter — the explicit-static-MAC path the probe records
-    # (-MACAddressType Static + -MACAddress) rides here — and the answer is
-    # the re-read row, so the caller merges what SCVMM now vouches for.
-    # Set- carries NO logical-switch parameter (measured: 55 parameters), and
-    # neither does the ADD verb — the switch is create-time only (the JobGroup
-    # spine); an edit never rebinds it.
+    # Updates an SCVMM virtual network adapter and returns the re-read row.
+    # Logical switch is create-time only and is not accepted on edit.
     # @param id [String] the VMId or SCVMM ID of the machine
     # @param network_adapter_id [String] the adapter's SCVMM GUID
     # @return [Hash] the adapter row after the edit
@@ -37,10 +32,7 @@ class Fog::Hyperv::Compute
 
     private
 
-    # The write leg: no parts, no write — the resolved adapter IS the
-    # answer. A write captures the object the cmdlet returns instead of
-    # re-resolving the adapter with a second full scan; the re-resolve is the
-    # fallback for a cmdlet that answers nothing.
+    # Writes adapter changes and captures the updated object (re-reads only if empty).
     def scvmm_nic_write(parts, adapter_id)
       return '' if parts.empty?
 

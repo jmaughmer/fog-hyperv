@@ -2,20 +2,14 @@
 
 require 'fog/hyperv/utils/ps_quote'
 
-# The SCVMM static-MAC and VLAN machinery the compound create composes —
-# split from the projection module so both stay inside their length budgets:
-# the MAC normalization every surface rides, the 802.1Q VLAN validation, and
-# the MAC picker (taken-set seeding + the deterministic range walk).
+# SCVMM static-MAC normalization, VLAN validation and pool-range picker.
 module Fog::Hyperv::Utils::ScvmmMac
   # The 802.1Q VLAN id range — 0 is priority-tagging and 4095 reserved, so
   # both refuse pre-wire rather than ride the wire's own refusal.
   VLAN_RANGE = (1..4094)
 
   class << self
-    # The static-MAC normalization every MAC surface rides: separators out,
-    # exactly 12 hex digits validated, the all-zeros MAC refused, the
-    # canonical lowercase colon form out (the plugin's match path compares
-    # through the same normalization).
+    # Normalizes a 12-hex-digit MAC to lowercase colon form; refuses all-zeros.
     def normalize_mac(raw, option)
       hex = raw.to_s.strip.gsub(/[:-]/, '')
       raise ArgumentError, "#{option} must be a 12-hex-digit MAC, not #{raw.inspect}" unless hex.match?(/\A\h{12}\z/i)
@@ -56,10 +50,7 @@ module Fog::Hyperv::Utils::ScvmmMac
       [lines, args]
     end
 
-    # Picks static MACs for the new adapters. Addresses in use are collected first; then each
-    # adapter walks its pool from an offset that depends on the name, without listing the range
-    # (pools hold millions). A chosen address counts as used at once; an unusable or full pool
-    # is refused before any change.
+    # Seeds used MACs and prepares the pool picker state for new adapters.
     def scvmm_mac_taken_seed_lines(macs:, scan_server:)
       seeds = Array(macs).map do |mac|
         "$fogTaken[#{Fog::Hyperv::Utils::PsQuote.quote(mac.to_s.gsub(/[:-]/, ''))}] = $true"
@@ -113,10 +104,7 @@ module Fog::Hyperv::Utils::ScvmmMac
       PS
     end
 
-    # The taken-set seeding from a pool's grant rows: @note The grant-row
-    # property is unmeasured (the lab pool holds no grants) — read the two
-    # candidate names defensively; every grant binds an adapter, so the
-    # live-adapter seed already covers it.
+    # Seeds the taken set from a pool's existing MAC grants.
     def scvmm_mac_grant_seed_lines(pool_expr)
       <<~PS
         foreach ($row in @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool #{pool_expr})) {
@@ -176,9 +164,7 @@ module Fog::Hyperv::Utils::ScvmmMac
       PS
     end
 
-    # One failure exit for the walk: the sentinel plus return halts the create
-    # body before any mutation composes; the throw rides the finisher's step
-    # runner, which records the step as failed and halts the remaining steps.
+    # Emits a refusal sentinel on create or throws inside the finisher step runner.
     def scvmm_mac_walk_failure(message, on_failure)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(message)
       return "throw #{quoted}" if on_failure == :throw

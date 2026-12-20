@@ -3,10 +3,7 @@
 # Turns the rows that a script answers into the attributes of the models.
 module Fog::Hyperv::Utils::Scvmm
   class << self
-    # The SCVMM Status strings the design record names, mapped to the model's
-    # VM_STATE enum. A status this map cannot name degrades to nil — the same
-    # fail-open shape as the fabric's empty sections — so an unexpected wire
-    # value never crashes a model merge.
+    # Maps SCVMM Status strings to Server VM_STATE symbols (unknown values become nil).
     VM_STATE_MAP = {
       'running' => :Running, 'off' => :Off, 'stopped' => :Off, 'poweroff' => :Off,
       'starting' => :Starting, 'stopping' => :Stopping,
@@ -25,10 +22,7 @@ module Fog::Hyperv::Utils::Scvmm
       VM_GENERATION_MAP[value.is_a?(String) ? value.strip : value]
     end
 
-    # The row mapping: a cmdlet row answers the model's attribute names —
-    # VMId IS Server#id, the SCVMM ID rides as scvmm_id, Memory is MB while
-    # the model carries bytes — and every unmappable value degrades to nil
-    # instead of crashing the merge it feeds.
+    # Maps a raw SCVMM VM row to Server model attributes.
     def vm_row(row)
       row ||= {}
       {
@@ -55,10 +49,7 @@ module Fog::Hyperv::Utils::Scvmm
       }
     end
 
-    # The adapter-row normalizer: PS 5.1 answers {} where the contract promises
-    # null, and a single address can ride a bare scalar where the contract
-    # promises an array — every row crosses through here before the model sees
-    # it (wrap_rows is the one wrap).
+    # Normalizes PS 5.1 empty hashes and scalar address fields on an adapter row.
     def adapter_row(row)
       return nil if row.nil?
 

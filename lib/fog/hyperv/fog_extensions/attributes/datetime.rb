@@ -3,23 +3,8 @@
 module Fog::Attributes
   # Fog attribute type for handling DateTime values from PowerShell
   class Hypervdatetime < Fog::Attributes::Default
-    # The wire forms a host answers a DateTime in, dispatched by explicit type
-    # and shape — never by respond_to?(:to_i), which Ruby 3.4+ answers true
-    # for every String (String#to_i is core there) and misrouted the long
-    # form into the epoch branch:
-    #
-    #   nil                 -> nil
-    #   Numeric             -> epoch milliseconds
-    #   /Date(-?123)/       -> epoch milliseconds, signed (the PS 5.1
-    #                          JavaScriptSerializer form)
-    #   Hash                -> a PS DateTime object that survived as a Hash,
-    #                          uncamelized to :date_time or :value; parse
-    #                          what it carries, nil if it carries neither
-    #   other String        -> ISO-8601 and friends (PS 7), via Fog::Time.parse
-    #
-    # The type checks are fully qualified: inside Fog::Attributes a bare
-    # String/Hash/Numeric resolves to the attribute TYPE of that name, not
-    # the Ruby class.
+    # Parses PowerShell DateTime wire forms (Numeric ms, /Date(ms)/, Hash, ISO-8601).
+    # Type checks are ::Numeric/::String/::Hash so Fog::Attributes types do not shadow them.
     def self.parse(value)
       return nil if value.nil?
       return Fog::Time.at(value / 1000.0) if value.is_a?(::Numeric)
