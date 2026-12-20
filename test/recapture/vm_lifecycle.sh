@@ -362,6 +362,19 @@ if [[ ! ( $ST == Off || $ST == PowerOff ) || -z $VMID ]]; then
 fi
 log "machine Off with VMId (SCVMM ID $SCVMM_ROW_ID)"
 
+# Wait for Foreman's ScvmmJobWait to finish reconciling host.uuid and static MACs.
+RECON_DEADLINE=$(( $(date +%s) + 180 ))
+while [[ $(date +%s) -lt $RECON_DEADLINE ]]; do
+  HJSON=$(api "$FORMAN_API/v2/hosts/$HOST_ID" 2>/dev/null || true)
+  HUUID=$(jq -r '.uuid // empty' <<<"$HJSON" | tr 'A-F' 'a-f')
+  HMAC=$(jq -r '.interfaces[0].mac // empty' <<<"$HJSON")
+  if [[ "$HUUID" == "$(tr 'A-F' 'a-f' <<<"$VMID")" && -n "$HMAC" ]]; then
+    log "Foreman host $HOST_ID reconciled (uuid=$HUUID, primary mac=$HMAC)"
+    break
+  fi
+  sleep 3
+done
+
 # AFTER_PLACED names a script to run on the placed machine in place of the
 # captures. It is sourced, so it has this script's functions and variables.
 if [[ -n ${AFTER_PLACED:-} ]]; then
