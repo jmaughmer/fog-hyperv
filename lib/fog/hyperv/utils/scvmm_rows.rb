@@ -24,7 +24,7 @@ module Fog::Hyperv::Utils::Scvmm
 
     # Maps a raw SCVMM VM row to Server model attributes.
     def vm_row(row)
-      row ||= {}
+      row = (row || {}).transform_values { |value| value == {} ? nil : value }
       {
         id: row[:vm_id],
         scvmm_id: row[:id],
@@ -40,7 +40,7 @@ module Fog::Hyperv::Utils::Scvmm
         generation: vm_generation(row[:generation]),
         is_clustered: row[:is_highly_available],
         highly_available: row[:is_highly_available],
-        preferred_owners: Fog::Hyperv.wrap_rows(row[:cluster_preferred_owner]),
+        preferred_owners: Fog::Hyperv.wrap_rows(row[:cluster_preferred_owner]).reject { |owner| owner == {} || owner.to_s.strip.empty? },
         tpm_enabled: row[:tpm_enabled],
         path: row[:location],
         cloud_id: row[:cloud_id],

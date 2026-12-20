@@ -238,6 +238,20 @@ class UnitScvmmTest < Minitest::Test
     assert_equal ['2001:db8::1'], row[:ipv6_addresses]
   end
 
+  def test_the_vm_row_normalizes_ps51_empty_hashes
+    row = Scvmm.vm_row(vm_id: 'vm-1', id: 'sc-1', name: 'vm1', status: 'Off',
+                       cluster_preferred_owner: {}, cloud_id: {}, host_cluster_name: {}, description: {})
+
+    assert_equal [], row[:preferred_owners], "PS 5.1's {} for empty ClusterPreferredOwner becomes []"
+    assert_nil row[:cloud_id]
+    assert_nil row[:host_cluster_name]
+    assert_nil row[:notes]
+
+    nested = Scvmm.vm_row(cluster_preferred_owner: [{}, '', 'node1.example.com'])
+
+    assert_equal ['node1.example.com'], nested[:preferred_owners]
+  end
+
   # --- the answer protocol: sentinels, decode, structured failures -----------
 
   def test_the_sentinels_map_to_the_fog_error_surface
