@@ -15,7 +15,7 @@ module Fog::Hyperv::Utils::Scvmm
   SECTIONS = %i[
     server clusters hosts host_groups clouds storage_classifications csvs
     vm_networks vm_subnets logical_switches port_classifications
-    mac_pools ip_pools vm_templates hardware_profiles guest_os_profiles
+    mac_pools ip_pools vm_templates hardware_profiles
   ].freeze
 
   DEFAULT_SERVER = 'localhost'

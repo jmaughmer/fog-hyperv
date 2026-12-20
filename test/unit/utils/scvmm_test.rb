@@ -175,8 +175,8 @@ class UnitScvmmTest < Minitest::Test
 
   # --- the sections filter contract -----------------------------------------
 
-  def test_a_blank_filter_names_all_sixteen_sections
-    assert_equal 16, Scvmm::SECTIONS.size
+  def test_a_blank_filter_names_all_fifteen_sections
+    assert_equal 15, Scvmm::SECTIONS.size
     assert_equal Scvmm::SECTIONS, Scvmm.section_names(nil)
     assert_equal Scvmm::SECTIONS, Scvmm.section_names([])
   end

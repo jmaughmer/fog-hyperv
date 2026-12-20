@@ -586,23 +586,6 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                  'the capture rides; no second adapter resolve'
   end
 
-  # The profile section projects the OS name and nothing else — the
-  # zero-secrets bound holds on the wire, not only in the projection list.
-  def test_the_guest_os_profile_section_projects_the_os_name_and_nothing_else
-    script = compose_script { @client.get_scvmm_fabric(sections: [:guest_os_profiles]) }
-    out = execute(script, 'Get-SCGuestOSProfile' => [{
-                    'Id' => 'bb9e3ba6-64af-5a17-bf9d-28b3fc974e7b', 'Name' => 'Windows Server 2022',
-                    'OperatingSystem' => { 'Name' => 'Windows Server 2022' },
-                    'Password' => 'a-secret-that-never-rides', 'ProductKey' => 'another-one'
-                  }])
-    rows = answer(out)[:guest_os_profiles]
-
-    assert_equal 1, rows.size
-    assert_equal 'Windows Server 2022', rows.first[:operating_system]
-    assert_equal %i[id name operating_system], rows.first.keys.sort
-    refute_match(/password|productkey/i, out, 'the secret fields never ride the wire')
-  end
-
   # ---- the finisher: the fixed steps, the gates, the ledger ------------------
 
   def finish_adapter(type, mac, overrides = {})

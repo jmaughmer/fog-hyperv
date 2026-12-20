@@ -219,6 +219,5 @@
       "OperatingSystem": "Unknown"
     }
   ],
-  "hardware_profiles": [],
-  "guest_os_profiles": []
+  "hardware_profiles": []
 }

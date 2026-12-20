@@ -186,7 +186,7 @@ surface:
 
 * Reads: `get_scvmm_server_info`, `get_scvmm_fabric` (clouds, host groups,
   networks, subnets, logical networks and switches, port classifications, IP
-  and MAC pools, templates, guest OS profiles), `get_scvmm_vm`,
+  and MAC pools, templates, hardware profiles), `get_scvmm_vm`,
   `get_scvmm_vm_display_summary`, `get_scvmm_job`, `get_scvmm_vm_states`,
   `get_scvmm_vm_network_adapters`, and `get_scvmm_vm_checkpoints`.
 * Lifecycle: `new_scvmm_vm` (a template or a blank machine; a blank path

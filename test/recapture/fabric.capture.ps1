@@ -55,7 +55,5 @@ $fogSections['vm_templates'] = @(Get-SCVMTemplate -VMMServer $fogVmm | Select-Ob
   @{n='OperatingSystem';e={$_.OperatingSystem.Name}})
 $fogSections['hardware_profiles'] = @(Get-SCHardwareProfile -VMMServer $fogVmm | Select-Object Id, Name, Description, Generation, CPUCount, DynamicMemoryEnabled,
   DynamicMemoryMinimumMB, DynamicMemoryMaximumMB, IsHighlyAvailable, SecureBootEnabled, TpmEnabled)
-$fogSections['guest_os_profiles'] = @(Get-SCGuestOSProfile -VMMServer $fogVmm | Select-Object Id, Name,
-  @{n='OperatingSystem';e={$_.OperatingSystem.Name}})
 
 ConvertTo-Json -Compress -Depth 8 -InputObject $fogSections
