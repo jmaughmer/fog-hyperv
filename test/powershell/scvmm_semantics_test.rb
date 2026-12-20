@@ -188,6 +188,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                                           { 'Id' => 'net-b', 'Name' => 'net-b' }])
 
     asked = calls_for('New-SCVirtualNetworkAdapter').map { |call| call[/\bVMNetwork=(\S+)/, 1] }
+
     assert_equal networks, asked
   end
 
@@ -1143,6 +1144,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
   # the failure must be reported, and nothing may run after it.
   def assert_stops_at_every_change(expected, fixtures)
     yield fixtures
+
     assert_equal expected, mutations
 
     expected.uniq.each do |cmdlet|

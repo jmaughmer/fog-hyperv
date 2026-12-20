@@ -5,9 +5,7 @@ class Fog::Hyperv::Compute
     # Removes one SCVMM checkpoint by id. An unknown id changes nothing. Never retried.
     # @return [Hash] { removed: true }
     def remove_scvmm_vm_checkpoint(id:, checkpoint_id:, scvmm_id: nil)
-      unless checkpoint_id.to_s.match?(Fog::Hyperv::GUID_SHAPE)
-        raise ArgumentError, 'remove_scvmm_vm_checkpoint needs a GUID checkpoint_id'
-      end
+      raise ArgumentError, 'remove_scvmm_vm_checkpoint needs a GUID checkpoint_id' unless checkpoint_id.to_s.match?(Fog::Hyperv::GUID_SHAPE)
 
       scvmm = Fog::Hyperv::Utils::Scvmm
       quoted_cp = Fog::Hyperv::Utils::PsQuote.quote(checkpoint_id.to_s)

@@ -42,9 +42,11 @@ class UnitScvmmEdgeCasesTest < Minitest::Test
     mock = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test', hyperv_management_mode: :scvmm)
     # The first row of the mock data has no machine ID yet.
     sample = mock.get_scvmm_vm.find { |row| row[:id] }
+
     refute_nil sample
 
     found = mock.get_scvmm_vm(id: sample[:id], scvmm_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff')
+
     assert_equal sample[:id], found[:id]
   ensure
     Fog.unmock!
@@ -58,7 +60,8 @@ class UnitScvmmEdgeCasesTest < Minitest::Test
   end
 
   def test_edit_scvmm_vm_devices_clears_vlan_with_explicit_false_value
-    answer('{"steps": [{"name": "set_adapter", "target": "adapter x", "result": "done", "message": null}], "network_adapters": [], "completed": true}')
+    answer('{"steps": [{"name": "set_adapter", "target": "adapter x", "result": "done", "message": null}], ' \
+           '"network_adapters": [], "completed": true}')
     @client.edit_scvmm_vm_devices(
       id: VM_ID,
       network_adapters: [{ action: 'set', network_adapter_id: NIC_A, vlans_enabled: false }]
@@ -68,7 +71,8 @@ class UnitScvmmEdgeCasesTest < Minitest::Test
   end
 
   def test_edit_scvmm_vm_devices_converts_expand_bytes_to_whole_gib
-    answer('{"steps": [{"name": "expand_disk", "target": "disk x", "result": "done", "message": null}], "network_adapters": [], "completed": true}')
+    answer('{"steps": [{"name": "expand_disk", "target": "disk x", "result": "done", "message": null}], ' \
+           '"network_adapters": [], "completed": true}')
     @client.edit_scvmm_vm_devices(
       id: VM_ID,
       hard_drives: [{ action: 'expand', hard_disk_drive_id: DISK_ID, size: 12 * GIB }]

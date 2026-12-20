@@ -66,7 +66,6 @@ module Fog
 
         # Refuses an answer that cannot be tied to the cluster or that has a broken row. An
         # empty list is a valid answer.
-        # rubocop:disable-next Metrics/MethodLength -- one shape table for every answer the endpoint may give
         def parse_capacity_read(stdout, cluster_id: nil, cluster_name: nil)
           payload = ClusterAnswer.decode!(stdout, 'the shared volume read', Fog::Hyperv::Errors::ClusterCapacityUninterpretable)
           answer = payload[:cluster_name].to_s.strip

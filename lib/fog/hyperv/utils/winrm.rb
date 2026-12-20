@@ -113,9 +113,7 @@ module Fog::Hyperv::Utils::Winrm
       with_reusable_shell(conn, retryable: retryable) do |run|
         pscalls.each do |pscall|
           script = Array(pscall).join("\n")
-          if Fog::Logger[:debug]
-            Fog::Logger.debug "PS; >>> \"#{loggable(script, script).split("\n").join("\n\t")}\""
-          end
+          Fog::Logger.debug "PS; >>> \"#{loggable(script, script).split("\n").join("\n\t")}\"" if Fog::Logger[:debug]
 
           out = run.call(script)
           if Fog::Logger[:debug]

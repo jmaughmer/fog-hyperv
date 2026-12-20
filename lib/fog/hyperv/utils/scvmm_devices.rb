@@ -33,9 +33,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
     # Validates every row and puts removals first, so an address, a MAC, or a
     # disk slot they free is available to the rows that follow.
     def scvmm_devices_intent(id:, scvmm_id:, network_adapters:, hard_drives:, storage_classification:)
-      if id.to_s.strip.empty? && scvmm_id.to_s.strip.empty?
-        raise ArgumentError, 'edit_scvmm_vm_devices requires an id or an scvmm_id hint'
-      end
+      raise ArgumentError, 'edit_scvmm_vm_devices requires an id or an scvmm_id hint' if id.to_s.strip.empty? && scvmm_id.to_s.strip.empty?
 
       adapters = scvmm_devices_rows(network_adapters, ADAPTER_KEYS, :network_adapter_id).map { |row| adapter_values(row) }
       drives = scvmm_devices_rows(hard_drives, DRIVE_KEYS, :hard_disk_drive_id).map { |row| drive_values(row) }

@@ -110,7 +110,7 @@ class UnitPsQuoteSitesTest < Minitest::Test
   VALID = { path: 'C:\\VMs\\a.vhdx', root: 'C:\\VMs', url: 'http://192.0.2.1/a.iso', sha256: 'ab' * 32, size: 7,
             targets: [{ path: 'C:\\VMs\\a.vhdx', root: 'C:\\VMs' }], owner_nodes: ['node1'], name: 'web1' }.freeze
   HOSTILE = ["a'; Invoke-Injected; '", "a\u2019; Invoke-Injected; \u2019", 'a$(Invoke-Injected)',
-             "a\"; Invoke-Injected; \"", "a\nInvoke-Injected"].freeze
+             'a"; Invoke-Injected; "', "a\nInvoke-Injected"].freeze
   # Reads the scripts as data and names each request whose script runs the injected command.
   INJECTED = <<~'PS'
     $rows = Get-Content -Raw $env:SWEEP_FILE | ConvertFrom-Json

@@ -49,6 +49,7 @@ class UnitDirectAndSecurityGuardsTest < Minitest::Test
   def test_hypervenumarray_keeps_false_entries_and_drops_only_nil
     service = Fog::Hyperv::Compute::IntegrationService.new
     service.operational_status = [nil, :Ok, :Degraded]
+
     assert_equal %i[Ok Degraded], service.operational_status
 
     # false is not a known status, so it must be refused and not dropped.
@@ -72,10 +73,12 @@ class UnitDirectAndSecurityGuardsTest < Minitest::Test
     end
 
     safe_child = 'C:\\ClusterStorage\\Gold-SSD\\vm1\\disk.vhdx'
+
     assert_equal safe_child, Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(safe_child, 'test')
 
     # Not a cluster volume: only a folder with this name somewhere else.
     other = 'D:\\backup\\ClusterStorage\\vm1'
+
     assert_equal other, Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(other, 'test')
   end
 
@@ -101,8 +104,9 @@ class UnitDirectAndSecurityGuardsTest < Minitest::Test
     assert_empty client.recorded_shells
 
     redacted = Fog::Hyperv::Utils::Winrm.redact_script_secrets(
-      'https://user:supersecret@foreman.example.com/bootdisk-pull/' + ('a' * 32) + '.iso'
+      "https://user:supersecret@foreman.example.com/bootdisk-pull/#{'a' * 32}.iso"
     )
+
     refute_includes redacted, 'supersecret'
     assert_includes redacted, 'https://[REDACTED]@foreman.example.com/bootdisk-pull/[REDACTED].iso'
   end

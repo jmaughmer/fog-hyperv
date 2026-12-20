@@ -115,6 +115,7 @@ class UnitScvmmFinishTest < Minitest::Test
   def test_the_static_mac_step_guards_the_empty_address
     answer('{}')
     finish(id: SCVMM_ID, network_adapters: [{ index: 0 }])
+
     assert_match(/if \(-not \$fogWant\) \{ continue \}/, last_script,
                  'a row that names no MAC and an adapter that carries none must skip the ' \
                  'write — the empty-address write is never the answer')
@@ -123,6 +124,7 @@ class UnitScvmmFinishTest < Minitest::Test
   def test_the_grant_step_guards_the_empty_address
     answer('{}')
     finish(id: SCVMM_ID, network_adapters: [{ mac_address_pool: 'lab-pool' }])
+
     assert_match(/if \(-not \$fogHex\) \{ continue \}/, last_script,
                  'a pool row with no address anywhere must skip the grant, never compose one')
   end
@@ -131,9 +133,14 @@ class UnitScvmmFinishTest < Minitest::Test
     answer('{}')
     finish(id: SCVMM_ID, network_adapters: [{ index: 0 }])
     script = last_script
+
     assert_match(/if \(-not \$fogNicHex -and -not \$fogPair\.row\.mac_address\) \{ continue \}/, script,
                  'a MAC-less adapter has nothing to verify Static — the honest fabric state must finish')
-    assert_match(/\$fogDynamicLeft = @\(\$fogState\.Adapters \| Where-Object \{ "\$\(\$_\.MACAddressType\)" -ne 'Static' -and "\$\(\$_\.MACAddress\)" \}\)/,
+
+    dynamic_sweep = '\$fogDynamicLeft = @\(\$fogState\.Adapters \| Where-Object ' \
+                    '\{ "\$\(\$_\.MACAddressType\)" -ne \'Static\' -and "\$\(\$_\.MACAddress\)" \}\)'
+
+    assert_match(Regexp.new(dynamic_sweep),
                  script, 'the Dynamic-left sweep counts only adapters that CARRY an address')
   end
 

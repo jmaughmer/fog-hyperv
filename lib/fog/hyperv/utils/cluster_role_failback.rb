@@ -57,7 +57,6 @@ module Fog
 
         # Read the failback verdict: true only on 'applied' whose read-back equals wanted;
         # 'refused' / 'no-role' / uninterpretable each raise their own error.
-        # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
         def parse_failback_write(stdout, wanted:)
           payload = Fog::Hyperv::Utils::ClusterAnswer.decode!(stdout, 'the clustered failback write')
 

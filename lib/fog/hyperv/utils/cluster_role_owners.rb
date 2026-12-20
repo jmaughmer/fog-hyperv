@@ -74,7 +74,6 @@ module Fog
 
         # Read the preferred-owners verdict: true only on 'applied' whose fresh read-back names
         # exactly the wanted set — case-insensitive, ORDER-sensitive: priority is the list's order.
-        # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
         def parse_owner_nodes_write(stdout, wanted:)
           payload = Fog::Hyperv::Utils::ClusterAnswer.decode!(stdout, 'the preferred-owners write')
 

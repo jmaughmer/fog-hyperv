@@ -234,6 +234,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     direct, scvmm = %i[direct scvmm].map do |mode|
       service = RecordingDispatchService.new(mode: mode)
       vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID)
+
       %i[reboot reset poweroff].each { |action| assert vm.public_send(action) }
       service.calls.map { |verb, args| [verb, args.slice(:type, :graceful, :turn_off)] }
     end

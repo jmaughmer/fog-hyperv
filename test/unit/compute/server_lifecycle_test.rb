@@ -104,6 +104,7 @@ class UnitServerLifecycleTest < Minitest::Test
     server.create
 
     changes = service.args_for(:set_vm)
+
     assert_equal 2, changes[:processor_count]
     assert_equal 'x', changes[:notes]
   end

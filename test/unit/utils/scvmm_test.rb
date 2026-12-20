@@ -595,7 +595,7 @@ class UnitScvmmTest < Minitest::Test
 
     assert_includes body, 'try { Get-SCVirtualMachine', 'the indexed lookup rides a guard'
     assert_includes body, 'catch { $null }', 'a terminating miss answers null, never a ServiceError'
-    assert_includes body, "-ErrorAction Stop", 'the guard forces the terminating form'
+    assert_includes body, '-ErrorAction Stop', 'the guard forces the terminating form'
   end
 
   def test_a_non_guid_hint_never_rides_the_wire
