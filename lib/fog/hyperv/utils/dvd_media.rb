@@ -3,13 +3,9 @@
 module Fog
   module Hyperv
     module Utils
-      # The cluster media-write dance: a Set-VMDvdDrive on a clustered VM
-      # APPLIES the media while the cmdlet's
-      # automatic sync throws Update-ClusterVirtualMachineConfiguration; the
-      # documented -VMId repair answers OK where -Name refuses an offline
-      # machine. Swallow only that message, only on clustered machines, prove
-      # the write by a fresh read exactly when the error was swallowed, run
-      # the sync; elsewhere the cmdlet's own error stays the verdict.
+      # Set-VMDvdDrive on a clustered machine changes the media, but its automatic cluster
+      # update throws. That one error is ignored on clustered machines when a new read proves
+      # the change; then the update runs with -VMId, which also works for an offline machine.
       module DvdMedia
         class << self
           # Defines $fogClustered; a refused cluster read counts as not clustered.

@@ -3,11 +3,8 @@
 module Fog::Hyperv
   # Expanded Fog::Collection with Hyper-V specific configuration
   class Collection < Fog::Collection
-    # The SCVMM display summary answers the collection reads that have an
-    # SCVMM counterpart — the direct requests dial a WinRM endpoint an SCVMM
-    # client is not admitted to (the admission guard refuses), and the
-    # machine's own row rides the same display read. Fail-open: an unanswered
-    # display read answers empty, never dials.
+    # In SCVMM mode these collections are read from the display summary: an SCVMM client may not
+    # use the direct requests. A failed read answers an empty list.
     SCVMM_DISPLAY_SECTIONS = {
       get_vm_network_adapter: :network_adapters,
       get_vm_hard_disk_drive: :hard_drives,
@@ -95,11 +92,8 @@ module Fog::Hyperv
 
     private
 
-    # The SCVMM-mode collection read: the display summary's section for this
-    # collection's request, filtered the way a named get would be. The model
-    # owns the read: one hydration per model state feeds every
-    # collection, a failed read answers empty. nil answers "not an SCVMM
-    # collection read" and the direct request runs.
+    # The rows of this collection from the display summary, filtered like a named get. nil means
+    # this is not an SCVMM collection, so the direct request runs.
     def scvmm_display_rows(filters)
       section = SCVMM_DISPLAY_SECTIONS[method]
       return nil unless section && @vm&.service&.scvmm?

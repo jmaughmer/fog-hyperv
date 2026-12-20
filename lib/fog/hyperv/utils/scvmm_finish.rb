@@ -2,11 +2,8 @@
 
 require 'fog/hyperv/utils/ps_quote'
 
-# The one-script post-create finisher's composition fragments: the
-# pre-write resolutions, the step runner, the ten fixed idempotent steps, and
-# the answer. Every mutable value the steps share rides the runner's
-# hashtable — a plain variable assigned inside a step's script block never
-# leaves the block's own scope, a hashtable member does (the measured rule).
+# The script parts of finish_scvmm_vm. Values that the steps share live in a hashtable, because
+# a plain variable set inside a step is lost when the step ends.
 # hygiene: size-exempt — the ten finisher steps are one cohesive machine: the
 # runner, the steps, and the answer are one contract, and splitting them would
 # scatter the ledger a reader follows step by step.
@@ -235,12 +232,9 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # Step 3 — pool records: grant the paired adapter's static MAC, skipping
-    # when the pool's grant rows already list the address (the retry's
-    # idempotency). The plan's literal `-MACAddressPool -MACAddress` read binds
-    # NO measured parameter set (the table carries neither on one set) — the
-    # check rides the measured ByPool read with a client-side normalized match,
-    # the grant-row shape read defensively (unmeasured).
+    # Step 3: register the static MAC in its pool, unless the pool already lists it (a retry).
+    # The grants are read and compared here, because no parameter set takes both a pool and an
+    # address.
     def scvmm_finish_step_grants(intent)
       count = intent[:network_adapters].count { |nic| !nic[:mac_address_pool].to_s.strip.empty? }
       <<~PS
@@ -315,11 +309,9 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # Step 6 — IP grants, IPv4 then IPv6: a named address grants only when the
-    # family does not hold it; a blank address auto-allocates only when the
-    # family holds NOTHING (the double-allocation guard — a retry never
-    # allocates twice). The held-address comparison reads defensively (the
-    # element shape is unmeasured — the lab holds no IP pools).
+    # Step 6: IP addresses, IPv4 then IPv6. A named address is granted only when the family does
+    # not hold it, an automatic one only when the family holds none, so a retry never grants
+    # twice.
     def scvmm_finish_step_ips(intent)
       count = intent[:network_adapters].count do |nic|
         !nic[:ipv4_address_pool].to_s.strip.empty? || !nic[:ipv6_address_pool].to_s.strip.empty?

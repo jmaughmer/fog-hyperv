@@ -91,10 +91,8 @@ class Fog::Hyperv::Compute
     #   @return [Time] the amount of time the VM has been online
     attribute :uptime, type: :hypervtimespan
 
-    # The SCVMM management mode's identity and placement facts (the contract's
-    # model dispatch): #id is the Hyper-V VM ID and scvmm_id is the SCVMM
-    # database ID; the cloud/host-group/cluster names scope the
-    # machine, and the job pair rides the async create window.
+    # What SCVMM knows about the machine. #id is the Hyper-V machine id, scvmm_id the id in the
+    # SCVMM database; the job fields describe a create that still runs.
     # @!attribute [r] scvmm_id
     #   @return [String,nil] the SCVMM database ID of the machine
     attribute :scvmm_id

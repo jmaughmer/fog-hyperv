@@ -4,12 +4,9 @@ require 'fog/json'
 require 'fog/hyperv/utils/host_input'
 require 'fog/hyperv/utils/ps_quote'
 
-# The SCVMM management-mode seam: the option parsing both client classes
-# share, the script envelope every SCVMM script rides (the VirtualMachineManager
-# preamble + the sentinel answer protocol), and the lookup by either id. In
-# SCVMM mode the CR url addresses the VMM server's own WinRM listener, so
-# every script rides the endpoint's own reused shell — the data plane never
-# changes shape.
+# What every SCVMM script shares: the options, the wrapper with the VMM connection, and the
+# lookup by either id. The url of the resource is the VMM server, so every script runs on its
+# own shell.
 # hygiene: size-exempt — the repo keeps these SCVMM projections unsplit
 # rubocop:disable-next Metrics/ModuleLength -- the size-exempt decision above: the one SCVMM wire surface stays unsplit
 module Fog::Hyperv::Utils::Scvmm
@@ -32,12 +29,8 @@ module Fog::Hyperv::Utils::Scvmm
   HOST_DEPLOYED_SETS = %i[new_vm_from_template new_vm_from_hw_profile].freeze
   GENERATION_SETS = %i[new_vm_from_hw_profile].freeze
 
-  # The projections every SCVMM script selects: the VM object properties the
-  # design record names for the field mapping, and the child rows the display
-  # summary rides. A library-stored machine's VMId is null until placement —
-  # until then it resolves through ID only. Status rides its name
-  # and the live object exposes it as no raw property; Description
-  # rides as-is — Foreman's notes map to it.
+  # The fields every SCVMM script reads. VMId is null until the machine is placed, so such a
+  # machine is found by ID only. Foreman's notes are the description.
   SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
                     "@{Name='Status';Expression={[string]$_.Status}}, " \
                     'Memory, CPUCount, Generation, Description, ' \
@@ -46,13 +39,9 @@ module Fog::Hyperv::Utils::Scvmm
                     "@{Name='ClusterPreferredOwner';Expression={" \
                     '@($_.ClusterPreferredOwner | Where-Object { $null -ne $_ } | ForEach-Object { $_.Name })}}, ' \
                     "@{Name='TPMEnabled';Expression={ if ($_.PSObject.Properties['TPMEnabled']) { $_.TPMEnabled } else { $null } }}"
-  # The binding rides the adapter's TYPED references, not flat VMNetworkId-style
-  # properties (measured absent); [string] keeps a GUID a string, unbound answers nil.
-  # Every unbound-reference computed property carries an explicit else { $null }:
-  # PS 5.1 serializes an if-without-else that took no branch as {} — an empty
-  # object where the contract promises null. The five fields whose
-  # names uncamelize mangles (acronym runs, IPv4/IPv6, VLan) project canonical
-  # lowercase keys; @() keeps a single address from riding a bare scalar.
+  # Computed fields need `else { $null }`: PowerShell 5.1 writes an if without else as {}. Names
+  # with acronyms are given in lower case, because uncamelize would break them; @() keeps a
+  # single address in an array.
   SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, ' \
                          "@{Name='VMNetworkId';Expression={if ($_.VMNetwork) { [string]$_.VMNetwork.Id } else { $null }}}, " \
                          "@{Name='VMNetworkName';Expression={$_.VMNetwork.Name}}, " \
@@ -149,12 +138,8 @@ module Fog::Hyperv::Utils::Scvmm
       list
     end
 
-    # The answer side of the filter: ONLY the named sections answer, and a
-    # section the answer omits decodes to its empty shape — never a crash.
-    # The Ruby normalization pass the contract's array fields ride: a decoded
-    # row can answer a scalar, null, or an array where the contract promises an
-    # array — and the unary comma is not the way (PS 5.1's binder mis-reads it),
-    # so wrap_rows runs HERE, on the decoded rows.
+    # Fields that are always an array in the contract. PowerShell may answer one value or null,
+    # so the decoded rows are corrected here. A missing section becomes its empty shape.
     NORMALIZED_ARRAY_FIELDS = {
       clouds: %i[host_group_ids],
       mac_pools: %i[host_group_ids],
@@ -183,11 +168,9 @@ module Fog::Hyperv::Utils::Scvmm
       end
     end
 
-    # The envelope every SCVMM script rides: an isolated scriptblock whose
-    # preference changes die with it, the two sentinel emitters the bodies
-    # call, the preamble (one-time import + cached connection), then the body;
-    # the catch answers the infrastructure sentinel so a module-import or
-    # connection failure crosses as a structured error.
+    # The wrapper of every SCVMM script: a script block of its own, the functions that print an
+    # error answer, the preamble and the body. A failed module import or connection becomes a
+    # structured error.
     def wrap_script(body, server:, port:)
       <<~PS
         & {
@@ -208,12 +191,9 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The preamble: the module import paid ONCE per reused runspace (Get-Module
-    # guards it), the VMM connection cached per REQUESTED server name (not the
-    # object's Name — -ComputerName localhost can answer an FQDN Name, and a
-    # Name comparison would miss every time). Every interpolated value is
-    # HostInput-validated and PsQuote-quoted; zero Add-Type keeps the
-    # composition WDAC / Constrained Language Mode safe.
+    # Imports the module once per runspace and keeps the connection per requested server name;
+    # the object's own Name can differ from it. Values are validated and quoted, and nothing
+    # compiles code, so Constrained Language Mode works.
     def preamble(server:, port:)
       server = Fog::Hyperv::Utils::HostInput.validate_host_input!(server.to_s, 'hyperv_scvmm_server')
       unless port.is_a?(Integer) && PORT_RANGE.cover?(port)
@@ -372,12 +352,9 @@ module Fog::Hyperv::Utils::Scvmm
                              var: 'fogCloud', ref: ref, label: 'cloud', matches: ref_matches(ref))
     end
 
-    # The blank-host placement pre-step the compound create composes ahead of
-    # its children: the scope resolves candidates by the LIVE identity shape
-    # and Get-SCVMHostRating ranks them. No bare rating set exists — the
-    # template rating is NewVMHostsTemplate; a no-template source is refused.
-    # The scopes ride the LIVE identity shape: cloud .HostGroup (a list) vs
-    # host Data.HostGroupID — no HostGroupIds/HostGroupId properties exist.
+    # Picks a host when none is named: finds the hosts of the cloud or host group and lets
+    # Get-SCVMHostRating rank them. Only a template can be rated, so a create without one is
+    # refused.
     def scvmm_create_rating_prelude(intent)
       return '' unless scvmm_create_rating?(intent)
 
@@ -506,12 +483,9 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The blank path auto-selects — the rated branch rides the rating's
-    # VMHost (a VMHostRating is NOT a VMHost, measured), the explicit branch
-    # resolves the live host by name/computer-name/FQDN; then the cluster's
-    # largest-free CSV that fits the need, or the first VMPath whose backing
-    # volume fits. No fit refuses, naming the need. The template's own disks
-    # stay out of the need: their size shape is unmeasured.
+    # Picks the path when none is named: the cluster shared volume with the most free space that
+    # fits, else the first host path that fits, else a refusal that states the size. The disks
+    # of a template are not counted.
     def scvmm_placement_prelude(intent)
       return '' unless intent[:path].to_s.strip.empty?
 
@@ -864,13 +838,9 @@ module Fog::Hyperv::Utils::Scvmm
     private :indent
   end
 
-  # One SCVMM script on the endpoint's own reused shell — the SCVMM server IS
-  # the endpoint in this mode, so the script rides the primary connection and
-  # the shell registry like every other request. The preamble's import and
-  # connection are paid once per shell; this call pays one RTT.
-  # A mutating script is NEVER retried on a dead shell (a lost response after
-  # the host ran it would run it again); only reads opt in, and a non-retryable
-  # shell-lost error evicts the dead shell for the next caller.
+  # Runs one SCVMM script on the shell of the endpoint and answers the decoded object. A script
+  # that changes something is never retried, because a lost answer does not mean that it did not
+  # run.
   # @param body [String] the PowerShell body, composed by this module's builders
   # @param retryable [Boolean] may a lost FIRST round trip repeat the call
   # @return [Hash] the decoded, uncamelized answer

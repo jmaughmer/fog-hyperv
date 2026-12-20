@@ -1,11 +1,8 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # The legacy-to-synthetic convert compound's carried intent and its three
-  # private steps, moved out of network_adapter.rb unchanged: one compound
-  # shell replaces the adapter, the caller's pending writes survive the
-  # answered row, and the re-anchor keeps dirty? honest. Required from
-  # NetworkAdapter's class body — same class, same namespace, no behaviour.
+  # Replaces a legacy adapter with a synthetic one. Required from the class body of
+  # NetworkAdapter.
   class NetworkAdapter
     # Writable fields the caller may have changed alongside is_legacy; the convert's
     # row re-anchors the baseline, so these are captured first and written back after.

@@ -3,13 +3,9 @@
 module Fog
   module Hyperv
     module Utils
-      # One PowerShell runspace per connection, reused across calls: the
-      # shell registry, the settings-on-open rule, and the lost-shell reopen.
-      # A lost runspace reopens once per call — but `runs` counts RETURNED
-      # round trips, and the whole joined script is ONE round trip, so a
-      # response lost after the host ran the script re-runs it end to end.
-      # Only idempotent calls are safe to repeat blindly; mutating requests
-      # pass retryable: false.
+      # One reused PowerShell runspace per connection. A lost runspace is opened again once per
+      # call. An answer lost after the script ran makes it run again, so requests that change
+      # something pass retryable: false.
       module WinrmShell
         # No confirmations, stop on error, no progress rendering (a rendered progress bar
         # puts control characters in the reply and breaks parsing).

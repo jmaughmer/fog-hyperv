@@ -1,14 +1,7 @@
 # frozen_string_literal: true
 
-# The service's request declarations, generated from ONE ordered list: every
-# name below must have a file under compute/requests/ (the registration gate
-# audits both directions — an undeclared file is dead weight on a real
-# install, and a declaration with no file is a LoadError at require time).
-# The declarations live HERE rather than in compute.rb because the SCVMM
-# management-mode surface joins the same list and would push compute.rb past
-# the repo's per-file line cap. The list stays alphabetical so a new request
-# file announces itself at its slot; fog-core's `request` DSL builds the same
-# list it always did, and the mock's method_missing derives from it too.
+# Every request of the service, in alphabetical order. A test checks that each name has a file
+# under compute/requests and each file a name here. Kept out of compute.rb for its size limit.
 class Fog::Hyperv::Compute
   REQUESTS = %i[
     add_cluster_virtual_machine_role

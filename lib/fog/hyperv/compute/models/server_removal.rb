@@ -49,11 +49,8 @@ module Fog
           vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
             Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: true)
           end
-          # The containment legs ride before any wire: a folder whose last
-          # segment is not the machine's name, or a drive/CSV root, never
-          # reaches a mutating shell. The junction walk fuses into the script
-          # (right before the folder delete — the TOCTOU gap between proof and
-          # delete is closed).
+          # Check the folder before anything is sent: it must carry the machine's name and must
+          # not be a root. The script looks for junctions right before the delete.
           if underlying
             Fog::Hyperv::Utils::FolderProof.refuse_segment!(path, attributes[:name])
             Fog::Hyperv::Utils::FolderProof.refuse_root!(path)

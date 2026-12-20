@@ -64,10 +64,8 @@ module Fog
           SCRIPT
         end
 
-        # Refuses every answer that cannot be tied to a cluster: silence,
-        # undecodable output, a missing or mismatched answering cluster, a nameless
-        # row, a non-integer state, multiple SharedVolumeInfo entries, an Online row
-        # whose path failed Test-Path. An empty list IS the answer.
+        # Refuses an answer that cannot be tied to the cluster or that has a broken row. An
+        # empty list is a valid answer.
         # rubocop:disable-next Metrics/MethodLength -- one shape table for every answer the endpoint may give
         def parse_capacity_read(stdout, cluster_id: nil, cluster_name: nil)
           payload = ClusterAnswer.decode!(stdout, 'the shared volume read', Fog::Hyperv::Errors::ClusterCapacityUninterpretable)

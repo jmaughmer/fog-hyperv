@@ -4,11 +4,9 @@ require 'fog/json'
 
 module Fog::Hyperv
   module Utils
-    # The fragments every boot-order script shares: identity helpers, row renderers,
-    # verify/restore tails. Set-VMFirmware replaces the WHOLE BootOrder, so every write
-    # captures the original, writes one complete order, reads it back, and restores plus
-    # raises on disagreement; entry identity compares device Ids and matches a
-    # caller-named class against the entry's Device, not BootType.
+    # What every boot-order script shares. Set-VMFirmware replaces the whole order, so each
+    # script saves the old order, writes a complete one, reads it back, and restores the old one
+    # when they differ. Entries are compared by device id.
     module BootOrder
       def self.decode(out)
         body = out.stdout.to_s.strip

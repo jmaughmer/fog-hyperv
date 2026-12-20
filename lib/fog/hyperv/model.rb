@@ -55,11 +55,9 @@ module Fog::Hyperv
   end
 
   module ModelIncludes
-    # Anchor the @old snapshot wherever attributes merge, so dirty?/changed?
-    # compare against the state the service last answered. initialize merges,
-    # so a persisted instance anchors from birth through that one merge — a
-    # second anchor there would chain snapshots, and every dup would carry the
-    # snapshot it was duped FROM. The dup clears @old; the anchor rides the merge.
+    # Takes the @old snapshot whenever attributes merge, so dirty? compares with the last answer
+    # of the service. initialize merges too, so it needs no snapshot of its own; dup clears
+    # @old.
     def merge_attributes(attributes = {})
       # A service that answered nothing hands a nil here: an empty merge, not
       # a crash inside fog-core's attribute walk.

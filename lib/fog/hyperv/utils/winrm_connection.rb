@@ -125,10 +125,8 @@ module Fog
           connection
         end
 
-        # A connection carrying ONE wider OperationTimeout window, cached per endpoint-and-window.
-        # The window must stay BELOW the receive timeout or the transport dies mid-window — a
-        # custom window lifts receive_timeout to at least window + 30. The registry is read
-        # and filled under the mutex, so each key gets one connection.
+        # A connection with a longer operation timeout, one per endpoint and timeout. It must
+        # stay below the receive timeout, so that one is raised to at least this timeout + 30.
         # @param base [WinRM::Connection] the connection the call already routed through
         # @param operation_timeout [Integer] the window in seconds, positive
         # @return [WinRM::Connection] the lazily-built variant

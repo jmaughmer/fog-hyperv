@@ -7,11 +7,8 @@ module Fog
       # PowerShell version, probed once per endpoint-and-credentials and
       # shared across the clients one process builds for it.
       module WinrmIdentity
-        # A machine's self-report (names, PowerShell version) is stable across one
-        # process's life; consumers that build a client per web request paid the
-        # probe's shell handshake on every page — a clustered form render builds
-        # enough clients that the handshakes outran the 60 s proxy budget.
-        # Shared per endpoint host for this long; expiry pays one fresh probe.
+        # How long the names and the PowerShell version a host reports are kept. A clustered
+        # form builds many clients, and asking each time exceeded the 60 s limit of the proxy.
         HOST_IDENTITY_TTL = 3600
 
         # The store below is process-scoped, so every client of one endpoint-and-

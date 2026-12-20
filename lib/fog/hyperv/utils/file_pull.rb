@@ -9,14 +9,11 @@ module Fog
     module Utils
       module FilePull
         class << self
-          # The pull script behind fetch_url_to_path: the GET is anonymous, so the
-          # checks ride on the pull and their ORDER is the contract — response headers
-          # before any body byte (200, or 206 on a resume), the sha256 computed during
-          # the stream, the size on disk, then Move-Item. A dead socket or early body
-          # end resumes with Range under a deadline; failures remove the .part and
-          # rethrow, and stdout ends in PULLED=<bytes> and nothing else. The part carries
-          # a per-run nonce; ca_thumbprint pins the SHA-256 thumbprint of the server certificate
-          # or of a CA; with a CA the host name, the dates and the chain must be right as well.
+          # The script of fetch_url_to_path. The GET is anonymous, so everything is checked: the
+          # headers before the body, the sha256 during the download, the size on disk, then the
+          # rename. Errors remove the .part file. ca_thumbprint pins the SHA-256 thumbprint of
+          # the server certificate or of a CA; with a CA the host name, the dates and the chain
+          # must be right as well.
           def build_script(url:, path:, sha256:, size:, deadline:, # rubocop:disable Metrics/ParameterLists
                            ca_thumbprint: nil)
             quoted_url = Fog::Hyperv::Utils::PsQuote.escape(url)

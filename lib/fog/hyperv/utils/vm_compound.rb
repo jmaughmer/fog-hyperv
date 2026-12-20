@@ -5,12 +5,8 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # The compound create's composition fragments: the pre-wire validation
-      # (every refused value is named before a single wire byte moves), the
-      # one-script body the request runs, and the answer decode. The script
-      # tracks its step name, so a mid-script failure answers FOG_ERROR with
-      # the step and the created machine's id — the caller rolls back without
-      # guessing.
+      # The compound create: the checks before anything is sent, the script, and the answer. The
+      # script tracks its step, so an error names the step and the machine id for the rollback.
       module VmCompound
         VLAN_MODES = %w[Access Trunk Untagged].freeze
         MAC_SHAPE = /\A(?:[0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}\z/

@@ -1,10 +1,7 @@
 # frozen_string_literal: true
 
-# Process-scoped read-sharing: fresh answers ride the store, nil (a failed
-# read) never enters it, expiry re-asks. Entries are stored with their own
-# ttl so a write can sweep everything stale, and both the write and the
-# read hand across deep copies — one consumer mutating a cached row must
-# not rewrite the store another consumer reads.
+# A cache for one process. nil (a failed read) is never stored, each entry has its own lifetime,
+# and both sides get copies, so a caller cannot change what another one reads.
 module Fog::Hyperv::Utils::SharedCache
   private
 

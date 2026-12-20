@@ -1,12 +1,8 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # The SCVMM fabric attributes on the adapter, kept in their own file so the
-  # model's body stays the direct-mode schema plus behaviour: an SCVMM-managed
-  # machine's NIC is attached through VM Network / VM Subnet / Logical Switch /
-  # Port Classification and its addresses come from MAC / Static IP pools —
-  # the fabric's identity shapes, riding as plain attributes (the contract's
-  # model dispatch paragraph). Required from NetworkAdapter's class body.
+  # The SCVMM attributes of an adapter: VM network, subnet, logical switch, port classification
+  # and address pools. Required from the class body of NetworkAdapter.
   class NetworkAdapter
     # @!attribute vm_network_id
     #   @return [String,nil] the SCVMM VM Network the adapter is attached to

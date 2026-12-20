@@ -70,12 +70,8 @@ module Fog::Hyperv
 
       protected
 
-      # The SCVMM listing/listen: the central Get-SCVirtualMachine answers
-      # every machine in ONE shell (the SCVMM server IS the listing surface —
-      # no per-node fan-out). A name or id routes DIRECTLY to the single-VM
-      # lookup — native -Name filter, indexed hint, never a client-side scan —
-      # the id matching EITHER GUID. A miss answers nil as the
-      # old scan did; a name alongside an id still filters the resolved row.
+      # One script lists every SCVMM machine. A name or an id (of either kind) reads only that
+      # machine; a miss answers nil.
       def scvmm_vm_list(options)
         id = options[:id].to_s
         name = options[:name].to_s
@@ -211,10 +207,8 @@ module Fog::Hyperv
         false
       end
 
-      # Is the machine joined to a failover cluster? Tri-state and memoised on the client:
-      # a confident true, and a permanent refusal the machine itself stated (missing
-      # namespace/class), are remembered; a transport failure or unrecognized refusal
-      # answers nil WITHOUT memoising, so the next call re-asks.
+      # Is the machine in a failover cluster? A yes, and a no that the machine itself stated,
+      # are remembered; any other failure answers nil and the next call asks again.
       # @return [Boolean, nil] true/false is the host's confident answer; nil is "could not tell, ask again".
       def supports_clusters?
         return @supports_clusters if instance_variable_defined?(:@supports_clusters)
@@ -238,11 +232,8 @@ module Fog::Hyperv
 
       private
 
-      # The SCVMM-mode cluster probe rides the fabric read's cluster section
-      # (Get-SCVMHostCluster) under the same tri-state: an answered-empty list
-      # is a confident no, and ANY transport failure stays nil UNMEMORIZED —
-      # a failed read says nothing about the cluster's existence, and a memo
-      # would freeze "could not tell" into "no".
+      # The SCVMM answer comes from the cluster section of the fabric read. A failed read
+      # answers nil and is not remembered.
       def scvmm_supports_clusters?
         clusters = get_scvmm_fabric(sections: %i[clusters])[:clusters]
         @supports_clusters = clusters.is_a?(Array) && !clusters.empty?

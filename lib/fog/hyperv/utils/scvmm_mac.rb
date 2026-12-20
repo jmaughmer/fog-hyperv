@@ -32,11 +32,9 @@ module Fog::Hyperv::Utils::ScvmmMac
       id
     end
 
-    # The MAC/VLAN additions one NIC child of the compound create rides, as
-    # [PowerShell lines, parameter pairs]. Every NIC leaves the create
-    # with a KNOWN static MAC — the caller's (normalized, reported) or the
-    # pool picker's — so Foreman's NIC↔MAC match never waits on a dynamic
-    # allocation; the create-time VLAN rides enabled + the id.
+    # The MAC and VLAN part of one new adapter, as [PowerShell lines, parameter pairs]. Every
+    # adapter gets a known static MAC, the caller's or one from the pool, so Foreman can match
+    # it at once.
     def scvmm_nic_mac_vlan_args(nic, index:, seed:)
       lines = []
       args = {}
@@ -58,17 +56,10 @@ module Fog::Hyperv::Utils::ScvmmMac
       [lines, args]
     end
 
-    # The static-MAC machinery the compound create composes: an init block
-    # (once, when any NIC carries a MAC) seeds the chosen list and the taken
-    # set — the Ruby avoid list, every explicit adapter MAC, and (when a pool
-    # picks) every live adapter's address, normalized to bare 12-hex — then a
-    # per-NIC pick block resolves its pool (memoized per ref across the NICs),
-    # seeds that pool's grants, and walks the range from a deterministic
-    # name-offset WITHOUT materializing it (pools hold millions). Every pick
-    # joins the taken set immediately, so NIC #2 never collides with NIC #1;
-    # an exhausted or unusable pool refuses before any mutation composes. The
-    # taken set rides a PowerShell hashtable — case-insensitive by language,
-    # no .NET generics for Constrained Language Mode to trip over.
+    # Picks static MACs for the new adapters. Addresses in use are collected first; then each
+    # adapter walks its pool from an offset that depends on the name, without listing the range
+    # (pools hold millions). A chosen address counts as used at once; an unusable or full pool
+    # is refused before any change.
     def scvmm_mac_init_block(intent)
       nics = intent[:network_adapters]
       return '' unless nics.any? { |nic| nic[:mac_address] || !nic[:mac_address_pool].to_s.strip.empty? }
@@ -132,17 +123,10 @@ module Fog::Hyperv::Utils::ScvmmMac
       PS
     end
 
-    # The deterministic walk: the range validates, the seed rides the name, and
-    # the scan never materializes the range (pools hold millions). The failure
-    # mode rides the caller: the create refuses with the sentinel (its answer
-    # is the refusal); the finisher's steps throw (its answer is ALWAYS the
-    # steps JSON — a step failure records, it never emits a sentinel). The seed
-    # is a quoted literal by default; a caller holding a live expression (the
-    # finisher's resolved machine name) passes it raw via seed_expression. The
-    # chosen-MAC append rides `chosen` — the finisher omits it: a compound
-    # assignment with a PSCustomObject right-hand side inside a loop fails the
-    # language's operator binding, and the finisher's answer never
-    # reads the list (the re-read adapter rows carry the MACs).
+    # Walks a pool from an offset given by the seed. On failure the create answers a sentinel
+    # and the finisher throws, because its answer is always the list of steps. A seed_expression
+    # is PowerShell, the seed a quoted literal. The finisher passes no +chosen+: += with an
+    # object fails inside its loop.
     def scvmm_mac_walk_block(index:, seed:, on_failure: :sentinel, seed_expression: nil, chosen: true)
       seed_src = seed_expression || Fog::Hyperv::Utils::PsQuote.quote(seed.to_s)
       append = if chosen

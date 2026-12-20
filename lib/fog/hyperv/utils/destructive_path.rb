@@ -3,11 +3,9 @@
 module Fog
   module Hyperv
     module Utils
-      # The checks every path handed to a destructive cmdlet passes before it goes
-      # on the wire: one exact absolute local-drive location, or nothing deletes.
-      # The render is always -LiteralPath, so * and ? stay refused while a bracketed
-      # name arrives exactly as written. The rest guard scope: relative paths and
-      # .. resolve where the remote shell stands; roots and UNC hold too much.
+      # What a path must pass before a destructive cmdlet gets it: one exact, absolute path on a
+      # local drive, or on a share when the caller allows it. Wildcards, relative paths, .. and
+      # roots are refused. Brackets are fine, because the path goes to -LiteralPath.
       module DestructivePath
         module_function
 

@@ -3,11 +3,8 @@
 module Fog
   module Hyperv
     module Utils
-      # The preferred-owners WRITE surface: the list gate ([] is the explicit
-      # unrestricted state), the Set-ClusterOwnerNode script that proves itself
-      # by a fresh owner read, and the verdict reader. The triple
-      # identification and the group-vm-id helper are the role read's own —
-      # ClusterRole owns them, this rides them.
+      # Writes the preferred owners of a role; [] removes the limit. The script reads the owners
+      # back to prove the write.
       module ClusterRoleOwners
         module_function
 

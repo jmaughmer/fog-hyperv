@@ -20,11 +20,8 @@ module Fog
             $fogErr = $null
             try {
               $fogVM = Get-VM -Id #{Fog::Hyperv::Utils::PsQuote.quote(vm_id.to_s)} -ErrorAction Stop
-              # The row sections assign OUTSIDE an if/try expression: an array
-              # returned from an expression block unrolls through the pipeline
-              # (a single row arrives bare, two arrive arrayed — the shape
-              # depends on the row count). Statement assignment keeps every
-              # section an array, or null when the leg failed.
+              # Each section is assigned with a statement: an array returned from an if or try
+              # expression loses its array shape when it has one row.
               $fogFw = $null
               try { $fogFw = @($fogVM | #{firmware_command} -ErrorAction Stop | Select-Object -Property #{fields(firmware_fields)}) } catch { $fogFw = $null }
               $fogNicObjs = $null

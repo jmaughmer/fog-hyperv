@@ -5,11 +5,8 @@ require 'fog/hyperv/model'
 class Fog::Hyperv::Compute
   # A hard drive attached to a VM
   class HardDrive < Fog::Hyperv::Model
-    # The drive geometry only the SCVMM disk-adapter surface answers: the
-    # direct WMI surface identifies the drive by path and controller, never
-    # by bus/lun coordinates or a byte size. Declared per class — `size` is
-    # another model's wire name (the shared-volume capacity), so a flat
-    # global list would drop it from those projections too.
+    # Drive geometry that only SCVMM answers. Declared per class, because `size` has another
+    # wire name in other models.
     SCVMM_ONLY_ATTRIBUTES = %i[bus lun size].freeze
 
     # @!attribute [r] id
@@ -199,11 +196,8 @@ class Fog::Hyperv::Compute
 
       requires :id, :vm_id
 
-      # The refusal precedes every mutation, including the detach below: a
-      # caller who cannot get the file must not find the drive gone from the
-      # machine's configuration either. Detaching without the file destroys
-      # nothing, so it stays open with the flag unread; claiming the file is
-      # unshared is a separate claim, and only exactly false makes it.
+      # Refuse before anything changes, including the detach below. Only an exact false proves
+      # that no other machine uses the file.
       if underlying && support_persistent_reservations != false
         raise Fog::Hyperv::Errors::SharedDiskDeleteRefused,
               'destroy(underlying: true) refuses a drive whose support_persistent_reservations ' \

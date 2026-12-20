@@ -1,12 +1,8 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # The SCVMM management mode's model dispatch: every branch answers when the
-  # service is an SCVMM client, and the direct path stays byte-identical —
-  # these are the contract's requests, not WMI. teardown and #create stay
-  # direct: the plugin's lifecycle owns the SCVMM create and destroy flows
-  # (checkpoint guard, pool release, route and ride cleanup). Every
-  # VM-targeted verb forwards the model's own scvmm_id as its lookup hint.
+  # The SCVMM side of the machine model. teardown and #create stay direct only, because the
+  # plugin owns the SCVMM create and destroy. Every request gets scvmm_id as a lookup hint.
   module ServerScvmm
     private
 
