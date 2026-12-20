@@ -52,7 +52,7 @@ $fogOut = [PSCustomObject]@{
   hard_drives = @(Get-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer |
     Select-Object Id, VMId, Name, Bus, Lun,
       @{Name='Path';Expression={ "$($_.VirtualHardDisk.Location)" }},
-      @{Name='Size';Expression={ $_.VirtualHardDisk.Size }})
+      @{Name='Size';Expression={ if ($_.VirtualHardDisk.MaximumSize) { $_.VirtualHardDisk.MaximumSize } else { $_.VirtualHardDisk.Size } }})
   dvd_drives = @(Get-SCVirtualDVDDrive -VM $fogVM -VMMServer $script:FogVmmServer |
     Select-Object Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath)
   checkpoints_count = $fogCheckpoints.Count

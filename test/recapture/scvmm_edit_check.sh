@@ -30,7 +30,7 @@ Import-Module '$module'
 \$v = Get-SCVirtualMachine -VMMServer \$s -ID '$SCVMM_ROW_ID'
 foreach (\$a in @(Get-SCVirtualNetworkAdapter -VM \$v -VMMServer \$s)) { Write-Output ('NIC ' + \$a.ID + ' ' + \$a.MACAddressType + ' ' + \$a.MACAddress) }
 \$i = 0
-foreach (\$d in @(Get-SCVirtualDiskDrive -VM \$v -VMMServer \$s)) { Write-Output ('DISK ' + \$d.ID + ' ' + \$d.Lun + ' ' + \$d.VirtualHardDisk.Size + ' ' + \$i); \$i++ }
+foreach (\$d in @(Get-SCVirtualDiskDrive -VM \$v -VMMServer \$s)) { \$sz = if (\$d.VirtualHardDisk.MaximumSize) { \$d.VirtualHardDisk.MaximumSize } else { \$d.VirtualHardDisk.Size }; Write-Output ('DISK ' + \$d.ID + ' ' + \$d.Lun + ' ' + \$sz + ' ' + \$i); \$i++ }
 Write-Output ('CPU ' + \$v.CPUCount)
 " | tr -d '\r' | grep -E '^(NIC|DISK|CPU) ' | sort)
 }
@@ -43,7 +43,7 @@ disk_size() { awk -v lun="$1" '$1 == "DISK" && $3 == lun { print $4 }' <<<"$MACH
 
 read_rows() { # sets ROWS: <Foreman interface id> <Foreman MAC> <SCVMM adapter id or none>
   local id mac sid
-  ROWS=$(api "$FORMAN_API/v2/hosts/$HOST_ID" | jq -r '.interfaces[] | "\(.id) \(.mac // "none")"' | tr -d '\r' \
+  ROWS=$(api "$FORMAN_API/v2/hosts/$HOST_ID" | jq -r '.interfaces | sort_by([(.primary | not), .id])[] | "\(.id) \(.mac // "none")"' | tr -d '\r' \
     | while read -r id mac; do
         sid=$(awk -v want="$(tr -d ':-' <<<"$mac" | tr 'A-F' 'a-f')" \
           '$1 == "NIC" { got = tolower($4); gsub(/[:-]/, "", got); if (got == want) print $2 }' <<<"$MACHINE" | head -1)

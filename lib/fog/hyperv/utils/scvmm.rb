@@ -59,7 +59,9 @@ module Fog::Hyperv::Utils::Scvmm
   # Measured: the drive carries no Path/Size/ControllerType — Path/Size compute via the VirtualHardDisk join; ControllerType: input only.
   SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ' \
                       "@{Name='Path';Expression={if ($_.VirtualHardDisk) { $_.VirtualHardDisk.Location } else { $null }}}, " \
-                      "@{Name='Size';Expression={ $_.VirtualHardDisk.Size }}"
+                      "@{Name='Size';Expression={if ($_.VirtualHardDisk) " \
+                      '{ if ($_.VirtualHardDisk.MaximumSize) { $_.VirtualHardDisk.MaximumSize } ' \
+                      'else { $_.VirtualHardDisk.Size } } else { $null }}}'
   SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
 
   # Adapter fabric references that must resolve to typed objects (key => cmdlet, var, label).

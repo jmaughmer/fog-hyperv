@@ -161,7 +161,8 @@ module Fog::Hyperv::Utils::ScvmmDevices
     def shrink_guard(row)
       disk = "$fogDisk#{row[:index]}"
       <<~PS
-        if ($null -ne #{disk}.VirtualHardDisk -and #{disk}.VirtualHardDisk.Size -ge #{row[:size]}) {
+        $fogCurSize = if ($null -ne #{disk}.VirtualHardDisk) { if (#{disk}.VirtualHardDisk.MaximumSize) { #{disk}.VirtualHardDisk.MaximumSize } else { #{disk}.VirtualHardDisk.Size } } else { 0 }
+        if ($fogCurSize -ge #{row[:size]}) {
           Fog-ScvmmSentinel '#{Fog::Hyperv::Utils::Scvmm::REFUSED}' 'a drive already holds the requested size; a disk never shrinks'
           return
         }
