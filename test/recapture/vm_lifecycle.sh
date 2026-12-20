@@ -306,7 +306,7 @@ grep -q 'DIR_OK=True' <<<"$D" || { log "FATAL: could not pre-create the VM dir";
 log "VM dir exists"
 
 # --- 1. create (the battery's leg-1b shape: NIC-bearing template clone) ---------
-ATTRS=$(jq -n --arg host "$SCVMM_PLACE_HOST" --arg tmpl "$SCVMM_TEMPLATE" \
+ATTRS=$(jq -n --arg host "$SCVMM_PLACE_HOST" --arg tmpl "$TMPL_ID" \
   --arg path "$VM_DIR" --arg notes "$TAG" \
   '{ vm_host: $host, vm_template_id: $tmpl, placement_path: $path, notes: $notes }')
 BODY=$(jq -n --arg name "$TAG" --argjson cr "$CR_ID" --argjson attrs "$ATTRS" \
