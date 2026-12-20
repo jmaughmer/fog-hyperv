@@ -45,7 +45,7 @@ if ENV['COVERAGE']
   # It applies to full-suite runs; a --name-filtered run measures a slice and
   # is not the gate.
   SCVMM_COVERAGE_FLOOR = 95
-  SCVMM_TARGETS = %r{\Afog/hyperv/(utils/scvmm\.rb|compute/(requests|models)/[^/]*scvmm[^/]*\.rb)\z}
+  SCVMM_TARGETS = %r{\Afog/hyperv/(utils/[^/]*scvmm[^/]*\.rb|compute/(requests|models)/[^/]*scvmm[^/]*\.rb)\z}
 
   Minitest.after_run do
     result = SimpleCov.result
