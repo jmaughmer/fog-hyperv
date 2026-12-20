@@ -62,14 +62,7 @@ module Fog
 
         # Decodes the batch JSON (uncamelized, symbol-keyed); raises on failure or unreadable shape.
         def self.decode(out)
-          body = out.stdout.to_s.strip
-          raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered nothing' if body.empty?
-
-          reply = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
-          rescue StandardError
-            raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON'
-          end
+          reply = Fog::Hyperv.decode_json_body!(out.stdout, 'the display summary read')
           # A decoded JSON array or scalar has no sections to read: the error
           # check below would index it with a Symbol and crash instead.
           raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON object' unless reply.is_a?(Hash)

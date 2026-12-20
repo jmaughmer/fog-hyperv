@@ -26,14 +26,7 @@ class Fog::Hyperv::Compute
         }
       PS
       out = run_cmd(script, _skip_json: true, _retryable: false, _target_computer: computer_name)
-      body = out.stdout.to_s.strip
-      raise Fog::Hyperv::Errors::ServiceError, 'the checkpoint removal answered nothing' if body.empty?
-
-      reply = begin
-        Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
-      rescue StandardError
-        raise Fog::Hyperv::Errors::ServiceError, 'the checkpoint removal answered no decodable JSON'
-      end
+      reply = Fog::Hyperv.decode_json_body!(out.stdout, 'the checkpoint removal')
       raise Fog::Hyperv::Errors::ServiceError, "the checkpoint #{id} was not found" if reply[:error]
 
       reply[:removed]

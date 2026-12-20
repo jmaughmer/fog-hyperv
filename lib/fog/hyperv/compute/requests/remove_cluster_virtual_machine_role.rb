@@ -12,7 +12,7 @@ class Fog::Hyperv::Compute
       script = Fog::Hyperv::Utils::ClusterRole.build_removal_script(vm_id)
 
       out =
-        if expected_node.nil? || expected_node.to_s.strip.empty? || (expected_node.is_a?(Array) && expected_node.empty?)
+        if Fog::Hyperv::Utils::ClusterRole.blank_node?(expected_node)
           run_cmd(script, _skip_json: true, _target_computer: computer_name)
         else
           guard = Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard(expected_node)
@@ -33,7 +33,7 @@ class Fog::Hyperv::Compute
     # and the target node is accepted and ignored.
     def remove_cluster_virtual_machine_role(id:, expected_node: nil, **_options)
       Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
-      unless expected_node.nil? || expected_node.to_s.strip.empty? || (expected_node.is_a?(Array) && expected_node.empty?)
+      unless Fog::Hyperv::Utils::ClusterRole.blank_node?(expected_node)
         Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard(expected_node)
       end
       true

@@ -17,14 +17,7 @@ class Fog::Hyperv::Compute
     # The batch decode + the enum map; the Mock mirrors this mapping exactly
     # (the mock side cannot ride the private method — it is not a Real).
     def state_rows(stdout)
-      body = stdout.to_s.strip
-      raise Fog::Hyperv::Errors::ServiceError, 'the states read answered nothing' if body.empty?
-
-      rows = begin
-        Fog::Hyperv.wrap_rows(Fog::Hyperv.uncamelize(Fog::JSON.decode(body)))
-      rescue StandardError
-        raise Fog::Hyperv::Errors::ServiceError, 'the states read answered no decodable JSON'
-      end
+      rows = Fog::Hyperv.wrap_rows(Fog::Hyperv.decode_json_body!(stdout, 'the states read'))
       names = Fog::Hyperv::Compute::Server::VM_STATE_ENUM_VALUES.invert
       rows.map { |row| { id: row[:id].to_s, state: names[row[:state].to_i] } }
     end

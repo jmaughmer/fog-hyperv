@@ -31,6 +31,18 @@ module Fog
       value.is_a?(Array) ? value : [value].compact
     end
 
+    # Decodes one PowerShell JSON response, uncamelized, or raises on blank/garbage output.
+    def self.decode_json_body!(stdout, what, error_class: Fog::Hyperv::Errors::ServiceError)
+      body = stdout.to_s.strip
+      raise error_class, "#{what} answered nothing" if body.empty?
+
+      uncamelize(Fog::JSON.decode(body))
+    rescue error_class
+      raise
+    rescue StandardError
+      raise error_class, "#{what} answered no decodable JSON"
+    end
+
     module Errors
       # A general service error occurred
       class ServiceError < Fog::Errors::Error; end

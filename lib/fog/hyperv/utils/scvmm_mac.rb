@@ -60,24 +60,31 @@ module Fog::Hyperv::Utils::ScvmmMac
     # adapter walks its pool from an offset that depends on the name, without listing the range
     # (pools hold millions). A chosen address counts as used at once; an unusable or full pool
     # is refused before any change.
-    def scvmm_mac_init_block(intent)
-      nics = intent[:network_adapters]
-      return '' unless nics.any? { |nic| nic[:mac_address] || !nic[:mac_address_pool].to_s.strip.empty? }
-
-      seeds = (intent[:avoid_macs] + nics.filter_map { |nic| nic[:mac_address] }).map do |mac|
+    def scvmm_mac_taken_seed_lines(macs:, scan_server:)
+      seeds = Array(macs).map do |mac|
         "$fogTaken[#{Fog::Hyperv::Utils::PsQuote.quote(mac.to_s.gsub(/[:-]/, ''))}] = $true"
       end
-      adapter_seed = nics.any? { |nic| !nic[:mac_address_pool].to_s.strip.empty? } ? <<~PS : ''
+      adapter_seed = scan_server ? <<~PS : ''
         foreach ($m in @(Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All | Where-Object { $_.MACAddress } | ForEach-Object { "$($_.MACAddress)" })) {
           $h = $m -replace '[:-]', ''
           if ($h -match '^[0-9a-fA-F]{12}$') { $fogTaken[$h] = $true }
         }
       PS
+      [seeds.join("\n"), adapter_seed].reject(&:empty?).join("\n")
+    end
+
+    def scvmm_mac_init_block(intent)
+      nics = intent[:network_adapters]
+      return '' unless nics.any? { |nic| nic[:mac_address] || !nic[:mac_address_pool].to_s.strip.empty? }
+
+      seed_lines = scvmm_mac_taken_seed_lines(
+        macs: intent[:avoid_macs] + nics.filter_map { |nic| nic[:mac_address] },
+        scan_server: nics.any? { |nic| !nic[:mac_address_pool].to_s.strip.empty? }
+      )
       <<~PS
         $fogChosenMacs = @()
         $fogTaken = @{}
-        #{seeds.join("\n")}
-        #{adapter_seed}
+        #{seed_lines}
       PS
     end
 

@@ -30,6 +30,10 @@ module Fog
         # Lower-cased FullyQualifiedErrorId prefixes meaning "your filter matched nothing".
         NOT_FOUND_PREFIXES = %w[psargument clusterobjectnotfound].freeze
 
+        def blank_node?(value)
+          value.nil? || value.to_s.strip.empty? || (value.is_a?(Array) && value.empty?)
+        end
+
         # True when a FullyQualifiedErrorId names a recognised "nothing matched" state; else unknown.
         def not_found_fqe?(fully_qualified_error_id)
           fqe = fully_qualified_error_id.to_s.strip

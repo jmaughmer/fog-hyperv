@@ -100,24 +100,11 @@ module Fog::Hyperv::Utils::ScvmmFinish
     # row MAC, and — when a pool source is named — every live adapter on the
     # server (a pick must not collide with any address in use anywhere).
     def scvmm_finish_taken_seed(intent)
-      seeds = (intent[:avoid_macs] + intent[:network_adapters].filter_map { |nic| nic[:mac_address] }).map do |mac|
-        "$fogTaken[#{Fog::Hyperv::Utils::PsQuote.quote(mac.to_s.gsub(/[:-]/, ''))}] = $true"
-      end
-      server_seed = if intent[:default_mac_pool].to_s.strip.empty? && intent[:host_group].to_s.strip.empty?
-                      ''
-                    else
-                      <<~PS
-                        foreach ($m in @(Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All |
-                          Where-Object { $_.MACAddress } | ForEach-Object { "$($_.MACAddress)" })) {
-                          $h = $m -replace '[:-]', ''
-                          if ($h -match '^[0-9a-fA-F]{12}$') { $fogTaken[$h] = $true }
-                        }
-                      PS
-                    end
-      <<~PS
-        #{seeds.join("\n")}
-        #{server_seed}
-      PS
+      scan_server = !intent[:default_mac_pool].to_s.strip.empty? || !intent[:host_group].to_s.strip.empty?
+      Fog::Hyperv::Utils::ScvmmMac.scvmm_mac_taken_seed_lines(
+        macs: intent[:avoid_macs] + intent[:network_adapters].filter_map { |nic| nic[:mac_address] },
+        scan_server: scan_server
+      )
     end
 
     # The requested rows as PS objects — the steps read their expectations off

@@ -20,14 +20,7 @@ class Fog::Hyperv::Compute
         ConvertTo-Json -Compress -Depth 3 -InputObject @(Get-VMSnapshot -VM (Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(vm_id)}') | Select-Object $fogFields)
       PS
       out = run_cmd(script, _skip_json: true, _target_computer: computer_name)
-      body = out.stdout.to_s.strip
-      raise Fog::Hyperv::Errors::ServiceError, 'the checkpoint read answered nothing' if body.empty?
-
-      begin
-        Fog::Hyperv.wrap_rows(Fog::Hyperv.uncamelize(Fog::JSON.decode(body)))
-      rescue StandardError
-        raise Fog::Hyperv::Errors::ServiceError, 'the checkpoint read answered no decodable JSON'
-      end
+      Fog::Hyperv.wrap_rows(Fog::Hyperv.decode_json_body!(out.stdout, 'the checkpoint read'))
     end
   end
 
