@@ -126,6 +126,7 @@ module Fog
       # reference to BootOrder loads only the first half — so the pair is
       # required together; the attach file pulls in the shared fragments itself.
       require 'fog/hyperv/utils/boot_order_attach'
+      autoload :ClusterAnswer, File.expand_path('hyperv/utils/cluster_answer', __dir__)
       autoload :ClusterCapacity, File.expand_path('hyperv/utils/cluster_capacity', __dir__)
       autoload :ClusterRole, File.expand_path('hyperv/utils/cluster_role', __dir__)
       autoload :ClusterRoleFailback, File.expand_path('hyperv/utils/cluster_role_failback', __dir__)
