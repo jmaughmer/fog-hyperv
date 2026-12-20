@@ -90,7 +90,10 @@ class Fog::Hyperv::Compute
     # is null, so an adapter read in that window can still be edited.
     def stamped_adapter_rows(rows)
       stamp = scvmm_id.to_s.strip.empty? ? id : scvmm_id
-      Fog::Hyperv.wrap_rows(rows).map do |row|
+      wrapped = Fog::Hyperv.wrap_rows(rows)
+      return wrapped if stamp.to_s.strip.empty?
+
+      wrapped.map do |row|
         row[:vm_id] = stamp if row.is_a?(Hash) && row[:vm_id].to_s.strip.empty?
         row
       end

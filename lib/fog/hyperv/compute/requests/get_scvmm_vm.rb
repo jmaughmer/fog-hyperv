@@ -68,20 +68,17 @@ class Fog::Hyperv::Compute
       end
       return rows if id.to_s.strip.empty? && name.to_s.strip.empty? && scvmm_id.to_s.strip.empty?
 
-      wanted = id.to_s
-      named = name.to_s
-      hint = scvmm_id.to_s
-      hit = rows.find do |row|
-        next true if !hint.empty? && row[:scvmm_id].to_s.casecmp(hint).zero?
-        next false unless hint.empty?
-
-        if wanted.empty?
-          row[:name].to_s.casecmp(named).zero?
-        else
-          row[:id].to_s.casecmp(wanted).zero? || row[:scvmm_id].to_s.casecmp(wanted).zero?
-        end
-      end
-      raise Fog::Errors::NotFound, "no virtual machine matches #{wanted.empty? ? named : wanted}" unless hit
+      wanted = id.to_s.strip
+      named = name.to_s.strip
+      hint = scvmm_id.to_s.strip
+      hit = rows.find { |row| row[:scvmm_id].to_s.casecmp(hint).zero? } unless hint.empty?
+      hit ||= if !wanted.empty?
+                rows.find { |row| row[:id].to_s.casecmp(wanted).zero? || row[:scvmm_id].to_s.casecmp(wanted).zero? }
+              elsif !named.empty?
+                rows.find { |row| row[:name].to_s.casecmp(named).zero? }
+              end
+      label = [wanted, named, hint].find { |value| !value.empty? }
+      raise Fog::Errors::NotFound, "no virtual machine matches #{label}" unless hit
 
       hit
     end
