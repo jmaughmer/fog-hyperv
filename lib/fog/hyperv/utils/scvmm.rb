@@ -127,16 +127,7 @@ module Fog::Hyperv::Utils::Scvmm
       value = options[:hyperv_scvmm_port]
       return DEFAULT_PORT if value.nil? || value.to_s.strip.empty?
 
-      number =
-        begin
-          case value
-          when String then Integer(value, 10)
-          when Integer then value
-          else raise TypeError, 'not a whole number'
-          end
-        rescue ArgumentError, TypeError
-          raise ArgumentError, "hyperv_scvmm_port must be a whole number, not #{value.inspect}"
-        end
+      number = whole_number(value, 'hyperv_scvmm_port')
       raise ArgumentError, "hyperv_scvmm_port must be between 1 and 65535, not #{value.inspect}" unless PORT_RANGE.cover?(number)
 
       number
