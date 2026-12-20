@@ -1057,12 +1057,13 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     reply = answer(out)
 
     assert reply[:completed]
-    assert_equal %w[done] * 5, reply[:steps].map { |step| step[:result] }
+    assert_equal %w[done] * 6, reply[:steps].map { |step| step[:result] }
     assert_equal %w[Remove-SCVirtualNetworkAdapter Set-SCVirtualNetworkAdapter New-SCVirtualNetworkAdapter
-                    Expand-SCVirtualDiskDrive New-SCVirtualDiskDrive], mutations
+                    Expand-SCVirtualDiskDrive New-SCVirtualDiskDrive Set-SCVirtualMachine], mutations
     assert_match(/Adapter=#{OTHER_ADAPTER_ID}/, calls_for('Remove-SCVirtualNetworkAdapter').first)
     assert_match(/VMNetwork=net-a/, calls_for('Set-SCVirtualNetworkAdapter').first)
     assert_match(/VMNetwork=net-b/, calls_for('New-SCVirtualNetworkAdapter').first)
+    assert_match(/JobGroup=/, calls_for('Set-SCVirtualMachine').first)
   end
 
   def test_a_device_edit_naming_a_missing_object_changes_nothing
@@ -1085,17 +1086,44 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_empty mutations
   end
 
+  def test_a_device_edit_checks_maximum_size_for_dynamic_vhdx_expand
+    fixtures = device_fixtures(
+      'Get-SCVirtualDiskDrive' => [{ 'Id' => DISK_ID, 'VirtualHardDisk' => { 'Size' => 4_194_304,
+                                                                             'MaximumSize' => 2_147_483_648 } }]
+    )
+    out = edit_devices(fixtures, hard_drives: [{ action: 'expand', hard_disk_drive_id: DISK_ID, size: 2_147_483_648 }])
+
+    assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_empty mutations
+  end
+
+  def test_a_failed_device_edit_dismisses_update_failed_state
+    fixtures = device_fixtures('Get-SCVirtualMachine' => [vm_row('Status' => 'UpdateFailed')],
+                               'FailIn' => ['Set-SCVirtualMachine'])
+    out = edit_devices(fixtures, hard_drives: [{ action: 'remove', hard_disk_drive_id: DISK_ID }])
+
+    refute answer(out)[:completed]
+    assert_equal 1, calls_for('Repair-SCVirtualMachine').size
+    assert_match(/Dismiss=True/, calls_for('Repair-SCVirtualMachine').first)
+  end
+
   def test_a_failed_step_names_its_row_and_stops_the_rest
     blank = [{ 'Id' => ADAPTER_ID, 'Name' => 'nic-1', 'MACAddress' => nil, 'MACAddressType' => 'Dynamic' }]
-    out = edit_devices(device_fixtures('Get-SCVirtualNetworkAdapter' => blank),
-                       network_adapters: [{ action: 'set', network_adapter_id: ADAPTER_ID, mac_address_pool: 'mac-pool' }],
-                       hard_drives: [{ action: 'remove', hard_disk_drive_id: DISK_ID }])
+    fixtures = device_fixtures(
+      'Get-SCVirtualNetworkAdapter' => blank,
+      'Get-SCStaticIPAddressPool' => [{ 'Id' => V4_POOL_ID, 'Name' => 'v4-pool' }]
+    )
+    out = edit_devices(
+      fixtures,
+      network_adapters: [{ action: 'set', network_adapter_id: ADAPTER_ID, mac_address_pool: 'mac-pool',
+                           ipv4_address_pool: 'v4-pool' }]
+    )
     reply = answer(out)
 
     refute reply[:completed]
     assert_equal [['grant_mac_address', "adapter #{ADAPTER_ID}", 'failed', 'the pool granted no MAC address']],
                  reply[:steps].map { |step| step.values_at(:name, :target, :result, :message) }
-    assert_empty calls_for('Remove-SCVirtualDiskDrive')
+    assert_empty calls_for('Grant-SCIPAddress')
   end
 
   def test_a_granted_mac_that_stays_dynamic_is_made_static
@@ -1134,8 +1162,8 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                                             revoke_ip_addresses: %w[192.0.2.5 192.0.2.6] }])
     reply = answer(out)
 
-    assert_equal %w[done skipped done], reply[:steps].map { |step| step[:result] }
-    assert_equal %w[Revoke-SCIPAddress Remove-SCVirtualNetworkAdapter], mutations
+    assert_equal %w[done skipped done done], reply[:steps].map { |step| step[:result] }
+    assert_equal %w[Revoke-SCIPAddress Remove-SCVirtualNetworkAdapter Set-SCVirtualMachine], mutations
   end
 
   # ---- a failure at every step ------------------------------------------------
@@ -1173,8 +1201,8 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
              { action: 'expand', hard_disk_drive_id: DISK_ID, size: 8_589_934_592 },
              { action: 'add', bus: 0, lun: 1, file_name: 'data.vhdx', size: 1_073_741_824 }]
     changes = %w[Revoke-SCIPAddress Remove-SCVirtualNetworkAdapter Set-SCVirtualNetworkAdapter
-                 New-SCVirtualNetworkAdapter Grant-SCMACAddress Grant-SCIPAddress
-                 Remove-SCVirtualDiskDrive Expand-SCVirtualDiskDrive New-SCVirtualDiskDrive]
+                 New-SCVirtualNetworkAdapter Remove-SCVirtualDiskDrive Expand-SCVirtualDiskDrive
+                 New-SCVirtualDiskDrive Set-SCVirtualMachine Grant-SCMACAddress Grant-SCIPAddress]
 
     assert_stops_at_every_change(changes, fixtures) do |rows|
       edit_devices(rows, network_adapters: adapters, hard_drives: disks)

@@ -70,7 +70,8 @@ class UnitScvmmDevicesTest < Minitest::Test
     edit(network_adapters: [{ action: 'add', vm_network: 'net-a' }, { action: 'set', network_adapter_id: NIC_A, vlan_id: 7 },
                             { action: 'remove', network_adapter_id: NIC_B }])
 
-    assert_equal %w[remove_adapter set_adapter add_adapter], script.scan(/^\s*Fog-Step '(\w+)'/).flatten
+    assert_equal %w[remove_adapter set_adapter add_adapter apply_device_changes],
+                 script.scan(/^\s*Fog-Step '(\w+)'/).flatten
   end
 
   def test_a_shared_network_is_looked_up_once
@@ -84,17 +85,26 @@ class UnitScvmmDevicesTest < Minitest::Test
                               mac_address: '0016D3CC001A' }])
 
     assert_includes script,
-                    "Set-SCVirtualNetworkAdapter -VLanEnabled $true -VLanID 7 -MACAddress '00:16:d3:cc:00:1a' -MACAddressType 'Static'"
+                    'Set-SCVirtualNetworkAdapter -JobGroup $fogJobGroup -VLanEnabled $true -VLanID 7 ' \
+                    "-MACAddress '00:16:d3:cc:00:1a' -MACAddressType 'Static'"
+    assert_includes script, 'Set-SCVirtualMachine -VM $fogVM -JobGroup $fogJobGroup'
   end
 
   def test_an_added_adapter_is_synthetic_and_takes_its_grants
     edit(network_adapters: [{ action: 'add', vm_network: 'net-a', mac_address_pool: 'pool-1',
                               ipv4_address_pool: 'pool-4', ip_address: '192.0.2.10' }])
 
-    assert_includes script, '$fogState.Nic1 = New-SCVirtualNetworkAdapter -VM $fogVM -VMNetwork $fogNicNetwork -Synthetic'
+    assert_includes script,
+                    '$null = New-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer ' \
+                    '-JobGroup $fogJobGroup -VMNetwork $fogNicNetwork -Synthetic'
     assert_includes script, 'Grant-SCMACAddress -MACAddressPool $fogPool1 -VirtualNetworkAdapter $fogState.Nic1'
     assert_includes script, '-StaticIPAddressPool $fogPool2 -GrantToObjectType VirtualNetworkAdapter ' \
                             "-GrantToObjectID $fogState.Nic1.Id -IPAddress '192.0.2.10'"
+
+    apply_change = script.index('Set-SCVirtualMachine -VM $fogVM -JobGroup $fogJobGroup')
+    grant = script.index('Grant-SCMACAddress')
+
+    assert_operator apply_change, :<, grant, 'apply_device_changes runs before the grants'
   end
 
   def test_the_answer_carries_the_written_mac_addresses
@@ -110,7 +120,14 @@ class UnitScvmmDevicesTest < Minitest::Test
   def test_an_expand_is_sent_in_whole_gib
     edit(hard_drives: [{ action: 'expand', hard_disk_drive_id: DISK_ID, size: 8 * GIB }])
 
-    assert_includes script, 'Expand-SCVirtualDiskDrive -VirtualDiskDrive $fogDisk1 -VirtualHardDiskSizeGB 8'
+    assert_includes script,
+                    'Expand-SCVirtualDiskDrive -VirtualDiskDrive $fogDisk1 -VirtualHardDiskSizeGB 8 -JobGroup $fogJobGroup'
+  end
+
+  def test_failed_edit_dismisses_update_failed_state
+    edit(hard_drives: [{ action: 'remove', hard_disk_drive_id: DISK_ID }])
+
+    assert_includes script, 'Repair-SCVirtualMachine -VM $fogFresh -Dismiss -ErrorAction SilentlyContinue'
   end
 
   def test_a_failed_step_is_an_answer_and_not_an_error

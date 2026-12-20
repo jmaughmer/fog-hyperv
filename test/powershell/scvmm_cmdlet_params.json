@@ -3021,5 +3021,54 @@
       "OnBehalfOfUser",
       "OnBehalfOfUserRole"
     ]
+  },
+  "Repair-SCVirtualMachine": {
+    "Retry": [
+      "VM",
+      "Retry",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Agent": [
+      "VM",
+      "Agent",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Dismiss": [
+      "VM",
+      "Dismiss",
+      "Force",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "MigrateDBOnlyVM": [
+      "VM",
+      "MigrateDBOnlyVM",
+      "VMHost",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Undo": [
+      "VM",
+      "Undo",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
   }
 }

@@ -18,7 +18,7 @@ class UnitScvmmParamContractTest < Minitest::Test
   COMMON = %w[verbose debug erroraction warningaction informationaction
               errorvariable warningvariable informationvariable outvariable
               outbuffer pipelinevariable].freeze
-  SC_CMDLET = /\b((?:Get|Set|New|Remove|Resize|Expand|Add|Grant|Revoke|Move|Start|Stop|Reset|Read)-SC[A-Za-z]+)\b/
+  SC_CMDLET = /\b((?:Get|Set|New|Remove|Resize|Expand|Add|Grant|Revoke|Move|Start|Stop|Reset|Read|Repair)-SC[A-Za-z]+)\b/
 
   VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
   SCVMM_ID = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'

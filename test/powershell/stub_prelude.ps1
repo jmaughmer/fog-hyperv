@@ -210,7 +210,7 @@ function New-SCVirtualNetworkAdapter {
 function Set-SCVirtualNetworkAdapter {
   [CmdletBinding()]
   param($VMNetwork, $VMSubnet, $LogicalNetwork, $PortClassification,
-        $VLanEnabled, $VLanID, $MACAddress, $MACAddressType,
+        $VLanEnabled, $VLanID, $MACAddress, $MACAddressType, $JobGroup,
         [Parameter(ValueFromPipeline)]$InputObject)
   process {
     $bound = $PSBoundParameters
@@ -225,12 +225,20 @@ function Set-SCVirtualNetworkAdapter {
 }
 # The removals take their object from the pipeline, as the composed calls do.
 function Remove-SCVirtualNetworkAdapter {
-  [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject)
-  process { Fog-StubRecord 'Remove-SCVirtualNetworkAdapter' @{ Adapter = $InputObject } }
+  [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject, $JobGroup)
+  process {
+    $recorded = @{ Adapter = $InputObject }
+    if ($PSBoundParameters.ContainsKey('JobGroup')) { $recorded['JobGroup'] = $JobGroup }
+    Fog-StubRecord 'Remove-SCVirtualNetworkAdapter' $recorded
+  }
 }
 function Remove-SCVirtualDiskDrive {
-  [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject)
-  process { Fog-StubRecord 'Remove-SCVirtualDiskDrive' @{ Drive = $InputObject } }
+  [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject, $JobGroup)
+  process {
+    $recorded = @{ Drive = $InputObject }
+    if ($PSBoundParameters.ContainsKey('JobGroup')) { $recorded['JobGroup'] = $JobGroup }
+    Fog-StubRecord 'Remove-SCVirtualDiskDrive' $recorded
+  }
 }
 # The disk verbs: the add rides the VM set and answers the created row; the
 # expand carries the drive object and the GB target, and NO server parameter
@@ -246,18 +254,22 @@ function New-SCVirtualDiskDrive {
                      Bus = $Bus; Lun = $LUN }
 }
 function Expand-SCVirtualDiskDrive {
-  [CmdletBinding()] param($VirtualDiskDrive, $VirtualHardDiskSizeGB)
+  [CmdletBinding()] param($VirtualDiskDrive, $VirtualHardDiskSizeGB, $JobGroup)
   Fog-StubRecord 'Expand-SCVirtualDiskDrive' $PSBoundParameters
 }
 function Set-SCVirtualMachine {
   [CmdletBinding()]
   param($VM, $Name, $Description, $MemoryMB, $CPUCount, $Cloud, $SecureBootTemplate,
         $SecureBootEnabled, $DynamicMemoryEnabled, $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB,
-        $HighlyAvailable, $ClusterPreferredOwner)
+        $HighlyAvailable, $ClusterPreferredOwner, $JobGroup)
   Fog-StubRecord 'Set-SCVirtualMachine' $PSBoundParameters
   # The capture semantics: a fixture row answers it (the capture path); none
   # answers null — the full scan is the fallback path.
   Fog-StubRows 'Set-SCVirtualMachine' | Select-Object -First 1
+}
+function Repair-SCVirtualMachine {
+  [CmdletBinding()] param($VM, [switch]$Dismiss, [switch]$Force)
+  Fog-StubRecord 'Repair-SCVirtualMachine' $PSBoundParameters
 }
 # The typed-object resolutions the disk and edit bodies compose ahead of
 # their verb: the fixture row rides the ref's name-or-id.
