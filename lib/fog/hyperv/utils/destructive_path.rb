@@ -15,7 +15,7 @@ module Fog
         SPLIT_SEPARATORS = %r{[/\\]+}
 
         DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
-        CSV_ROOT = %r{\A[A-Za-z]:\\(?:ClusterStorage|.*\\ClusterStorage)(?:\\Volume[^\\]+)?[\\/]*\z}i
+        CSV_ROOT = %r{\A[A-Za-z]:[\\/]+(?:ClusterStorage(?:[\\/]+[^\\/]+)?|.*[\\/]ClusterStorage(?:[\\/]+Volume[^\\/]+)?)[\\/]*\z}i
         UNC_ROOT = /\A\\\\[^\\]+(?:\\[^\\]+)?\\*\z/
 
         # WinRM cannot pass the login on to a file server, and Test-Path answers for a share

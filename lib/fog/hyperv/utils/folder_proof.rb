@@ -44,8 +44,8 @@ module Fog
           }
         PS
 
-        DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
-        CSV_FOLDER = %r{\A[A-Za-z]:[\\/]+ClusterStorage(?:[\\/]+[^\\/]+)?[\\/]*\z}i
+        DRIVE_ROOT = Fog::Hyperv::Utils::DestructivePath::DRIVE_ROOT
+        CSV_ROOT = Fog::Hyperv::Utils::DestructivePath::CSV_ROOT
 
         KEEP_REASONS = {
           'REPARSE' => 'the folder itself is a junction or symlink — its target holds the bytes',
@@ -95,8 +95,7 @@ module Fog
 
         def refuse_root!(folder)
           value = folder.to_s
-          return unless value.match?(DRIVE_ROOT) || value.match?(Fog::Hyperv::Utils::DestructivePath::CSV_ROOT) ||
-                        value.match?(CSV_FOLDER)
+          return unless value.match?(DRIVE_ROOT) || value.match?(CSV_ROOT)
 
           raise Fog::Hyperv::Errors::UnsafeDeletion,
                 "refusing to recurse into #{value.inspect}: a drive root or cluster-shared-volume root " \

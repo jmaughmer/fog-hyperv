@@ -18,8 +18,8 @@ class Fog::Hyperv::Compute
         rescue URI::InvalidURIError
           nil
         end
-      unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty? && !url.to_s.match?(/[\s\x00-\x1f]/)
-        raise ArgumentError, "url must be an http(s) URL the host can reach; got #{url.inspect}"
+      unless uri.is_a?(URI::HTTP) && !uri.host.to_s.empty? && uri.userinfo.nil? && !url.to_s.match?(/[\s\x00-\x1f]/)
+        raise ArgumentError, 'url must be an http(s) URL without embedded credentials that the host can reach'
       end
 
       dest = Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(path, __method__)

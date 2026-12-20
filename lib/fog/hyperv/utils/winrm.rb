@@ -42,7 +42,9 @@ module Fog::Hyperv::Utils::Winrm
   # Bootdisk pull URLs carry a per-pull nonce; the script text that rides
   # debug logs and error payloads never carries it whole.
   def redact_script_secrets(text)
-    text.to_s.gsub(%r{/bootdisk-pull/[0-9a-f]{32}\.iso}i, '/bootdisk-pull/[REDACTED].iso')
+    text.to_s
+        .gsub(%r{/bootdisk-pull/[0-9a-f]{32}\.iso}i, '/bootdisk-pull/[REDACTED].iso')
+        .gsub(%r{(https?://)[^/\s'"@]+@}i, '\1[REDACTED]@')
   end
 
   module_function :redact_script_secrets

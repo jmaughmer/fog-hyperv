@@ -67,7 +67,8 @@ module Fog
           return false if path.nil? || root.nil?
           return false if path.split('\\').include?('..') || root.split('\\').include?('..')
 
-          path == root || path.start_with?("#{root}\\")
+          prefix = root.end_with?('\\') ? root : "#{root}\\"
+          path == root || path.start_with?(prefix)
         end
 
         # Refuse, naming both sides, unless the path is inside the root.
@@ -132,7 +133,8 @@ module Fog
         def normalize(value)
           return nil unless value.is_a?(String)
 
-          value.tr('/', '\\').upcase.sub(/\\+\z/, '')
+          cleaned = value.tr('/', '\\').upcase.sub(/\\+\z/, '')
+          cleaned.match?(/\A[A-Z]:\z/) ? "#{cleaned}\\" : cleaned
         end
       end
     end
