@@ -21,7 +21,7 @@ class Fog::Hyperv::Compute
           ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ removed = $false; error = 'NOT_FOUND' })
         }
         else {
-          $null = Remove-VMSnapshot -VM $fogCp
+          $null = Remove-VMSnapshot -VMSnapshot $fogCp -Confirm:$false
           ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ removed = $true; error = $null })
         }
       PS

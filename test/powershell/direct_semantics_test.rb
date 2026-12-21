@@ -162,6 +162,8 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
     assert @client.remove_vm_checkpoint(vm_id: VM_ID, id: CP_ID)
     assert_equal 1, calls_for('Remove-VMSnapshot').size, 'the remover rides the checkpoint object'
+    assert_includes calls_for('Remove-VMSnapshot').first, 'VMSnapshot',
+                    'the remover binds the real Windows parameter name'
   end
 
   def test_the_checkpoint_remove_raises_on_the_miss_verdict

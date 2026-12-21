@@ -251,7 +251,8 @@ function Add-VMHardDiskDrive {
 
 function Remove-VMSnapshot {
   [CmdletBinding()]
-  param([Parameter(ValueFromPipeline)]$VMCheckpoint, $VM, $Name)
+  param([Parameter(ValueFromPipeline)]$VMCheckpoint, $VMSnapshot, $VM, $Name,
+        [switch]$Confirm)
   process { Fog-StubRecord 'Remove-VMSnapshot' $PSBoundParameters }
 }
 function Remove-VM {

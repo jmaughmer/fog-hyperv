@@ -91,7 +91,8 @@ class UnitVmCheckpointsTest < Minitest::Test
     assert_includes script, 'Get-VM -Id', 'the machine resolves first — a miss raises the cmdlet error'
     assert_includes script, "Where-Object { [string]$_.Id -ieq '#{CP_ID}' }",
                     'the checkpoint resolves by Id, case-insensitively'
-    assert_includes script, 'Remove-VMSnapshot -VM $fogCp', 'the remover rides the checkpoint object'
+    assert_includes script, 'Remove-VMSnapshot -VMSnapshot $fogCp -Confirm:$false',
+                    'the remover rides the checkpoint object'
     assert_includes script, "removed = $false; error = 'NOT_FOUND'", 'the miss answers the named verdict'
     refute options[:_retryable], 'a repeated remove of a gone checkpoint must never re-run'
   end
