@@ -253,6 +253,10 @@ function New-SCVirtualDiskDrive {
   [PSCustomObject]@{ Id = '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0'; VMId = $VM.VMId; Name = $FileName;
                      Bus = $Bus; Lun = $LUN }
 }
+function New-SCVirtualScsiAdapter {
+  [CmdletBinding()] param($VMMServer, $JobGroup, $AdapterID)
+  Fog-StubRecord 'New-SCVirtualScsiAdapter' $PSBoundParameters
+}
 function Expand-SCVirtualDiskDrive {
   [CmdletBinding()] param($VirtualDiskDrive, $VirtualHardDiskSizeGB, $JobGroup)
   Fog-StubRecord 'Expand-SCVirtualDiskDrive' $PSBoundParameters

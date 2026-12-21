@@ -2671,6 +2671,60 @@
       "OnBehalfOfUserRole"
     ]
   },
+  "New-SCVirtualScsiAdapter": {
+    "VM": [
+      "VMMServer",
+      "VM",
+      "AdapterID",
+      "ShareVirtualScsiAdapter",
+      "Synthetic",
+      "ScsiControllerType",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "HardwareProfile": [
+      "VMMServer",
+      "HardwareProfile",
+      "AdapterID",
+      "ShareVirtualScsiAdapter",
+      "Synthetic",
+      "ScsiControllerType",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "Template": [
+      "VMMServer",
+      "VMTemplate",
+      "AdapterID",
+      "ShareVirtualScsiAdapter",
+      "Synthetic",
+      "ScsiControllerType",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ],
+    "JobGroup": [
+      "VMMServer",
+      "JobGroup",
+      "AdapterID",
+      "ShareVirtualScsiAdapter",
+      "Synthetic",
+      "ScsiControllerType",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
   "Read-SCVirtualMachine": {
     "FullRefreshSingleVm": [
       "VM",

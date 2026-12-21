@@ -298,6 +298,35 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, 'Add-Type'
   end
 
+  def test_a_bare_create_composes_the_scsi_adapter_once_before_the_disk_children
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(
+      name: 'scsi-bare', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      hard_drives: [
+        { bus: 0, lun: 0, controller_type: 'SCSI', path: 'C:\\VMs', file_name: 'one.vhdx', size: 1_048_576 },
+        { bus: 0, lun: 1, controller_type: 'SCSI', path: 'C:\\VMs', file_name: 'two.vhdx', size: 1_048_576 }
+      ]
+    )
+    script = last_script
+    adapter = '$null = New-SCVirtualScsiAdapter -VMMServer $script:FogVmmServer -JobGroup $fogJobGroup -AdapterID 0'
+
+    assert_equal 1, script.scan(adapter).size
+    assert_operator script.index(adapter), :<, script.index('New-SCVirtualDiskDrive')
+  end
+
+  def test_a_template_create_does_not_compose_a_scsi_adapter
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(
+      name: 'scsi-template', vm_template: 'lab-golden-template', vm_host: 'node1.example.com', path: 'C:\\VMs',
+      hard_drives: [{ bus: 0, lun: 0, controller_type: 'SCSI', path: 'C:\\VMs',
+                      file_name: 'one.vhdx', size: 1_048_576 }]
+    )
+
+    refute_includes last_script, 'New-SCVirtualScsiAdapter'
+  end
+
   def test_a_blank_ref_on_the_second_nic_emits_nothing_and_leaks_no_variable
     answer('{"vm": null, "job": null, "completed": false}')
 

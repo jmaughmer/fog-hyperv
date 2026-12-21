@@ -135,6 +135,7 @@ class Fog::Hyperv::Compute
         lines << scvmm_child_call('New-SCVirtualNetworkAdapter',
                                   args.map { |key, value| value == true ? "-#{key}" : "-#{key} #{value}" })
       end
+      lines.concat(scvmm_scsi_adapter_lines(intent))
       storage_class = nil
       intent[:hard_drives].each do |disk|
         if disk[:storage_classification] != storage_class
@@ -150,6 +151,16 @@ class Fog::Hyperv::Compute
         lines << scvmm_child_call('New-SCVirtualDiskDrive', parts)
       end
       lines.reject { |line| line.to_s.strip.empty? }.join("\n")
+    end
+
+    # A bare VM needs its SCSI controllers composed before the disk children.
+    def scvmm_scsi_adapter_lines(intent)
+      return [] if intent[:set] == :new_vm_from_template
+
+      intent[:hard_drives]
+        .reject { |disk| disk[:controller_type].to_s.upcase == 'IDE' }
+        .map { |disk| disk[:bus].to_i }.uniq.sort
+        .map { |bus| scvmm_child_call('New-SCVirtualScsiAdapter', ["-AdapterID #{bus}"]) }
     end
 
     # The child's spine: the server, the JobGroup claim, and the child's own
