@@ -157,10 +157,11 @@ class Fog::Hyperv::Compute
     def scvmm_scsi_adapter_lines(intent)
       return [] if intent[:set] == :new_vm_from_template
 
-      intent[:hard_drives]
-        .reject { |disk| disk[:controller_type].to_s.upcase == 'IDE' }
-        .map { |disk| disk[:bus].to_i }.uniq.sort
-        .map { |bus| scvmm_child_call('New-SCVirtualScsiAdapter', ["-AdapterID #{bus}"]) }
+      buses = intent[:hard_drives].reject { |disk| disk[:controller_type].to_s.upcase == 'IDE' }
+                                  .map { |disk| disk[:bus].to_i }
+      return [] if buses.empty?
+
+      Array.new(buses.max + 1) { scvmm_child_call('New-SCVirtualScsiAdapter', []) }
     end
 
     # The child's spine: the server, the JobGroup claim, and the child's own

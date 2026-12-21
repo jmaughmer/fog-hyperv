@@ -309,7 +309,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
       ]
     )
     script = last_script
-    adapter = '$null = New-SCVirtualScsiAdapter -VMMServer $script:FogVmmServer -JobGroup $fogJobGroup -AdapterID 0'
+    adapter = '$null = New-SCVirtualScsiAdapter -VMMServer $script:FogVmmServer -JobGroup $fogJobGroup'
 
     assert_equal 1, script.scan(adapter).size
     assert_operator script.index(adapter), :<, script.index('New-SCVirtualDiskDrive')
