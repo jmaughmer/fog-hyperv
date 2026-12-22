@@ -147,7 +147,9 @@ class UnitRetryableRequestsTest < Minitest::Test
     )
     @client.new_vm_compound(name: 'vm1', path: 'C:\\VMs\\vm1')
 
-    flags = @client.recorded_shells.map { |_kind, _subject, options| options.fetch(:_retryable) { options[:retryable] } }
+    flags = @client.recorded_shells.map do |_kind, _subject, options|
+      options.fetch(:_retryable) { options[:retryable] }
+    end
 
     assert_equal 13, @client.recorded_shells.size, 'one call per mutator'
     assert_equal Array.new(13, false), flags, 'every mutator is declared unretryable'
@@ -174,9 +176,13 @@ class UnitRetryableRequestsTest < Minitest::Test
     client.remove_scvmm_vm(id: VM_ID)
     client.remove_scvmm_vm_checkpoint(id: VM_ID, checkpoint_id: '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709')
     client.finish_scvmm_vm(id: VM_ID)
-    client.edit_scvmm_vm_devices(id: VM_ID, hard_drives: [{ action: 'remove', hard_disk_drive_id: '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0' }])
+    client.edit_scvmm_vm_devices(
+      id: VM_ID,
+      hard_drives: [{ action: 'remove', hard_disk_drive_id: '5c6d7e8f-9a0b-41c2-d3e4-f5a6b7c8d9e0' }]
+    )
 
-    read_flags, write_flags = client.recorded_shells.each_with_object([[], []]) do |(_kind, _subject, options), (reads, writes)|
+    read_flags, write_flags = client.recorded_shells.each_with_object([[], []]) do |entry, (reads, writes)|
+      options = entry.last
       (options[:_retryable] ? reads : writes) << options[:_retryable]
     end
 
@@ -238,5 +244,28 @@ class UnitRetryableRequestsTest < Minitest::Test
 
     assert_equal 'OK', answer, 'the second call rode a fresh shell'
     assert_equal 1, fresh.runs, 'the fresh shell ran exactly once — the dead one was gone, not retried'
+  end
+
+  def test_vm_device_mutations_emit_the_cluster_sync
+    device_id = '7ea3b4c5-d6e7-4f80-91a2-b3c4d5e6f709'
+    calls = [
+      -> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx') },
+      -> { @client.remove_vm_hard_disk_drive(vm_id: VM_ID, id: device_id) },
+      -> { @client.add_vm_network_adapter(vm_id: VM_ID) },
+      -> { @client.remove_vm_network_adapter(vm_id: VM_ID, id: device_id) }
+    ]
+
+    calls.each do |call|
+      @client.recorded_shells.clear
+      call.call
+
+      assert_equal 1, @client.recorded_shells.size
+      kind, commands, = @client.recorded_shells.first
+
+      assert_equal :run_cmdlist, kind
+      script = commands.map(&:first).join("\n")
+
+      assert_includes script, 'Update-ClusterVirtualMachineConfiguration -VMId'
+    end
   end
 end
