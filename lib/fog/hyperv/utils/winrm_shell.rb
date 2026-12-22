@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'monitor'
+
 module Fog
   module Hyperv
     module Utils
@@ -47,7 +49,8 @@ module Fog
         def with_reusable_shell(conn, retryable: true)
           # Identity-keyed: a recycled object_id must never hand a new connection an old shell.
           key = conn
-          mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] ||= Mutex.new }
+          # Nested fog calls may re-enter the same connection guard.
+          mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] ||= Monitor.new }
           mutex.synchronize do
             reopened = false
             begin

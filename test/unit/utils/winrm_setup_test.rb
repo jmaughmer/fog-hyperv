@@ -102,6 +102,24 @@ class UnitWinrmSetupTest < Minitest::Test
            'a fresh runspace gets the settings prefixed again'
   end
 
+  def test_nested_guards_share_one_runspace_without_recursive_locking
+    shell = RecordingShell.new
+    connection = RecordingConnection.new(shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+
+    client.send(:with_reusable_shell, connection) do
+      client.send(:with_reusable_shell, connection) { |run| run.call('Get-VM') }
+      client.send(:with_reusable_shell, connection) { |run| run.call('Stop-VM') }
+    end
+
+    assert_equal 2, shell.calls.size
+    assert_includes shell.calls.first, 'Get-VM'
+    assert_includes shell.calls.last, 'Stop-VM'
+  end
+
   # ------------------------------------------------ the reopen-and-replay guard
   #
   # A runspace the WinRM service forgot answers the next command with a lost
