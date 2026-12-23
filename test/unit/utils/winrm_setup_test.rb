@@ -213,7 +213,12 @@ class UnitWinrmSetupTest < Minitest::Test
     )
     monitor = SignalingMonitor.new
     client.send(:shell_registry_mutex).synchronize do
-      (client.instance_variable_get(:@shell_mutexes) ||= {}.compare_by_identity)[connection] = monitor
+      mutexes = client.instance_variable_get(:@shell_mutexes)
+      unless mutexes
+        mutexes = {}.compare_by_identity
+        client.instance_variable_set(:@shell_mutexes, mutexes)
+      end
+      mutexes[connection] = monitor
     end
     a_inside = Queue.new
     a_release = Queue.new
