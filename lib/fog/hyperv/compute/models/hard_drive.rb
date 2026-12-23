@@ -127,7 +127,7 @@ class Fog::Hyperv::Compute
           ),
           resource_pool_name: pool_name,
 
-          _return_fields: self.class.attributes - %i[allow_unverified_paths]
+          _return_fields: self.class.wire_attributes
         )
       )
     end

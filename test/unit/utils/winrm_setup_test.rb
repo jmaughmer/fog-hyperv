@@ -137,6 +137,29 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_equal 1, shell.calls.size, 'the inner mutation was attempted once, not replayed by the outer guard'
   end
 
+  def test_an_outer_guard_does_not_replay_a_nested_mutation_on_another_connection
+    outer_shell = ScriptedShell.new([Errno::ECONNRESET])
+    inner_shell = ScriptedShell.new
+    outer_connection = RecordingConnection.new(outer_shell)
+    inner_connection = RecordingConnection.new(inner_shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    mutations = 0
+
+    assert_raises(Errno::ECONNRESET) do
+      client.send(:with_reusable_shell, outer_connection, retryable: true) do |outer_run|
+        client.send(:with_reusable_shell, inner_connection, retryable: false) { |run| run.call('mutation') }
+        mutations += 1
+        outer_run.call('outer')
+      end
+    end
+
+    assert_equal 1, mutations
+    assert_equal 1, inner_shell.calls.size
+  end
+
   def test_nested_guards_keep_the_outer_call_in_flight
     shell = RecordingShell.new
     connection = RecordingConnection.new(shell)
@@ -152,6 +175,33 @@ class UnitWinrmSetupTest < Minitest::Test
     end
 
     assert client.reusable?, 'the outer guard clears the state when it returns'
+  end
+
+  def test_in_flight_state_last_through_shell_close
+    shell = BlockingCloseShell.new([:settings])
+    connection = RecordingConnection.new(shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    client.send(:with_reusable_shell, connection) { |run| run.call('prime') }
+    shell.queue(Errno::ECONNRESET)
+    error = nil
+    thread = Thread.new do
+      begin
+        client.send(:with_reusable_shell, connection, retryable: false) { |run| run.call('mutation') }
+      rescue Errno::ECONNRESET => e
+        error = e
+      end
+    end
+
+    shell.close_started.pop
+    refute client.reusable?, 'the guard remains in flight while the lost shell closes'
+    shell.release_close << true
+    thread.join(5)
+
+    assert_instance_of Errno::ECONNRESET, error
+    refute thread.alive?
   end
 
   # ------------------------------------------------ the reopen-and-replay guard
@@ -203,6 +253,22 @@ class UnitWinrmSetupTest < Minitest::Test
 
     def closed?
       @closed
+    end
+  end
+
+  class BlockingCloseShell < ScriptedShell
+    attr_reader :close_started, :release_close
+
+    def initialize(outcomes = [])
+      super
+      @close_started = Queue.new
+      @release_close = Queue.new
+    end
+
+    def close
+      @close_started << true
+      @release_close.pop
+      super
     end
   end
 

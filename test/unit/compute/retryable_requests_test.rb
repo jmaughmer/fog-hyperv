@@ -13,6 +13,7 @@ require 'fog/hyperv/compute/requests/add_vm_dvd_drive'
 require 'fog/hyperv/compute/requests/convert_vm_network_adapter'
 require 'fog/hyperv/compute/requests/get_vm'
 require 'fog/hyperv/compute/models/network_adapter'
+require 'fog/hyperv/compute/models/hard_drive'
 
 # The family test below drives the whole removal/rename mutator list, and
 # fog-core requires a provider's request files only when the service class is
@@ -80,6 +81,15 @@ class UnitRetryableRequestsTest < Minitest::Test
   class GuardClient < Fog::Hyperv::Compute::Real
     def connect(_endpoint = nil)
       nil
+    end
+  end
+
+  class DriveService
+    attr_reader :args
+
+    def add_vm_hard_disk_drive(**args)
+      @args = args
+      {}
     end
   end
 
@@ -286,6 +296,18 @@ class UnitRetryableRequestsTest < Minitest::Test
       assert_equal fields, commands.last.last[:_return_fields],
                    'the closing read must carry the projection used by the normal write path'
     end
+  end
+
+  def test_hard_drive_create_excludes_scvmm_only_projection_fields
+    service = DriveService.new
+    drive = Fog::Hyperv::Compute::HardDrive.new(
+      service: service, vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx'
+    )
+    drive.create
+
+    fields = service.args.fetch(:_return_fields)
+    scvmm_only = Fog::Hyperv::Compute::HardDrive::SCVMM_ONLY_ATTRIBUTES
+    refute (fields & scvmm_only).any?, 'SCVMM-only fields must not become null direct-wire properties'
   end
 
   def cluster_mutation_harness

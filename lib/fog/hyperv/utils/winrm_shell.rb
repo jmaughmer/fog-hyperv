@@ -19,7 +19,7 @@ module Fog
         ].join('; ').freeze
 
         def close
-          @closed = true
+          shell_registry_mutex.synchronize { @closed = true }
           keys = shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity).keys }
           keys.each do |key|
             mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] }
@@ -29,10 +29,9 @@ module Fog
               close_cached_shell_unlocked(key)
             end
           end
+          # Connection monitors stay registered: a waiter may already hold one.
           shell_registry_mutex.synchronize do
-            (@shell_mutexes ||= {}.compare_by_identity).clear
             (@shell_settings_applied ||= {}.compare_by_identity).clear
-            (@shell_guard_states ||= {}.compare_by_identity).clear
           end
           close_long_operation_connections
           nil
@@ -42,8 +41,9 @@ module Fog
         # call in flight, no error escaped the last call unrecovered, and
         # not closed. The flag trio rides the call guard below.
         def reusable?
-          in_flight = in_flight_mutex.synchronize { @in_flight_script_count.to_i.positive? }
-          !in_flight && !@transport_error_seen && !@closed
+          shell_registry_mutex.synchronize do
+            !@in_flight_script_count.to_i.positive? && !@transport_error_seen && !@closed
+          end
         end
 
         private
@@ -53,50 +53,81 @@ module Fog
           key = conn
           # Nested fog calls may re-enter the same connection guard.
           mutex = shell_registry_mutex.synchronize { (@shell_mutexes ||= {}.compare_by_identity)[key] ||= Monitor.new }
-          state = shell_registry_mutex.synchronize do
-            (@shell_guard_states ||= {}.compare_by_identity)[key] ||= { frames: [] }
-          end
           mutex.synchronize do
-            frame = { runs: 0, reopened: false, nested_activity: false, nested_error: false }
-            state[:frames] << frame
+            frame = enter_guard
             begin
-              begin
-                frame[:runs] = 0
-                shell = cached_or_open_shell(key, conn)
-                run = lambda do |script|
-                  payload = shell_settings_applied?(key) ? script : "#{SHELL_SETTINGS}\n#{script}"
-                  result = shell.run(payload)
-                  shell_registry_mutex.synchronize { (@shell_settings_applied ||= {}.compare_by_identity)[key] = true }
-                  frame[:runs] += 1
-                  # An ancestor must not replay work performed by a nested call.
-                  state[:frames][0...-1].each { |ancestor| ancestor[:nested_activity] = true }
-                  result
-                end
-                result = with_in_flight_flag { yield run }
-                @transport_error_seen = false
-                result
-              rescue StandardError => e
-                state[:frames][0...-1].each { |ancestor| ancestor[:nested_error] = true }
-                # A lost shell is EVICTED whether or not this call may retry — a
-                # dead runspace never stays cached — and the retry only ever
-                # repeats a call that returned nothing and had no nested activity.
-                lost = shell_lost?(e)
-                close_cached_shell_unlocked(key) if lost
-                if retryable && frame[:runs].zero? && !frame[:reopened] && lost &&
-                   !frame[:nested_activity] && !frame[:nested_error]
-                  frame[:reopened] = true
-                  retry
-                end
-                @transport_error_seen = true
-                raise
-              end
+              run_guarded_shell(key, conn, retryable: retryable, frame: frame) { |run| yield run }
             ensure
-              state[:frames].pop
-              if state[:frames].empty?
-                shell_registry_mutex.synchronize { (@shell_guard_states ||= {}.compare_by_identity).delete(key) }
-              end
+              leave_guard(frame)
             end
           end
+        end
+
+        def run_guarded_shell(key, conn, retryable:, frame:)
+          shell_registry_mutex.synchronize { frame[:runs] = 0 }
+          shell = cached_or_open_shell(key, conn)
+          run = lambda do |script|
+            payload = shell_settings_applied?(key) ? script : "#{SHELL_SETTINGS}\n#{script}"
+            result = shell.run(payload)
+            shell_registry_mutex.synchronize do
+              (@shell_settings_applied ||= {}.compare_by_identity)[key] = true
+              frame[:runs] += 1
+            end
+            mark_guard_ancestors(frame, :nested_activity)
+            result
+          end
+          result = yield run
+          shell_registry_mutex.synchronize { @transport_error_seen = false }
+          result
+        rescue StandardError => e
+          raise unless retry_guard?(key, e, retryable: retryable, frame: frame)
+
+          retry
+        end
+
+        def enter_guard
+          shell_registry_mutex.synchronize do
+            thread_id = Thread.current.object_id
+            parent = (@guard_frames || []).reverse.find { |candidate| candidate[:thread_id] == thread_id }
+            frame = { thread_id: thread_id, parent: parent, runs: 0, reopened: false,
+                      nested_activity: false, nested_error: false }
+            (@guard_frames ||= []) << frame
+            @in_flight_script_count = @in_flight_script_count.to_i + 1
+            frame
+          end
+        end
+
+        def leave_guard(frame)
+          shell_registry_mutex.synchronize do
+            @guard_frames.delete_if { |candidate| candidate.equal?(frame) }
+            @in_flight_script_count -= 1
+          end
+        end
+
+        def mark_guard_ancestors(frame, field)
+          shell_registry_mutex.synchronize do
+            ancestor = frame[:parent]
+            while ancestor
+              ancestor[field] = true
+              ancestor = ancestor[:parent]
+            end
+          end
+        end
+
+        def retry_guard?(key, error, retryable:, frame:)
+          mark_guard_ancestors(frame, :nested_error)
+          lost = shell_lost?(error)
+          close_cached_shell_unlocked(key) if lost
+          allowed = shell_registry_mutex.synchronize do
+            retryable && frame[:runs].zero? && !frame[:reopened] && lost &&
+              !frame[:nested_activity] && !frame[:nested_error]
+          end
+          if allowed
+            shell_registry_mutex.synchronize { frame[:reopened] = true }
+          else
+            shell_registry_mutex.synchronize { @transport_error_seen = true }
+          end
+          allowed
         end
 
         # The registry's cached shell, opened and registered when none is there.
@@ -107,16 +138,6 @@ module Fog
           shell = open_reusable_shell(conn)
           shell_registry_mutex.synchronize { (@shells ||= {}.compare_by_identity)[key] = shell }
           shell
-        end
-
-        # A counter keeps the client busy until the outermost nested guard exits.
-        def with_in_flight_flag
-          in_flight_mutex.synchronize { @in_flight_script_count = @in_flight_script_count.to_i + 1 }
-          begin
-            yield
-          ensure
-            in_flight_mutex.synchronize { @in_flight_script_count -= 1 }
-          end
         end
 
         def shell_settings_applied?(key)
@@ -152,10 +173,6 @@ module Fog
           shell.close
         rescue StandardError => e
           Fog::Logger.debug "closing a cached PowerShell shell failed: #{e.message}"
-        end
-
-        def in_flight_mutex
-          @in_flight_mutex ||= Mutex.new
         end
 
         # Guards @shells and @shell_mutexes registries only — never held across network I/O.
