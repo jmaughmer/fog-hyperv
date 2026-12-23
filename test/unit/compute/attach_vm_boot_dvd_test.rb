@@ -128,6 +128,17 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                  'the assignment must not be trapped inside a nested scriptblock')
   end
 
+  def test_the_added_drive_takes_the_default_controller_slot
+    # Add-VMDvdDrive names no controller, so the drive lands on SCSI bus 0,
+    # location 1 — the slot the disk numbering skips. Naming one here would
+    # move the reservation under the disks.
+    call
+
+    assert_includes script, '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop'
+    refute_match(/Add-VMDvdDrive.*-Controller(Number|Location|Type)/, script,
+                 'the add names no controller: the default bus 0, location 1 is the reservation')
+  end
+
   def test_no_template_means_no_firmware_write_at_all
     call
 

@@ -52,6 +52,10 @@ class Fog::Hyperv::Compute
     # @!attribute [r] name
     #   @return [String] the name of this hard drive
     attribute :name
+    # @!attribute disk_type
+    #   @return [String,nil] 'Dynamic' or 'Fixed' — the type a new disk is
+    #     created as; blank means Dynamic
+    attribute :disk_type
     # @!attribute path
     #   @return [String] the path to the VHD file for this hard drive
     attribute :path

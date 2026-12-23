@@ -277,7 +277,8 @@ module Fog::Hyperv::Utils::ScvmmDevices
       else
         parts = Fog::Hyperv::Utils::Scvmm.scvmm_disk_drive_args(
           bus: row[:bus], lun: row[:lun], controller_type: row[:controller_type], path: row[:path],
-          file_name: row[:file_name], size: row[:size], storage_classification: storage_classification
+          file_name: row[:file_name], size: row[:size], storage_classification: storage_classification,
+          disk_type: row[:disk_type]
         )
         step('add_disk', "new disk #{row[:file_name]}",
              "$null = New-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer #{parts.join(' ')}")

@@ -158,7 +158,7 @@ class Fog::Hyperv::Compute
         parts = Fog::Hyperv::Utils::Scvmm.scvmm_disk_drive_args(
           bus: disk[:bus], lun: disk[:lun], controller_type: disk[:controller_type],
           path: disk[:path], file_name: disk[:file_name], size: disk[:size],
-          storage_classification: classification,
+          storage_classification: classification, disk_type: disk[:disk_type],
           fallback_path: intent[:path].to_s.strip.empty? ? '$fogPath' : nil
         )
         lines << scvmm_child_call('New-SCVirtualDiskDrive', parts)

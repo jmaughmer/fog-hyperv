@@ -207,11 +207,11 @@ module Fog::Hyperv::Utils::Scvmm
     # MB. The controller defaults to SCSI and the disk type to -Dynamic.
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def scvmm_disk_drive_args(bus:, lun:, controller_type:, path:, file_name:, size:,
-                              storage_classification: nil, fallback_path: nil)
+                              storage_classification: nil, fallback_path: nil, disk_type: nil)
       scsi = disk_controller!(controller_type)
       parts = ["-Bus #{disk_axis!(bus, 'bus', 0..3)}", "-LUN #{disk_axis!(lun, 'lun', scsi ? (0..63) : (0..1))}"]
       parts << (scsi ? '-SCSI' : '-IDE')
-      parts << '-Dynamic'
+      parts << disk_type_switch!(disk_type)
       parts << "-VirtualHardDiskSizeMB #{disk_size_mb!(size)}"
       parts << "-FileName #{Fog::Hyperv::Utils::PsQuote.quote(disk_file_name!(file_name))}"
       if path.to_s.strip.empty?
@@ -221,6 +221,14 @@ module Fog::Hyperv::Utils::Scvmm
       end
       parts << '-StorageClassification $fogStorageClass' unless storage_classification.to_s.strip.empty?
       parts
+    end
+
+    def disk_type_switch!(disk_type)
+      name = disk_type.to_s.strip
+      return '-Dynamic' if name.empty? || name.casecmp('dynamic').zero?
+      return '-Fixed' if name.casecmp('fixed').zero?
+
+      raise ArgumentError, "disk_type must be 'Dynamic' or 'Fixed', not #{disk_type.inspect}"
     end
 
     def disk_controller!(controller_type)
