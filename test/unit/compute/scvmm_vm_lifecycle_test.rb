@@ -268,7 +268,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
   def test_a_blank_host_rating_with_a_hardware_profile_rides_the_profile
     answer('{"vm": null, "job": null, "completed": false}')
 
-    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs',
+    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud',
                          hardware_profile: 'lab-profile')
     script = last_script
 
@@ -282,7 +282,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
   def test_a_blank_host_rating_with_no_source_takes_the_first_candidate
     answer('{"vm": null, "job": null, "completed": false}')
 
-    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs')
+    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud')
     script = last_script
 
     assert_includes script, 'Get-SCCloud'
