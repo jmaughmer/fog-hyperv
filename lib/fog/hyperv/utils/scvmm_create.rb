@@ -6,8 +6,8 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog::Hyperv::Utils::Scvmm
   class << self
     # Picks a host when none is named: finds the hosts of the cloud or host group and lets
-    # Get-SCVMHostRating rank them. Only a template can be rated, so a create without one is
-    # refused.
+    # Get-SCVMHostRating rank them. The rating needs a template or a hardware profile, so a
+    # create naming neither is refused.
     def scvmm_create_rating_prelude(intent)
       return '' unless scvmm_create_rating?(intent)
 
@@ -64,12 +64,19 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The template rating is NewVMHostsTemplate over the scoped candidates, ranked and topped.
+    # The rating is NewVMHostsTemplate over the scoped candidates, or
+    # NewVMHosts over the hardware profile when the create names none.
     def scvmm_rating_call(intent)
-      return scvmm_rating_refusal unless intent[:vm_template]
+      source =
+        if intent[:vm_template]
+          '-VMTemplate $fogTemplate'
+        elsif intent[:hardware_profile]
+          '-HardwareProfile $fogHwProfile'
+        end
+      return scvmm_rating_refusal unless source
 
       <<~PS
-        $fogHost = Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates -VMTemplate $fogTemplate -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)} |
+        $fogHost = Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates #{source} -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)} |
           Where-Object { $_.Rating -gt 0 } |
           Sort-Object Rating -Descending |
           Select-Object -First 1
@@ -78,7 +85,7 @@ module Fog::Hyperv::Utils::Scvmm
 
     def scvmm_rating_refusal
       <<~PS
-        Fog-ScvmmSentinel '#{REFUSED}' 'host rating requires a template source: Get-SCVMHostRating has no bare parameter set on this surface'
+        Fog-ScvmmSentinel '#{REFUSED}' 'host rating requires a template or hardware profile source: Get-SCVMHostRating has no bare parameter set on this surface'
         return
       PS
     end
