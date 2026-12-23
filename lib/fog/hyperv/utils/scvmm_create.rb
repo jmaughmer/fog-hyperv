@@ -66,6 +66,8 @@ module Fog::Hyperv::Utils::Scvmm
 
     # The rating is NewVMHostsTemplate over the scoped candidates, or
     # NewVMHosts over the hardware profile when the create names none.
+    # Get-SCVMHostRating has no bare parameter set, so a create naming
+    # neither takes the first scoped candidate instead of rating.
     def scvmm_rating_call(intent)
       source =
         if intent[:vm_template]
@@ -73,20 +75,13 @@ module Fog::Hyperv::Utils::Scvmm
         elsif intent[:hardware_profile]
           '-HardwareProfile $fogHwProfile'
         end
-      return scvmm_rating_refusal unless source
+      return "$fogHost = $fogCandidates | Select-Object -First 1" unless source
 
       <<~PS
         $fogHost = Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates #{source} -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)} |
           Where-Object { $_.Rating -gt 0 } |
           Sort-Object Rating -Descending |
           Select-Object -First 1
-      PS
-    end
-
-    def scvmm_rating_refusal
-      <<~PS
-        Fog-ScvmmSentinel '#{REFUSED}' 'host rating requires a template or hardware profile source: Get-SCVMHostRating has no bare parameter set on this surface'
-        return
       PS
     end
 
@@ -182,8 +177,10 @@ module Fog::Hyperv::Utils::Scvmm
     # sentinel before the create composes.
     def scvmm_placement_target(intent)
       if scvmm_create_rating?(intent)
+        # A rated $fogHost carries its VMHost; the unrated fallback IS one.
+        host_read = intent[:vm_template] || intent[:hardware_profile] ? '$fogHost.VMHost' : '$fogHost'
         <<~PS
-          $fogTarget = $fogHost.VMHost
+          $fogTarget = #{host_read}
           if ($null -eq $fogTarget) {
             #{not_found_sentinel('virtual machine host', intent[:name])}
             return

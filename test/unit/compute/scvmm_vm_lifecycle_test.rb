@@ -265,15 +265,31 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, "-VMHost 'node1", 'no literal host was named'
   end
 
-  def test_a_blank_host_rating_with_no_template_source_is_refused
+  def test_a_blank_host_rating_with_a_hardware_profile_rides_the_profile
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs',
+                         hardware_profile: 'lab-profile')
+    script = last_script
+
+    assert_includes script, 'Get-SCHardwareProfile', 'the profile is resolved before the rating'
+    assert_includes script, 'Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates',
+                    'the measured rating set ranks the scoped candidates'
+    assert_includes script, '-HardwareProfile $fogHwProfile', 'the rating rides the resolved profile object'
+    assert_includes script, '$fogTarget = $fogHost.VMHost', 'the rated host carries its VMHost'
+  end
+
+  def test_a_blank_host_rating_with_no_source_takes_the_first_candidate
     answer('{"vm": null, "job": null, "completed": false}')
 
     @client.new_scvmm_vm(name: 'rated', cloud: 'lab-cloud', path: 'C:\\VMs')
     script = last_script
 
     assert_includes script, 'Get-SCCloud'
-    assert_includes script, Fog::Hyperv::Utils::Scvmm::REFUSED, 'the bare rating is refused, not guessed'
-    refute_includes script, 'Sort-Object Rating', 'no unbindable rating call is composed'
+    assert_includes script, '$fogHost = $fogCandidates | Select-Object -First 1',
+                    'Get-SCVMHostRating has no bare parameter set: the first scoped candidate answers'
+    assert_includes script, '$fogTarget = $fogHost', 'the fallback host is a VMHost, not a rating row'
+    refute_includes script, 'Get-SCVMHostRating', 'no unbindable rating call is composed'
   end
 
   def test_the_compound_create_composes_children_under_one_job_group_guid
