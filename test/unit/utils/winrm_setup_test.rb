@@ -332,7 +332,7 @@ class UnitWinrmSetupTest < Minitest::Test
       @entries = Queue.new
     end
 
-    def mon_enter
+    def synchronize(&block)
       @entries << Thread.current.object_id
       super
     end
