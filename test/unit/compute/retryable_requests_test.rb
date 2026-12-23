@@ -3,6 +3,7 @@
 require 'test_helper'
 
 require_relative '../../support/recording_client'
+require_relative '../../support/cluster_mutation_harness'
 
 require 'fog/hyperv/compute/requests/new_vm'
 require 'fog/hyperv/compute/requests/new_vhd'
@@ -285,5 +286,51 @@ class UnitRetryableRequestsTest < Minitest::Test
       assert_equal fields, commands.last.last[:_return_fields],
                    'the closing read must carry the projection used by the normal write path'
     end
+  end
+
+  def cluster_mutation_harness
+    pwsh = ENV['PWSH'] || (system('command -v pwsh > /dev/null 2>&1') ? 'pwsh' : nil)
+    require_pwsh!(pwsh)
+    TestSupport::ClusterMutationHarness.new(pwsh)
+  end
+
+  def execute_add(call, env = {})
+    @client.recorded_shells.clear
+    @client.define_singleton_method(:ps_version) { { major: 5 } }
+    call.call
+    _kind, commands, = @client.recorded_shells.first
+    harness = cluster_mutation_harness
+    harness.execute(harness.render(commands, @client), env)
+  end
+
+  def test_add_requests_keep_projection_on_normal_and_cluster_error_paths
+    calls = [
+      [-> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: %i[id path]) }, %w[Id Path]],
+      [-> { @client.add_vm_network_adapter(vm_id: VM_ID, _return_fields: %i[id name]) }, %w[Id Name]]
+    ]
+
+    calls.each do |call, fields|
+      [false, true].each do |clustered|
+        result = execute_add(call, 'FOG_TEST_CLUSTERED' => clustered ? '1' : '0',
+                                   'FOG_TEST_WRITE_ERROR' => clustered ? 'cluster' : '',
+                                   'FOG_TEST_PATH' => 'C:\\VMs\\vm1\\a.vhdx')
+        assert result.status.success?, result.stderr
+        row = Fog::JSON.decode(result.stdout)
+        assert_equal fields.sort, row.keys.sort
+        assert_equal clustered ? ['sync'] : [], result.calls
+      end
+    end
+  end
+
+  def test_clustered_mutation_rethrows_unrelated_errors_and_failed_proofs
+    call = -> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: %i[id path]) }
+    other = execute_add(call, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'other')
+    refute other.status.success?
+    assert_includes other.stderr, 'unrelated failure'
+
+    missing = execute_add(call, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'cluster',
+                                'FOG_TEST_PROOF_MISSING' => '1')
+    refute missing.status.success?
+    assert_includes missing.stderr, 'added drive not found on re-read'
   end
 end
