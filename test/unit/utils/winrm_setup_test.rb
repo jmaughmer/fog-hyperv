@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'timeout'
 
 class UnitWinrmSetupTest < Minitest::Test
   # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize, and what is
@@ -203,6 +204,53 @@ class UnitWinrmSetupTest < Minitest::Test
     refute_predicate thread, :alive?
   end
 
+  def test_a_waiting_guard_does_not_use_stale_nested_state
+    shell = ScriptedShell.new([:ok, Errno::ECONNRESET, :ok, :ok])
+    connection = RecordingConnection.new(shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    monitor = SignalingMonitor.new
+    client.send(:shell_registry_mutex).synchronize do
+      (client.instance_variable_get(:@shell_mutexes) ||= {}.compare_by_identity)[connection] = monitor
+    end
+    a_inside = Queue.new
+    a_release = Queue.new
+    thread_a = Thread.new do
+      client.send(:with_reusable_shell, connection) do
+        a_inside << true
+        a_release.pop
+      end
+    end
+    a_inside.pop
+    mutations = 0
+    error = nil
+    thread_b = Thread.new do
+      client.send(:with_reusable_shell, connection, retryable: true) do |outer_run|
+        client.send(:with_reusable_shell, connection, retryable: false) { |run| run.call('mutation') }
+        mutations += 1
+        outer_run.call('outer')
+      end
+    rescue Errno::ECONNRESET => e
+      error = e
+    end
+
+    entered = Timeout.timeout(5) { [monitor.entries.pop, monitor.entries.pop] }
+    assert_includes entered, thread_b.object_id
+    a_release << true
+    thread_a.join(5)
+    thread_b.join(5)
+
+    assert_instance_of Errno::ECONNRESET, error
+    assert_equal 1, mutations
+    assert_equal 2, shell.calls.size
+  ensure
+    a_release << true if a_release
+    thread_a&.join(5)
+    thread_b&.join(5)
+  end
+
   # ------------------------------------------------ the reopen-and-replay guard
   #
   # A runspace the WinRM service forgot answers the next command with a lost
@@ -267,6 +315,20 @@ class UnitWinrmSetupTest < Minitest::Test
     def close
       @close_started << true
       @release_close.pop
+      super
+    end
+  end
+
+  class SignalingMonitor < Monitor
+    attr_reader :entries
+
+    def initialize
+      super
+      @entries = Queue.new
+    end
+
+    def mon_enter
+      @entries << Thread.current.object_id
       super
     end
   end
