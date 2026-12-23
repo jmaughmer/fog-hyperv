@@ -207,19 +207,9 @@ class UnitWinrmSetupTest < Minitest::Test
   def test_a_waiting_guard_does_not_use_stale_nested_state
     shell = ScriptedShell.new([:ok, Errno::ECONNRESET, :ok, :ok])
     connection = RecordingConnection.new(shell)
-    client = OfflineClient.new(
-      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
-      hyperv_username: 'test', hyperv_password: 'test'
-    )
+    client = build_offline_client
     monitor = SignalingMonitor.new
-    client.send(:shell_registry_mutex).synchronize do
-      mutexes = client.instance_variable_get(:@shell_mutexes)
-      unless mutexes
-        mutexes = {}.compare_by_identity
-        client.instance_variable_set(:@shell_mutexes, mutexes)
-      end
-      mutexes[connection] = monitor
-    end
+    install_monitor(client, connection, monitor)
     a_inside = Queue.new
     a_release = Queue.new
     thread_a = Thread.new do
@@ -242,6 +232,7 @@ class UnitWinrmSetupTest < Minitest::Test
     end
 
     entered = Timeout.timeout(5) { [monitor.entries.pop, monitor.entries.pop] }
+
     assert_includes entered, thread_b.object_id
     a_release << true
     thread_a.join(5)
@@ -492,6 +483,24 @@ class UnitWinrmSetupTest < Minitest::Test
   end
 
   private
+
+  def build_offline_client
+    OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+  end
+
+  def install_monitor(client, connection, monitor)
+    client.send(:shell_registry_mutex).synchronize do
+      mutexes = client.instance_variable_get(:@shell_mutexes)
+      unless mutexes
+        mutexes = {}.compare_by_identity
+        client.instance_variable_set(:@shell_mutexes, mutexes)
+      end
+      mutexes[connection] = monitor
+    end
+  end
 
   # Runs the block on a worker thread and fails when it has not answered in
   # time: the shape of a mutex taken twice by one thread is a hang, and a hang
