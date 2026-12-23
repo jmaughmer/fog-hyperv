@@ -61,6 +61,16 @@ class Fog::Hyperv::Compute
         intent[:dynamic_memory_enabled] =
           Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:dynamic_memory_enabled], 'dynamic_memory_enabled')
       end
+      unless intent[:secure_boot_enabled].nil?
+        intent[:secure_boot_enabled] =
+          Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:secure_boot_enabled], 'secure_boot_enabled')
+      end
+      if intent[:secure_boot_enabled] == true && intent[:generation] == 1
+        raise ArgumentError, 'secure_boot_enabled requires generation 2 — a Gen 1 machine has no Secure Boot'
+      end
+      if !intent[:secure_boot_template].to_s.strip.empty? && intent[:secure_boot_enabled] != true
+        raise ArgumentError, 'secure_boot_template requires secure_boot_enabled'
+      end
       intent[:memory_minimum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_minimum], 'memory_minimum') if intent[:memory_minimum]
       intent[:memory_maximum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_maximum], 'memory_maximum') if intent[:memory_maximum]
       if intent[:set] != :new_vm_from_template &&
