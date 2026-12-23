@@ -116,6 +116,18 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                     'the cluster is synced only onto media the proof accepted'
   end
 
+  def test_the_added_drive_assignment_rides_the_outer_scope
+    # An assignment inside an & { } scriptblock stays local to it: the add
+    # would answer a drive the caller never sees, and the attach would refuse
+    # with "no DVD drive, existing or added" on every VM with no drive yet.
+    call
+
+    assert_includes script, '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop',
+                    'the add assigns the held drive in the scope the guard reads'
+    refute_match(/& \{[^}]*\$DVD = \$VM \| Add-VMDvdDrive/, script,
+                 'the assignment must not be trapped inside a nested scriptblock')
+  end
+
   def test_no_template_means_no_firmware_write_at_all
     call
 

@@ -32,12 +32,15 @@ module Fog
 
           # The add on a clustered machine can answer the same Update-ClusterVirtualMachineConfiguration:
           # swallow only that message, only when clustered, and re-read the drive.
+          # The assignment rides the OUTER scope: inside an & { } scriptblock it
+          # would stay local and the caller would still hold no drive.
           def add_drive_half
-            "$fogSwallowed = & { $WarningPreference = 'SilentlyContinue'; try { " \
-              '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop; $false } ' \
+            "$fogPrevWarn = $WarningPreference; $WarningPreference = 'SilentlyContinue'; try { " \
+              '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop; $fogSwallowed = $false } ' \
               'catch { if (-not $fogClustered) { throw }; ' \
               "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; " \
-              "$DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1; $true } }\n"
+              "$DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1; $fogSwallowed = $true } " \
+              "finally { $WarningPreference = $fogPrevWarn }\n"
           end
 
           # The proof every swallowed cluster error is conditional on: the drive,
