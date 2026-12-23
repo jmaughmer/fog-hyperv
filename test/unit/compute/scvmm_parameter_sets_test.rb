@@ -88,10 +88,13 @@ class UnitScvmmParameterSetsTest < Minitest::Test
   # --- disk classification: template creates only ---------------------------
 
   def test_create_disk_classification_rides_template_creates_only
-    blank = create(hard_drives: [DISK])
-    refute_includes blank, '-StorageClassification'
-    template = create(vm_template: 'lab-golden-template', hard_drives: [DISK])
-    assert_includes template, '-StorageClassification $fogStorageClass'
+    answer('{"vm": null, "job": null, "completed": false}')
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs', hard_drives: [DISK])
+    refute_includes last_script, '-StorageClassification'
+    answer('{"vm": null, "job": null, "completed": false}')
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         vm_template: 'lab-golden-template', hard_drives: [DISK])
+    assert_includes last_script, '-StorageClassification $fogStorageClass'
   end
 
   # --- the create always names a placement ----------------------------------
