@@ -169,12 +169,12 @@ class UnitWinrmSetupTest < Minitest::Test
     )
 
     client.send(:with_reusable_shell, connection) do
-      client.send(:with_reusable_shell, connection) {}
+      client.send(:with_reusable_shell, connection) { |_run| nil }
 
-      refute client.reusable?, 'the inner guard must not clear the outer call’s in-flight state'
+      refute_predicate client, :reusable?, 'the inner guard must not clear the outer call’s in-flight state'
     end
 
-    assert client.reusable?, 'the outer guard clears the state when it returns'
+    assert_predicate client, :reusable?, 'the outer guard clears the state when it returns'
   end
 
   def test_in_flight_state_last_through_shell_close
@@ -188,20 +188,19 @@ class UnitWinrmSetupTest < Minitest::Test
     shell.queue(Errno::ECONNRESET)
     error = nil
     thread = Thread.new do
-      begin
-        client.send(:with_reusable_shell, connection, retryable: false) { |run| run.call('mutation') }
-      rescue Errno::ECONNRESET => e
-        error = e
-      end
+      client.send(:with_reusable_shell, connection, retryable: false) { |run| run.call('mutation') }
+    rescue Errno::ECONNRESET => e
+      error = e
     end
 
     shell.close_started.pop
-    refute client.reusable?, 'the guard remains in flight while the lost shell closes'
+
+    refute_predicate client, :reusable?, 'the guard remains in flight while the lost shell closes'
     shell.release_close << true
     thread.join(5)
 
     assert_instance_of Errno::ECONNRESET, error
-    refute thread.alive?
+    refute_predicate thread, :alive?
   end
 
   # ------------------------------------------------ the reopen-and-replay guard

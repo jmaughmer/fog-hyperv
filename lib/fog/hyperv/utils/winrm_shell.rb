@@ -48,7 +48,7 @@ module Fog
 
         private
 
-        def with_reusable_shell(conn, retryable: true)
+        def with_reusable_shell(conn, retryable: true, &block)
           # Identity-keyed: a recycled object_id must never hand a new connection an old shell.
           key = conn
           # Nested fog calls may re-enter the same connection guard.
@@ -56,7 +56,7 @@ module Fog
           mutex.synchronize do
             frame = enter_guard
             begin
-              run_guarded_shell(key, conn, retryable: retryable, frame: frame) { |run| yield run }
+              run_guarded_shell(key, conn, retryable: retryable, frame: frame) { |run| block.call(run) }
             ensure
               leave_guard(frame)
             end

@@ -307,7 +307,7 @@ class UnitRetryableRequestsTest < Minitest::Test
 
     fields = service.args.fetch(:_return_fields)
     scvmm_only = Fog::Hyperv::Compute::HardDrive::SCVMM_ONLY_ATTRIBUTES
-    refute (fields & scvmm_only).any?, 'SCVMM-only fields must not become null direct-wire properties'
+    refute_predicate(fields & scvmm_only, :any?, 'SCVMM-only fields must not become null direct-wire properties')
   end
 
   def cluster_mutation_harness
@@ -336,9 +336,12 @@ class UnitRetryableRequestsTest < Minitest::Test
         result = execute_add(call, 'FOG_TEST_CLUSTERED' => clustered ? '1' : '0',
                                    'FOG_TEST_WRITE_ERROR' => clustered ? 'cluster' : '',
                                    'FOG_TEST_PATH' => 'C:\\VMs\\vm1\\a.vhdx')
-        assert result.status.success?, result.stderr
+
+        assert_predicate result.status, :success?, result.stderr
+
         row = Fog::JSON.decode(result.stdout)
         assert_equal fields.sort, row.keys.sort
+
         assert_equal clustered ? ['sync'] : [], result.calls
       end
     end
@@ -347,12 +350,16 @@ class UnitRetryableRequestsTest < Minitest::Test
   def test_clustered_mutation_rethrows_unrelated_errors_and_failed_proofs
     call = -> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: %i[id path]) }
     other = execute_add(call, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'other')
-    refute other.status.success?
+
+    refute_predicate other.status, :success?
+
     assert_includes other.stderr, 'unrelated failure'
 
     missing = execute_add(call, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'cluster',
                                 'FOG_TEST_PROOF_MISSING' => '1')
-    refute missing.status.success?
+
+    refute_predicate missing.status, :success?
+
     assert_includes missing.stderr, 'added drive not found on re-read'
   end
 end
