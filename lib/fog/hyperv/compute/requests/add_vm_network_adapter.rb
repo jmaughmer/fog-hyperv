@@ -28,7 +28,7 @@ class Fog::Hyperv::Compute
             ['$VM = Get-VM', { id: vm_id }],
             ['$fogBefore = @($VM | Get-VMNetworkAdapter | ForEach-Object { [string]$_.Id })', {}],
             [Fog::Hyperv::Utils::DvdMedia.clustered_mutate(write_stmt, proof_stmt), {}],
-            ['$NIC', {}]
+            ['$NIC', { _return_fields: options[:_return_fields] }]
           ],
           target_computer: computer_name,
           retryable: false
