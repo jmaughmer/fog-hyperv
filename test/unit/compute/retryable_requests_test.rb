@@ -307,6 +307,7 @@ class UnitRetryableRequestsTest < Minitest::Test
 
     fields = service.args.fetch(:_return_fields)
     scvmm_only = Fog::Hyperv::Compute::HardDrive::SCVMM_ONLY_ATTRIBUTES
+
     refute_predicate(fields & scvmm_only, :any?, 'SCVMM-only fields must not become null direct-wire properties')
   end
 
@@ -340,6 +341,7 @@ class UnitRetryableRequestsTest < Minitest::Test
         assert_predicate result.status, :success?, result.stderr
 
         row = Fog::JSON.decode(result.stdout)
+
         assert_equal fields.sort, row.keys.sort
 
         assert_equal clustered ? ['sync'] : [], result.calls
