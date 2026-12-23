@@ -671,6 +671,33 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '$fogSet = Set-SCVirtualMachine -VM $fogVM -DynamicMemoryEnabled $true'
   end
 
+  def test_the_blank_create_drops_the_disk_storage_classification
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         hard_drives: [{ bus: 0, lun: 0, controller_type: 'SCSI', path: 'C:\\VMs',
+                                         file_name: 'vm.vhdx', size: 16_777_216_000,
+                                         storage_classification: 'lab-csv' }])
+    script = last_script
+
+    refute_includes script, '-StorageClassification',
+                    'a blank create reads the classification as a change and SCVMM rejects it'
+    refute_includes script, '$fogStorageClass'
+  end
+
+  def test_the_template_create_keeps_the_disk_storage_classification
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         vm_template: 'lab-golden-template',
+                         hard_drives: [{ bus: 0, lun: 0, controller_type: 'SCSI', path: 'C:\\VMs',
+                                         file_name: 'vm.vhdx', size: 16_777_216_000,
+                                         storage_classification: 'lab-csv' }])
+    script = last_script
+
+    assert_includes script, '-StorageClassification $fogStorageClass'
+  end
+
   def test_the_edit_drops_the_bounds_when_dynamic_memory_is_turned_off
     answer('{"vm": null}')
 
