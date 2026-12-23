@@ -138,10 +138,8 @@ class Fog::Hyperv::Compute
       lines.concat(scvmm_scsi_adapter_lines(intent))
       storage_class = nil
       intent[:hard_drives].each do |disk|
-        # SCVMM takes -StorageClassification on a disk child only for a
-        # template create; on a blank create it reads as a classification
-        # change and the VM call fails. The blank disk's placement already
-        # rides -Path, so the classification drops there.
+        # -StorageClassification rides template creates only: on a blank
+        # create SCVMM reads it as a classification change and rejects it.
         classification = intent[:set] == :new_vm_from_template ? disk[:storage_classification] : nil
         if classification && classification != storage_class
           storage_class = classification
