@@ -212,6 +212,30 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_includes script, '-DynamicMemoryMaximumMB 8192'
   end
 
+  def test_the_create_drops_the_bounds_when_dynamic_memory_is_off
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         dynamic_memory_enabled: false, memory_minimum: 512, memory_maximum: 8192)
+    script = last_script
+
+    assert_includes script, '-DynamicMemoryEnabled $false'
+    refute_includes script, '-DynamicMemoryMinimumMB'
+    refute_includes script, '-DynamicMemoryMaximumMB'
+  end
+
+  def test_the_create_drops_the_bounds_when_dynamic_memory_is_unnamed
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         memory_minimum: 512, memory_maximum: 8192)
+    script = last_script
+
+    refute_includes script, '-DynamicMemoryEnabled'
+    refute_includes script, '-DynamicMemoryMinimumMB'
+    refute_includes script, '-DynamicMemoryMaximumMB'
+  end
+
   def test_a_blank_host_with_neither_scope_is_refused
     error = assert_raises(ArgumentError) do
       @client.new_scvmm_vm(name: 'blank', path: 'C:\\VMs')
@@ -645,6 +669,27 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
 
     assert_includes script, 'require the machine Off'
     assert_includes script, '$fogSet = Set-SCVirtualMachine -VM $fogVM -DynamicMemoryEnabled $true'
+  end
+
+  def test_the_edit_drops_the_bounds_when_dynamic_memory_is_turned_off
+    answer('{"vm": null}')
+
+    @client.set_scvmm_vm(id: VM_ID, dynamic_memory_enabled: false, memory_minimum: 512, memory_maximum: 8192)
+    script = last_script
+
+    assert_includes script, '-DynamicMemoryEnabled $false'
+    refute_includes script, '-DynamicMemoryMinimumMB'
+    refute_includes script, '-DynamicMemoryMaximumMB'
+  end
+
+  def test_the_edit_keeps_the_bounds_when_dynamic_memory_is_unnamed
+    answer('{"vm": null}')
+
+    @client.set_scvmm_vm(id: VM_ID, memory_minimum: 512, memory_maximum: 8192)
+    script = last_script
+
+    assert_includes script, '-DynamicMemoryMinimumMB 512'
+    assert_includes script, '-DynamicMemoryMaximumMB 8192'
   end
 
   def test_each_power_verb_costs_one_shell_and_answers_its_verdict

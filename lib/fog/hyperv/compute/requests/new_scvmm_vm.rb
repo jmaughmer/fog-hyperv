@@ -203,8 +203,14 @@ class Fog::Hyperv::Compute
       unless intent[:dynamic_memory_enabled].nil?
         args[:DynamicMemoryEnabled] = intent[:dynamic_memory_enabled] ? '$true' : '$false'
       end
-      args[:DynamicMemoryMinimumMB] = intent[:memory_minimum] if intent[:memory_minimum]
-      args[:DynamicMemoryMaximumMB] = intent[:memory_maximum] if intent[:memory_maximum]
+      # The bounds ride only with dynamic memory explicitly on: SCVMM 2025
+      # rejects -DynamicMemoryMinimumMB/-DynamicMemoryMaximumMB with
+      # -DynamicMemoryEnabled $false (or no dynamic flag at all) as an
+      # unresolvable parameter set.
+      if intent[:dynamic_memory_enabled] == true
+        args[:DynamicMemoryMinimumMB] = intent[:memory_minimum] if intent[:memory_minimum]
+        args[:DynamicMemoryMaximumMB] = intent[:memory_maximum] if intent[:memory_maximum]
+      end
       args[:CPUCount] = intent[:cpu_count] if intent[:cpu_count]
       args[:Generation] = intent[:generation] if intent[:generation]
       call = args.map { |key, value| "-#{key} #{value}" }.join(' ')

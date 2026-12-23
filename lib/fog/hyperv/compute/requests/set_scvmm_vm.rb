@@ -80,12 +80,17 @@ class Fog::Hyperv::Compute
         enabled = scvmm.strict_bool(secure_boot_enabled, 'secure_boot_enabled')
         changes << (enabled ? '-SecureBootEnabled $true' : '-SecureBootEnabled $false')
       end
+      dynamic_enabled = nil
       unless dynamic_memory_enabled.nil?
-        enabled = scvmm.strict_bool(dynamic_memory_enabled, 'dynamic_memory_enabled')
-        changes << (enabled ? '-DynamicMemoryEnabled $true' : '-DynamicMemoryEnabled $false')
+        dynamic_enabled = scvmm.strict_bool(dynamic_memory_enabled, 'dynamic_memory_enabled')
+        changes << (dynamic_enabled ? '-DynamicMemoryEnabled $true' : '-DynamicMemoryEnabled $false')
       end
-      changes << "-DynamicMemoryMinimumMB #{scvmm.whole_number(memory_minimum, 'memory_minimum')}" if memory_minimum
-      changes << "-DynamicMemoryMaximumMB #{scvmm.whole_number(memory_maximum, 'memory_maximum')}" if memory_maximum
+      # Bounds ride unless dynamic memory is being turned off in this same
+      # call: SCVMM rejects them alongside -DynamicMemoryEnabled $false.
+      unless dynamic_enabled == false
+        changes << "-DynamicMemoryMinimumMB #{scvmm.whole_number(memory_minimum, 'memory_minimum')}" if memory_minimum
+        changes << "-DynamicMemoryMaximumMB #{scvmm.whole_number(memory_maximum, 'memory_maximum')}" if memory_maximum
+      end
       unless highly_available.nil?
         enabled = scvmm.strict_bool(highly_available, 'highly_available')
         changes << (enabled ? '-HighlyAvailable $true' : '-HighlyAvailable $false')
