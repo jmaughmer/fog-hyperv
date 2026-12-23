@@ -268,4 +268,22 @@ class UnitRetryableRequestsTest < Minitest::Test
       assert_includes script, 'Update-ClusterVirtualMachineConfiguration -VMId'
     end
   end
+
+  def test_device_adds_project_the_requested_fields_on_the_emitting_read
+    fields = %i[id name]
+    calls = [
+      -> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: fields) },
+      -> { @client.add_vm_network_adapter(vm_id: VM_ID, _return_fields: fields) }
+    ]
+
+    calls.each do |call|
+      @client.recorded_shells.clear
+      call.call
+
+      _kind, commands, = @client.recorded_shells.first
+
+      assert_equal fields, commands.last.last[:_return_fields],
+                   'the closing read must carry the projection used by the normal write path'
+    end
+  end
 end

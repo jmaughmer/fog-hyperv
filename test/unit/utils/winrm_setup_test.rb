@@ -120,6 +120,40 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_includes shell.calls.last, 'Stop-VM'
   end
 
+  def test_an_outer_retryable_guard_does_not_replay_an_inner_unretryable_mutation
+    shell = ScriptedShell.new([Errno::ECONNRESET])
+    connection = RecordingConnection.new(shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+
+    assert_raises(Errno::ECONNRESET) do
+      client.send(:with_reusable_shell, connection, retryable: true) do
+        client.send(:with_reusable_shell, connection, retryable: false) { |run| run.call('mutation') }
+      end
+    end
+
+    assert_equal 1, shell.calls.size, 'the inner mutation was attempted once, not replayed by the outer guard'
+  end
+
+  def test_nested_guards_keep_the_outer_call_in_flight
+    shell = RecordingShell.new
+    connection = RecordingConnection.new(shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+
+    client.send(:with_reusable_shell, connection) do
+      client.send(:with_reusable_shell, connection) {}
+
+      refute client.reusable?, 'the inner guard must not clear the outer call’s in-flight state'
+    end
+
+    assert client.reusable?, 'the outer guard clears the state when it returns'
+  end
+
   # ------------------------------------------------ the reopen-and-replay guard
   #
   # A runspace the WinRM service forgot answers the next command with a lost
