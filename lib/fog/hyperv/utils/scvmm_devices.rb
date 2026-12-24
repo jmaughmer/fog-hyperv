@@ -20,13 +20,21 @@ module Fog::Hyperv::Utils::ScvmmDevices
     'set' => %i[network_adapter_id revoke_ip_addresses] + ADAPTER_SETTINGS,
     'add' => ADAPTER_SETTINGS
   }.freeze
+  INDIVIDUAL_ADAPTER_KEYS = {
+    'remove' => ADAPTER_KEYS['remove'],
+    'set' => ADAPTER_KEYS['set'] + %i[logical_network mac_address_type],
+    'add' => ADAPTER_SETTINGS + %i[logical_network mac_address_type]
+  }.freeze
   DRIVE_KEYS = {
     'remove' => %i[hard_disk_drive_id],
     'expand' => %i[hard_disk_drive_id size],
     'add' => %i[bus lun controller_type path file_name size]
   }.freeze
 
-  FABRIC_PARAMETERS = { vm_network: 'VMNetwork', vm_subnet: 'VMSubnet', port_classification: 'PortClassification' }.freeze
+  FABRIC_PARAMETERS = {
+    vm_network: 'VMNetwork', vm_subnet: 'VMSubnet', logical_network: 'LogicalNetwork',
+    port_classification: 'PortClassification'
+  }.freeze
   IP_GRANTS = { ipv4_address_pool: :ip_address, ipv6_address_pool: :ip6_address }.freeze
   DISMISS_UPDATE_FAILED = <<~'PS'
     if ($fogState.Failed) {
@@ -39,17 +47,42 @@ module Fog::Hyperv::Utils::ScvmmDevices
     }
   PS
 
-  class << self
+  # The request adapters share one execution surface; script composition stays
+  # with the compound device owner below.
+  module Execution
+    # rubocop:disable-next Metrics/ParameterLists -- the device contract names every parameter
+    def scvmm_devices_execute(id:, scvmm_id:, network_adapters:, hard_drives:, storage_classification:,
+                              adapter_keys: ADAPTER_KEYS, mode: :compound, &block)
+      intent = scvmm_devices_intent(id: id, scvmm_id: scvmm_id, network_adapters: network_adapters,
+                                    hard_drives: hard_drives, storage_classification: storage_classification,
+                                    adapter_keys: adapter_keys, mode: mode)
+      reply = block.call(scvmm_devices_body(intent))
+      return scvmm_devices_reply(reply) if mode == :compound
+
+      scvmm_nic_reply(reply, action: intent[:network_adapters].first[:action])
+    end
+
+    def scvmm_nic_execute(action:, id:, scvmm_id: nil, network_adapter_id: nil, **settings, &block)
+      row = settings.merge(action: action)
+      row[:network_adapter_id] = network_adapter_id unless network_adapter_id.nil?
+      scvmm_devices_execute(id: id, scvmm_id: scvmm_id, network_adapters: [row], hard_drives: [],
+                            storage_classification: nil, adapter_keys: INDIVIDUAL_ADAPTER_KEYS, mode: :nic, &block)
+    end
+
     # Validates every row and puts removals first, so an address, a MAC, or a
     # disk slot they free is available to the rows that follow.
-    def scvmm_devices_intent(id:, scvmm_id:, network_adapters:, hard_drives:, storage_classification:)
+    # rubocop:disable-next Metrics/ParameterLists -- the device contract names every parameter
+    def scvmm_devices_intent(id:, scvmm_id:, network_adapters:, hard_drives:, storage_classification:,
+                             adapter_keys: ADAPTER_KEYS, mode: :compound)
       raise ArgumentError, 'edit_scvmm_vm_devices requires an id or an scvmm_id hint' if id.to_s.strip.empty? && scvmm_id.to_s.strip.empty?
 
-      adapters = scvmm_devices_rows(network_adapters, ADAPTER_KEYS, :network_adapter_id).map { |row| adapter_values(row) }
+      adapters = scvmm_devices_rows(network_adapters, adapter_keys, :network_adapter_id).map do |row|
+        adapter_values(row, compound: mode == :compound)
+      end
       drives = scvmm_devices_rows(hard_drives, DRIVE_KEYS, :hard_disk_drive_id).map { |row| drive_values(row) }
       raise ArgumentError, 'edit_scvmm_vm_devices needs at least one change' if adapters.empty? && drives.empty?
 
-      { id: id, scvmm_id: scvmm_id, storage_classification: storage_classification,
+      { id: id, scvmm_id: scvmm_id, storage_classification: storage_classification, mode: mode,
         network_adapters: adapters.each.with_index(1).map { |row, index| row.merge(index: index) },
         hard_drives: drives.each.with_index(1).map { |row, index| row.merge(index: index) } }
     end
@@ -68,11 +101,52 @@ module Fog::Hyperv::Utils::ScvmmDevices
         '$fogState.Written = @()',
         adapters.map { |row| adapter_steps(row, seen, pools) },
         drives.map { |row| drive_step(row, intent[:storage_classification]) },
-        DISMISS_UPDATE_FAILED,
-        scvmm_devices_answer
+        (DISMISS_UPDATE_FAILED if intent[:mode] == :compound),
+        (intent[:mode] == :compound ? scvmm_devices_answer : scvmm_nic_answer(intent))
       ].flatten.reject { |part| part.to_s.strip.empty? }.join("\n")
     end
 
+    def scvmm_nic_answer(intent)
+      row = intent[:network_adapters].first
+      nic = if row[:action] == 'add'
+              "$fogState.Nic#{row[:index]}"
+            else
+              row[:single] ? '$fogNic' : "$fogNic#{row[:index]}"
+            end
+      projection = if row[:action] == 'remove'
+                     'removed = (-not $fogState.Failed)'
+                   else
+                     "network_adapter = $(if ($null -ne #{nic}) { #{nic} | Select-Object " \
+                       "#{Fog::Hyperv::Utils::Scvmm::SCVMM_ADAPTER_FIELDS} } else { $null })"
+                   end
+      <<~PS
+        $fogOut = [PSCustomObject]@{
+          #{projection}
+          steps = @($fogState.Steps); network_adapters = @($fogState.Written); completed = (-not $fogState.Failed)
+        }
+        Fog-ScvmmJson $fogOut
+      PS
+    end
+
+    def scvmm_devices_reply(reply)
+      { steps: Fog::Hyperv.wrap_rows(reply[:steps]), network_adapters: Fog::Hyperv.wrap_rows(reply[:network_adapters]),
+        completed: reply[:completed] }
+    end
+
+    def scvmm_nic_reply(reply, action:)
+      if reply[:completed] == false
+        failed = Fog::Hyperv.wrap_rows(reply[:steps]).find { |step| step[:result] == 'failed' }
+        message = failed && failed[:message].to_s
+        raise Fog::Hyperv::Errors::ServiceError, (message.to_s.strip.empty? ? 'SCVMM device edit did not complete' : message)
+      end
+      return { removed: true } if action == 'remove'
+
+      Fog::Hyperv::Utils::Scvmm.adapter_row(reply[:network_adapter])
+    end
+  end
+  extend Execution
+
+  class << self
     private
 
     def scvmm_devices_rows(rows, allowed, id_key)
@@ -93,12 +167,19 @@ module Fog::Hyperv::Utils::ScvmmDevices
       allowed.keys.flat_map { |action| rows.select { |row| row[:action] == action } }
     end
 
-    def adapter_values(row)
+    def adapter_values(row, compound: false)
       mac = blank?(row[:mac_address]) ? nil : row[:mac_address]
       raise ArgumentError, 'an adapter takes a mac_address or a mac_address_pool, not both' if mac && !blank?(row[:mac_address_pool])
 
-      mac &&= Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address')
-      row.merge(mac_address: mac, vlan_id: Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id]),
+      mac &&= Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address') if compound
+      vlan_id = if compound
+                  Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id])
+                else
+                  Fog::Hyperv::Utils::Scvmm.whole_number(row[:vlan_id], 'vlan_id')
+                end
+      row.merge(mac_address: mac, vlan_id: vlan_id,
+                mac_address_type: compound && mac ? 'Static' : row[:mac_address_type],
+                capture: !compound && row[:action] == 'set', single: !compound,
                 revoke_ip_addresses: Array(row[:revoke_ip_addresses]).map(&:to_s).reject { |address| blank?(address) })
     end
 
@@ -138,7 +219,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
     def existing_adapter_lookup(row)
       scvmm = Fog::Hyperv::Utils::Scvmm
-      nic = "fogNic#{row[:index]}"
+      nic = row[:single] ? 'fogNic' : "fogNic#{row[:index]}"
       addresses = row[:revoke_ip_addresses].each.with_index(1).map do |address, number|
         scvmm.ip_allocation_snippet(var: "fogHeld#{row[:index]}x#{number}", nic: "$#{nic}", address: address)
       end
@@ -190,7 +271,13 @@ module Fog::Hyperv::Utils::ScvmmDevices
     # inside a step does not outlive the step.
     def adapter_steps(row, seen, pools)
       added = row[:action] == 'add'
-      nic = added ? "$fogState.Nic#{row[:index]}" : "$fogNic#{row[:index]}"
+      nic = if row[:single]
+              '$fogNic'
+            elsif added
+              "$fogState.Nic#{row[:index]}"
+            else
+              "$fogNic#{row[:index]}"
+            end
       target = added ? "new adapter #{row[:index]}" : "adapter #{row[:network_adapter_id]}"
       steps = row[:revoke_ip_addresses].each_index.map { |position| revoke_step(row, position + 1, target) }
       return steps << step('remove_adapter', target, "$null = #{nic} | Remove-SCVirtualNetworkAdapter") if row[:action] == 'remove'
@@ -211,14 +298,27 @@ module Fog::Hyperv::Utils::ScvmmDevices
       if row[:action] == 'set'
         return if parameters.empty?
 
+        if row[:capture]
+          set = "$fogSetNic = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
+          fallback = Fog::Hyperv::Utils::Scvmm.require_object_snippet(
+            cmdlet: 'Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer',
+            var: row[:single] ? 'fogNic' : "fogNic#{row[:index]}", ref: row[:network_adapter_id],
+            label: 'virtual network adapter'
+          )
+          capture = "if ($null -eq $fogSetNic) {\n#{fallback.strip}\n} else {\n#{nic} = $fogSetNic\n}"
+          return step('set_adapter', target, [set, capture, (written_mac(row, nic) if row[:mac_address])].compact.join("\n"))
+        end
+
         set = "$null = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
         return step('set_adapter', target, [set, (written_mac(row, nic) if row[:mac_address])].compact.join("\n"))
       end
 
       # A Generation 2 machine refuses the default adapter type.
+      state = row[:single] ? "$fogState.Nic#{row[:index]} = $fogNic" : ''
       step('add_adapter', target, <<~PS)
         #{nic} = New-SCVirtualNetworkAdapter -VM $fogVM #{(parameters + ['-Synthetic']).join(' ')}
         if ($null -eq #{nic}) { throw 'SCVMM answered no adapter for the add' }
+        #{state}
         #{written_mac(row, nic) if blank?(row[:mac_address_pool])}
       PS
     end
@@ -229,7 +329,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
         "-#{parameter} #{scvmm.nic_object_var(key, row[key], seen)}" unless blank?(row[key])
       end
       fabric + scvmm.nic_param_parts(vlans_enabled: row[:vlans_enabled], vlan_id: row[:vlan_id],
-                                     mac_address: row[:mac_address], mac_address_type: row[:mac_address] && 'Static')
+                                     mac_address: row[:mac_address], mac_address_type: row[:mac_address_type])
     end
 
     # Reports the address that a row wrote, so that Foreman can keep the same one.
