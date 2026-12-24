@@ -108,11 +108,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
     def scvmm_nic_answer(intent)
       row = intent[:network_adapters].first
-      nic = if row[:action] == 'add' || row[:single]
-              "$fogState.Nic#{row[:index]}"
-            else
-              "$fogNic#{row[:index]}"
-            end
+      nic = "$fogState.Nic#{row[:index]}"
       projection = if row[:action] == 'remove'
                      'removed = (-not $fogState.Failed)'
                    else
@@ -142,6 +138,16 @@ module Fog::Hyperv::Utils::ScvmmDevices
       return { removed: true } if action == 'remove'
 
       Fog::Hyperv::Utils::Scvmm.adapter_row(reply[:network_adapter])
+    end
+
+    private
+
+    def adapter_capture_fallback(row)
+      fallback = Fog::Hyperv::Utils::Scvmm.require_object_snippet(
+        cmdlet: 'Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer', var: "fogState.Nic#{row[:index]}",
+        ref: row[:network_adapter_id], label: 'virtual network adapter'
+      )
+      "if (-not $fogState.Failed -and $null -eq $fogState.Nic#{row[:index]}) {\n#{fallback.strip}\n}"
     end
   end
   extend Execution
@@ -282,7 +288,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
       steps = row[:revoke_ip_addresses].each_index.map { |position| revoke_step(row, position + 1, target) }
       return steps << step('remove_adapter', target, "$null = #{nic} | Remove-SCVirtualNetworkAdapter") if row[:action] == 'remove'
 
-      steps << adapter_write_step(row, nic, target, adapter_parameters(row, seen))
+      steps.concat(Array(adapter_write_step(row, nic, target, adapter_parameters(row, seen))))
       pool = pools[['Get-SCMACAddressPool', row[:mac_address_pool].to_s]]
       steps << step('grant_mac_address', target, mac_grant(row, nic, pool)) if pool
       steps + ip_grant_steps(row, nic, target, pools)
@@ -300,13 +306,8 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
         if row[:capture]
           set = "$fogState.Nic#{row[:index]} = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
-          fallback = Fog::Hyperv::Utils::Scvmm.require_object_snippet(
-            cmdlet: 'Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer',
-            var: row[:single] ? "fogState.Nic#{row[:index]}" : "fogNic#{row[:index]}", ref: row[:network_adapter_id],
-            label: 'virtual network adapter'
-          )
-          capture = "if ($null -eq $fogState.Nic#{row[:index]}) {\n#{fallback.strip}\n}"
-          return step('set_adapter', target, [set, capture, (written_mac(row, nic) if row[:mac_address])].compact.join("\n"))
+          write = [set, (written_mac(row, nic) if row[:mac_address])].compact.join("\n")
+          return [step('set_adapter', target, write), adapter_capture_fallback(row)]
         end
 
         set = "$null = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
