@@ -157,6 +157,7 @@ module Fog
       autoload :VhdChildGuard, File.expand_path('hyperv/utils/vhd_child_guard', __dir__)
       autoload :VmCompound, File.expand_path('hyperv/utils/vm_compound', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)
+      autoload :WinrmExecution, File.expand_path('hyperv/utils/winrm_execution', __dir__)
     end
 
     autoload :Collection, File.expand_path('hyperv/collection', __dir__)

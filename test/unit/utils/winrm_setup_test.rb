@@ -58,6 +58,38 @@ class UnitWinrmSetupTest < Minitest::Test
     @script = @shell.calls.find { |call| call.include?('Get-VM') }
   end
 
+  def test_public_run_cmd_honors_a_late_shell_opener_override
+    client = build_offline_client
+    shell = RecordingShell.new
+    connection = Object.new
+    connection.define_singleton_method(:shell) { |_session| raise 'captured opener bypassed late fake' }
+    client.define_singleton_method(:connection) { |_computer| connection }
+    client.define_singleton_method(:open_reusable_shell) { |_conn| shell }
+
+    client.run_cmd('Get-VM', _skip_json: true, _ps_version: 5)
+
+    assert_equal 1, shell.calls.size
+    assert_includes shell.calls.last, 'Get-VM'
+  end
+
+  def test_public_request_close_honors_a_late_subclass_callback
+    client_class = Class.new(OfflineClient)
+    client = client_class.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    shell = ScriptedShell.new
+    connection = RecordingConnection.new(shell)
+    client.define_singleton_method(:connection) { |_computer| connection }
+    client.run_cmd('Get-VM', _skip_json: true, _ps_version: 5)
+    close_calls = []
+    client_class.define_method(:close_long_operation_connections) { close_calls << :close }
+
+    client.close
+
+    assert_equal [:close], close_calls
+  end
+
   # A progress bar renders into the response over a shell, and the control
   # characters in the rendering make the reply impossible to parse, which arrives
   # as a transport error that says nothing about the call that caused it
@@ -492,13 +524,9 @@ class UnitWinrmSetupTest < Minitest::Test
   end
 
   def install_monitor(client, connection, monitor)
-    client.send(:shell_registry_mutex).synchronize do
-      mutexes = client.instance_variable_get(:@shell_mutexes)
-      unless mutexes
-        mutexes = {}.compare_by_identity
-        client.instance_variable_set(:@shell_mutexes, mutexes)
-      end
-      mutexes[connection] = monitor
+    execution = client.send(:winrm_execution)
+    execution.registry_mutex.synchronize do
+      execution.instance_variable_get(:@shell_mutexes)[connection] = monitor
     end
   end
 

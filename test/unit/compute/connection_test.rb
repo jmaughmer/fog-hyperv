@@ -325,14 +325,12 @@ class UnitConnectionTest < Minitest::Test
     end
   end
 
-  # The shell registry's guard is allocated with the client: a lazily
-  # allocated mutex lets two threads sharing a client race on first shell
-  # open and each register their own shells.
+  # The execution collaborator owns its registry before the first shell opens.
   def test_the_shell_registry_guard_exists_before_the_first_shell
     client = OfflineClient.new(hyperv_endpoint: 'http://hyperv.example:5985/wsman',
                                hyperv_username: 'test', hyperv_password: 'test')
 
-    assert_kind_of Mutex, client.instance_variable_get(:@shell_registry_mutex)
+    assert_kind_of Mutex, client.send(:winrm_execution).registry_mutex
   end
 
   # ---------------------------------------------------------------- discovery

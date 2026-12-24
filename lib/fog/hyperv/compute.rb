@@ -118,12 +118,7 @@ module Fog::Hyperv
       # rubocop:disable-next Metrics/MethodLength
       def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
         @connections = {}
-        # The shell registry's guard exists before the first shell opens: a
-        # lazily allocated mutex lets two threads sharing a client race on
-        # first use and each registry their own shells.
-        @shell_registry_mutex = Mutex.new
-        @guard_frames = []
-        @in_flight_script_count = 0
+        initialize_winrm_execution
         # The endpoint's self-reported names, kept from connect (see local_host_names); always a matchable list.
         @local_host_names = [].freeze
         # Peer certificate verification on https is the default; hyperv_ssl_verify: false (or a YAML 0) is the deliberate opt-out.
