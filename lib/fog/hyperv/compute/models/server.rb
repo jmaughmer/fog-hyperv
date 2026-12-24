@@ -325,7 +325,7 @@ class Fog::Hyperv::Compute
       )
     end
 
-    # Reload the VM attributes from the Hyper-V server, dropping the role, security, and display memos first.
+    # Reload the VM attributes from the Hyper-V server, dropping the role and display state first.
     # @return [self] if model successfully reloaded
     # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
@@ -337,8 +337,6 @@ class Fog::Hyperv::Compute
 
       # The role memo belongs to the cluster concern (ServerCluster#cluster_role).
       remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
-      associations.delete(:security)
-
       projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
       data = service.get_vm computer_name: computer_name, id: id, _return_fields: projection
       return unless data

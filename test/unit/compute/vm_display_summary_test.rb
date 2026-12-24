@@ -1,13 +1,8 @@
 # frozen_string_literal: true
 
 require 'test_helper'
-
 require 'fog/json'
 require 'fog/hyperv'
-
-# The standalone unit run instantiates no service, so fog-core never
-# eager-requires the model files the way Fog::Compute.new would; the classes
-# this suite hands rows to are required the way every other model test does.
 require 'fog/hyperv/compute/models/bios'
 require 'fog/hyperv/compute/models/firmware'
 require 'fog/hyperv/compute/models/network_adapter'
@@ -16,23 +11,15 @@ require 'fog/hyperv/compute/models/network_adapter_vlan'
 require 'fog/hyperv/compute/models/security'
 require 'fog/hyperv/compute/models/hard_drive'
 require 'fog/hyperv/compute/models/hard_drives'
+require 'fog/hyperv/compute/models/dvd_drive'
+require 'fog/hyperv/compute/models/dvd_drives'
 require 'fog/hyperv/compute/models/vhd'
 require 'fog/hyperv/utils/display_summary'
 require 'fog/hyperv/compute/requests/get_vm_display_summary'
 require 'fog/hyperv/compute/models/server'
-
-# The VM show page used to pay one shell for the firmware, one for the
-# adapters, one for the drives, and one per disk for Get-VHD — six to eight
-# round trips on a WAN link for a page nobody wants to wait on. The batch
-# answers all of it in one script, and its answers hydrate the model's own
-# associations so every later reader finds loaded collections. The contract
-# these tests pin: one call, the model's own field projections per section,
-# a failed section degrading to the lazy read rather than to a hole, and a
-# machine the batch could not read leaving every lazy read live.
 class UnitVmDisplaySummaryTest < Minitest::Test
   VM_ID = '94f8b7b0-2a1d-4a1d-9f2e-6c0f1d2e3a4b'
   DISK = 'C:\VMs\web1\disk.vhdx'
-
   class RecordingClient < Fog::Hyperv::Compute::Real
     attr_reader :list_calls
     attr_accessor :verdict
@@ -61,14 +48,11 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
   def answer
     Fog::JSON.encode(
-      'firmware' => [{ 'SecureBoot' => 'On' }],
-      'network_adapters' => [{ 'Name' => 'eth0', 'MacAddress' => '00155D000101' }],
+      'firmware' => [{ 'SecureBoot' => 'On' }], 'network_adapters' => [{ 'Name' => 'eth0', 'MacAddress' => '00155D000101' }],
       'hard_drives' => [{ 'Id' => 'SCSI:0:0', 'Path' => DISK }],
       'vhds' => [{ 'Path' => DISK, 'Size' => 42 }]
     )
   end
-
-  # --- the request ------------------------------------------------------------
 
   def test_the_whole_page_is_one_script_on_the_named_node
     client.verdict = answer
@@ -80,7 +64,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal 1, commands.size, 'the legs joined into a single script'
     assert options[:skip_json], 'the script renders its own JSON'
     assert_equal 'NODE2', options[:target_computer]
-
     script = commands.first.first
 
     assert_includes script, "Get-VM -Id '#{VM_ID}'",
@@ -89,18 +72,12 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes script, 'Get-VMNetworkAdapter'
     assert_includes script, 'Get-VMHardDiskDrive'
     assert_includes script, 'Get-VHD -Path $fogD.Path', 'the disk reads ride the drive paths'
-
     assert_equal [{ secure_boot: 'On' }], reply[:firmware]
     assert_equal DISK, reply[:hard_drives].first[:path]
   end
 
-  # The checkpoint COUNT rides the same shell: the show page's checkpoint card
-  # gates its lazy list on it, so a machine with no checkpoints pays no extra
-  # shell — and a leg that failed answers null, never a guessed zero.
   def test_the_checkpoint_count_leg_rides_the_same_batch
-    client.verdict = Fog::JSON.encode('hard_drives' => [{ 'Id' => 'SCSI:0:0', 'Path' => DISK }],
-                                      'checkpoint_count' => 3)
-
+    client.verdict = Fog::JSON.encode('hard_drives' => [{ 'Id' => 'SCSI:0:0', 'Path' => DISK }], 'checkpoint_count' => 3)
     reply = client.get_vm_display_summary(vm_id: VM_ID)
     script = client.list_calls.first[0].first.first
 
@@ -113,7 +90,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
   def test_a_bios_machine_is_asked_the_bios_question
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID, bios: true)
-
     script = client.list_calls.first.first.first.first
 
     assert_includes script, 'Get-VMBios'
@@ -123,7 +99,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
   def test_the_projections_are_the_models_own_fields
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID)
-
     script = client.list_calls.first.first.first.first
 
     assert_includes script, "'SecureBoot'", 'the firmware leg projects what the model holds'
@@ -131,14 +106,9 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     refute_includes script, "'VlanSetting'", 'the nested VLAN row is not serializable in a batch'
   end
 
-  # The VLAN and security legs ride the SAME batch: each adapter object is
-  # asked for its own VLAN row (the batch pairs them at construction — the
-  # row's identity shape is unmeasurable otherwise), and the security row is
-  # asked only of a generation 2 machine.
   def test_the_vlan_and_security_legs_ride_the_same_batch
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID)
-
     script = client.list_calls.first.first.first.first
 
     assert_includes script, 'Get-VMNetworkAdapterVlan', 'the per-adapter VLAN read rides the batch'
@@ -152,7 +122,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
   def test_the_vlan_and_security_projections_are_the_models_own_fields
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID)
-
     script = client.list_calls.first.first.first.first
 
     assert_includes script, "'OperationMode'", 'the VLAN leg projects what the VLAN model holds'
@@ -170,27 +139,20 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes error.message, 'VirtualMachineNotSupportedException'
   end
 
-  # --- the script's own answers -------------------------------------------------
-
   def test_an_unanswerable_batch_is_refused_for_every_shape
     out = ->(body) { Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(body, '', 0) }
 
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('')) }
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('not json')) }
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('{}')) }
-    # A decoded JSON array or scalar has no sections: the old code indexed it
-    # with a Symbol and crashed with TypeError instead of refusing.
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('[1, 2]')) }
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv::Utils::DisplaySummary.decode(out.call('42')) }
   end
 
-  # --- the model-side hydration --------------------------------------------------
-
   class FakeService
     attr_reader :calls
-    attr_accessor :reply, :batch_error
+    attr_accessor :reply, :batch_error, :collection_error
 
-    # The mode predicate every fog client answers; the double stands in for either client.
     def scvmm?
       @scvmm
     end
@@ -219,23 +181,27 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     end
 
     def network_adapters(filters)
+      error = @collection_error
+      @collection_error = nil
+      raise error if error
+
       Fog::Hyperv::Compute::NetworkAdapters.new(filters.merge(service: self))
     end
 
     def hard_drives(filters)
       Fog::Hyperv::Compute::HardDrives.new(filters.merge(service: self))
     end
+
+    def dvd_drives(filters)
+      Fog::Hyperv::Compute::DvdDrives.new(filters.merge(service: self))
+    end
   end
 
   def build_server(generation: :UEFI, scvmm: false)
     @service = FakeService.new(scvmm: scvmm)
-    @service.reply = {
-      vm: { id: VM_ID },
-      firmware: [{ secure_boot: 'On' }],
-      network_adapters: [{ name: 'eth0', mac_address: '00155D000101' }],
-      hard_drives: [{ id: 'SCSI:0:0', path: DISK }],
-      vhds: [{ path: DISK.downcase, size: 42 }]
-    }
+    @service.reply = { vm: { id: VM_ID }, firmware: [{ secure_boot: 'On' }],
+                       network_adapters: [{ name: 'eth0', mac_address: '00155D000101' }],
+                       hard_drives: [{ id: 'SCSI:0:0', path: DISK }], vhds: [{ path: DISK.downcase, size: 42 }] }
     Fog::Hyperv::Compute::Server.new(
       service: @service, id: VM_ID, name: 'web1', computer_name: 'NODE1',
       generation: generation, path: 'C:\VMs\web1'
@@ -260,12 +226,62 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
       2.times { assert server.load_display_summary! }
       assert_equal 1, @service.calls.count { |call,| call == verb }, "#{mode} calls share one shell"
-
       server.reload
 
       assert server.load_display_summary!
       assert_equal 2, @service.calls.count { |call,| call == verb }, "#{mode} reload re-hydrates"
     end
+  end
+
+  def test_direct_failed_association_hydration_is_retried
+    assert_failed_association_hydration_retry(scvmm: false)
+  end
+
+  def test_scvmm_failed_association_hydration_is_retried
+    assert_failed_association_hydration_retry(scvmm: true)
+  end
+
+  def assert_failed_association_hydration_retry(scvmm:)
+    server = build_server(scvmm: scvmm)
+    @service.collection_error = RuntimeError.new('collection hydration failed')
+    verb = scvmm ? :get_scvmm_vm_display_summary : :batch
+
+    refute server.load_display_summary!
+    assert_empty server.associations
+    assert server.load_display_summary!
+    assert_equal ['eth0'], server.network_adapters.map(&:name)
+    assert_equal 2, @service.calls.count { |call,| call == verb }
+  end
+
+  def test_direct_reload_replaces_display_content
+    server = build_server
+    @service.reply[:security] = { tpm_enabled: true }
+
+    assert server.load_display_summary!
+    @service.reply = { vm: { id: VM_ID }, firmware: [{ secure_boot: 'Off' }], network_adapters: [], hard_drives: [], vhds: [] }
+    server.reload
+
+    assert server.load_display_summary!
+    assert_equal :Off, server.firmware.secure_boot
+    assert_empty server.network_adapters
+    assert_empty server.hard_drives
+    assert_nil server.associations[:security]
+  end
+
+  def test_scvmm_reload_replaces_display_content_and_missing_sections
+    server = build_server(scvmm: true)
+    @service.reply.merge!(dvd_drives: [{ id: 'dvd-old', name: 'old-dvd' }], checkpoints_count: 1)
+
+    assert server.load_display_summary!
+    assert_equal ['old-dvd'], server.dvd_drives.map(&:name)
+    @service.reply = { vm: { id: VM_ID }, network_adapters: nil }
+    server.reload
+
+    assert server.load_display_summary!
+    assert_empty server.network_adapters
+    assert_empty server.hard_drives
+    assert_empty server.dvd_drives
+    assert_nil server.checkpoint_count
   end
 
   def test_the_checkpoint_count_hydrates_and_an_absent_count_stays_nil
@@ -275,28 +291,20 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert server.load_display_summary!
     assert_equal 2, server.checkpoint_count,
                  'the count rides the batch, so the show page gates its checkpoint card on it'
-
     plain = build_server
 
     assert plain.load_display_summary!
     assert_nil plain.checkpoint_count, 'a batch without the count answers nil — never a guessed zero'
   end
 
-  # The VLAN rows pair with their adapters by the id the batch stamped on each
-  # row: the second adapter gets the second row's setting, and the pairing key
-  # itself never rides into the model.
   def test_the_vlan_rows_hydrate_their_own_adapters
     server = build_server
     @service.reply[:network_adapters] = [
-      { id: '11111111-1111-1111-1111-111111111111', name: 'eth0' },
-      { id: '22222222-2222-2222-2222-222222222222', name: 'eth1' }
+      { id: '11111111-1111-1111-1111-111111111111', name: 'eth0' }, { id: '22222222-2222-2222-2222-222222222222', name: 'eth1' }
     ]
-    @service.reply[:vlans] = [
-      { adapter_id: '22222222-2222-2222-2222-222222222222', operation_mode: 'Access', access_vlan_id: 20 }
-    ]
+    @service.reply[:vlans] = [{ adapter_id: '22222222-2222-2222-2222-222222222222', operation_mode: 'Access', access_vlan_id: 20 }]
 
     assert server.load_display_summary!
-
     first = server.network_adapters.first
     second = server.network_adapters.last
 
@@ -317,8 +325,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
                'a row that cannot name its adapter hydrates nobody'
   end
 
-  # The security row hydrates the memo the lazy getter reads; a generation 1
-  # machine (the batch never asks it) and an empty row both stay lazy.
   def test_the_security_row_hydrates_the_memo
     server = build_server
     @service.reply[:security] = { tpm_enabled: true, ksd_enabled: false }
@@ -368,8 +374,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
     refute server.load_display_summary!
     assert_nil server.associations[:bios]
-    # The fake answers no lazy request the un-hydrated read would ask, so a
-    # dial past the failed batch is a NoMethodError, not a silent answer.
     assert_raises(NoMethodError) { server.network_adapters.each { _1 } }
   end
 

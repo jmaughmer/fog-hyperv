@@ -62,13 +62,18 @@ class Fog::Hyperv::Compute
       end
       return false if reply.nil?
 
+      begin
+        merge_attributes(reply[:vm]) if reply[:vm]
+        self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
+        self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
+        self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
+        self.checkpoint_count = reply[:checkpoints_count]
+      rescue StandardError
+        reset_display_summary!
+        return false
+      end
       @display_summary = reply
       @display_summary_loaded = true
-      merge_attributes(reply[:vm]) if reply[:vm]
-      self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
-      self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
-      self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
-      self.checkpoint_count = reply[:checkpoints_count]
       true
     end
 
