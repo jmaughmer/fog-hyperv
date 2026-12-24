@@ -18,6 +18,7 @@ require 'fog/hyperv/utils/display_summary'
 require 'fog/hyperv/compute/requests/get_vm_display_summary'
 require 'fog/hyperv/compute/models/server'
 class UnitVmDisplaySummaryTest < Minitest::Test
+  # rubocop:disable Layout/EmptyLineBetweenDefs
   VM_ID = '94f8b7b0-2a1d-4a1d-9f2e-6c0f1d2e3a4b'
   DISK = 'C:\VMs\web1\disk.vhdx'
   class RecordingClient < Fog::Hyperv::Compute::Real
@@ -53,7 +54,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
       'vhds' => [{ 'Path' => DISK, 'Size' => 42 }]
     )
   end
-
   def test_the_whole_page_is_one_script_on_the_named_node
     client.verdict = answer
     reply = client.get_vm_display_summary(vm_id: VM_ID, computer_name: 'NODE2')
@@ -75,7 +75,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal [{ secure_boot: 'On' }], reply[:firmware]
     assert_equal DISK, reply[:hard_drives].first[:path]
   end
-
   def test_the_checkpoint_count_leg_rides_the_same_batch
     client.verdict = Fog::JSON.encode('hard_drives' => [{ 'Id' => 'SCSI:0:0', 'Path' => DISK }], 'checkpoint_count' => 3)
     reply = client.get_vm_display_summary(vm_id: VM_ID)
@@ -86,7 +85,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes script, 'checkpoint_count = $fogCkptCount'
     assert_equal 3, reply[:checkpoint_count]
   end
-
   def test_a_bios_machine_is_asked_the_bios_question
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID, bios: true)
@@ -95,7 +93,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes script, 'Get-VMBios'
     refute_includes script, 'Get-VMFirmware'
   end
-
   def test_the_projections_are_the_models_own_fields
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID)
@@ -118,7 +115,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes script, '$fogVM.Generation -eq 2',
                     'a generation 1 machine is never asked for a security row it does not have'
   end
-
   def test_the_vlan_and_security_projections_are_the_models_own_fields
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID)
@@ -127,18 +123,15 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes script, "'OperationMode'", 'the VLAN leg projects what the VLAN model holds'
     assert_includes script, "'TpmEnabled'", 'the security leg projects what the Security model holds'
   end
-
   def test_an_identifier_that_is_not_a_guid_never_reaches_the_host
     assert_raises(ArgumentError) { client.get_vm_display_summary(vm_id: 'web1') }
     assert_empty client.list_calls
   end
-
   def test_a_failed_batch_raises_instead_of_answering_less
     client.verdict = Fog::JSON.encode('error' => 'VirtualMachineNotSupportedException')
     error = assert_raises(Fog::Hyperv::Errors::ServiceError) { client.get_vm_display_summary(vm_id: VM_ID) }
     assert_includes error.message, 'VirtualMachineNotSupportedException'
   end
-
   def test_an_unanswerable_batch_is_refused_for_every_shape
     out = ->(body) { Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(body, '', 0) }
 
@@ -151,7 +144,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
   class FakeService
     attr_reader :calls
-    attr_accessor :reply, :batch_error, :collection_error
+    attr_accessor :reply, :batch_error, :collection_error, :reload_reply
 
     def scvmm?
       @scvmm
@@ -173,7 +166,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
       return super unless %i[get_scvmm_vm_display_summary get_scvmm_vm get_vm].include?(name)
 
       @calls << [name, options]
-      name == :get_scvmm_vm_display_summary ? @reply : { id: VM_ID }
+      name == :get_scvmm_vm_display_summary ? @reply : (@reload_reply || { id: VM_ID })
     end
 
     def respond_to_missing?(name, _include_private = false)
@@ -207,7 +200,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
       generation: generation, path: 'C:\VMs\web1'
     )
   end
-
   def test_one_read_hydrates_every_section_the_page_walks
     server = build_server
 
@@ -218,8 +210,7 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'NODE1', bios: false }]], @service.calls,
                  'and the page never dialed again'
   end
-
-  def test_public_calls_share_one_shell_until_reload_in_both_modes
+  def test_public_calls_share_one_shell_and_unplaced_scvmm_hydrates
     %i[direct scvmm].each do |mode|
       server = build_server(scvmm: mode == :scvmm)
       verb = mode == :scvmm ? :get_scvmm_vm_display_summary : :batch
@@ -231,12 +222,20 @@ class UnitVmDisplaySummaryTest < Minitest::Test
       assert server.load_display_summary!
       assert_equal 2, @service.calls.count { |call,| call == verb }, "#{mode} reload re-hydrates"
     end
-  end
 
+    @service.reply = { vm: { id: nil, scvmm_id: VM_ID }, network_adapters: [{ name: 'unplaced' }] }
+    unplaced = Fog::Hyperv::Compute::Server.new(service: @service, scvmm_id: VM_ID)
+
+    assert unplaced.load_display_summary!
+
+    assert_equal VM_ID, @service.calls.last.last[:id]
+    assert_equal ['unplaced'], unplaced.network_adapters.map(&:name)
+
+    refute Fog::Hyperv::Compute::Server.new(service: @service).load_display_summary!
+  end
   def test_direct_failed_association_hydration_is_retried
     assert_failed_association_hydration_retry(scvmm: false)
   end
-
   def test_scvmm_failed_association_hydration_is_retried
     assert_failed_association_hydration_retry(scvmm: true)
   end
@@ -252,7 +251,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal ['eth0'], server.network_adapters.map(&:name)
     assert_equal 2, @service.calls.count { |call,| call == verb }
   end
-
   def test_direct_reload_replaces_display_content
     server = build_server
     @service.reply[:security] = { tpm_enabled: true }
@@ -267,17 +265,19 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_empty server.hard_drives
     assert_nil server.associations[:security]
   end
-
-  def test_scvmm_reload_replaces_display_content_and_missing_sections
+  def test_null_vmid_scvmm_reload_replaces_display_content_and_missing_sections
     server = build_server(scvmm: true)
     @service.reply.merge!(dvd_drives: [{ id: 'dvd-old', name: 'old-dvd' }], checkpoints_count: 1)
 
     assert server.load_display_summary!
     assert_equal ['old-dvd'], server.dvd_drives.map(&:name)
-    @service.reply = { vm: { id: VM_ID }, network_adapters: nil }
+    @service.reload_reply = { id: nil, scvmm_id: VM_ID }
+    @service.reply = { vm: { id: nil, scvmm_id: VM_ID }, network_adapters: nil }
     server.reload
 
+    assert_nil server.id
     assert server.load_display_summary!
+    assert_equal 2, @service.calls.count { |call,| call == :get_scvmm_vm_display_summary }
     assert_empty server.network_adapters
     assert_empty server.hard_drives
     assert_empty server.dvd_drives
@@ -367,7 +367,6 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_nil server.associations[:bios], 'the lazy firmware read is still the answer'
     assert_equal ['eth0'], server.network_adapters.map(&:name)
   end
-
   def test_a_batch_that_could_not_be_read_leaves_every_lazy_read_live
     server = build_server
     @service.batch_error = Fog::Hyperv::Errors::ServiceError.new('the display summary read answered nothing')
@@ -383,4 +382,5 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     refute server.load_display_summary!
     assert_empty server.service.calls
   end
+  # rubocop:enable Layout/EmptyLineBetweenDefs
 end

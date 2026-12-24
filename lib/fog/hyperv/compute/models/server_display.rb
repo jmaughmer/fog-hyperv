@@ -12,10 +12,9 @@ module Fog
         # Load the batched display read into the VM show page's associations; fails open.
         # @return [Boolean] whether the batch answered and was loaded
         def load_display_summary!
+          return scvmm_load_display_summary! if service.scvmm?
           return false unless persisted?
           return true if display_summary_loaded?
-
-          return scvmm_load_display_summary! if service.scvmm?
 
           reply = begin
             service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
