@@ -7,12 +7,14 @@ module Fog
       # one service call fills the associations the page renders, and it
       # fails open — a page must never die on a display read.
       module ServerDisplay
+        DISPLAY_ASSOCIATIONS = %i[bios security network_adapters hard_drives dvd_drives].freeze
+
         # Load the batched display read into the VM show page's associations; fails open.
         # @return [Boolean] whether the batch answered and was loaded
         def load_display_summary!
-          return false unless persisted?
-
           return scvmm_load_display_summary! if service.scvmm?
+          return false unless persisted?
+          return true if display_summary_loaded?
 
           reply = begin
             service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
@@ -21,17 +23,35 @@ module Fog
           end
           return false if reply.nil?
 
-          load_display_firmware(reply[:firmware])
-          self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
-          self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
-          load_display_vhds(reply[:vhds])
-          load_display_vlans(reply[:vlans])
-          load_display_security(reply[:security])
-          self.checkpoint_count = reply[:checkpoint_count]
+          begin
+            load_display_firmware(reply[:firmware])
+            self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
+            self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
+            load_display_vhds(reply[:vhds])
+            load_display_vlans(reply[:vlans])
+            load_display_security(reply[:security])
+            self.checkpoint_count = reply[:checkpoint_count]
+          rescue StandardError
+            reset_display_summary!
+            return false
+          end
+          @display_summary = reply
+          @display_summary_loaded = true
           true
         end
 
         private
+
+        def display_summary_loaded?
+          @display_summary_loaded == true
+        end
+
+        def reset_display_summary!
+          DISPLAY_ASSOCIATIONS.each { |name| associations.delete(name) }
+          self.checkpoint_count = nil
+          remove_instance_variable(:@display_summary) if instance_variable_defined?(:@display_summary)
+          remove_instance_variable(:@display_summary_loaded) if instance_variable_defined?(:@display_summary_loaded)
+        end
 
         # Pin each VLAN row to the adapter whose read produced it — the batch
         # pairs them at construction; a row without its adapter's id stays lazy.
