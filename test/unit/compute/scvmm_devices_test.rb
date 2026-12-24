@@ -113,6 +113,14 @@ class UnitScvmmDevicesTest < Minitest::Test
     assert_includes script, 'Expand-SCVirtualDiskDrive -VirtualDiskDrive $fogDisk1 -VirtualHardDiskSizeGB 8'
   end
 
+  def test_an_added_disk_accepts_and_emits_its_allocation_type
+    edit(hard_drives: [{ action: 'add', bus: 0, lun: 2, file_name: 'data.vhdx', size: GIB,
+                         disk_type: 'Fixed' }])
+
+    assert_includes script, 'New-SCVirtualDiskDrive'
+    assert_includes script, '-Fixed'
+  end
+
   def test_a_failed_step_is_an_answer_and_not_an_error
     answer('{"steps": [{"name": "remove_disk", "target": "disk x", "result": "failed", "message": "in use"}], "completed": false}')
 

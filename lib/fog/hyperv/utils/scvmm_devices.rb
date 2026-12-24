@@ -28,7 +28,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
   DRIVE_KEYS = {
     'remove' => %i[hard_disk_drive_id],
     'expand' => %i[hard_disk_drive_id size],
-    'add' => %i[bus lun controller_type path file_name size]
+    'add' => %i[bus lun controller_type path file_name size disk_type]
   }.freeze
 
   FABRIC_PARAMETERS = {
@@ -108,10 +108,10 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
     def scvmm_nic_answer(intent)
       row = intent[:network_adapters].first
-      nic = if row[:action] == 'add'
+      nic = if row[:action] == 'add' || row[:single]
               "$fogState.Nic#{row[:index]}"
             else
-              row[:single] ? '$fogNic' : "$fogNic#{row[:index]}"
+              "$fogNic#{row[:index]}"
             end
       projection = if row[:action] == 'remove'
                      'removed = (-not $fogState.Failed)'
@@ -296,16 +296,16 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
     def adapter_write_step(row, nic, target, parameters)
       if row[:action] == 'set'
-        return if parameters.empty?
+        return row[:single] ? "$fogState.Nic#{row[:index]} = $fogNic" : nil if parameters.empty?
 
         if row[:capture]
-          set = "$fogSetNic = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
+          set = "$fogState.Nic#{row[:index]} = #{nic} | Set-SCVirtualNetworkAdapter #{parameters.join(' ')}"
           fallback = Fog::Hyperv::Utils::Scvmm.require_object_snippet(
             cmdlet: 'Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer',
-            var: row[:single] ? 'fogNic' : "fogNic#{row[:index]}", ref: row[:network_adapter_id],
+            var: row[:single] ? "fogState.Nic#{row[:index]}" : "fogNic#{row[:index]}", ref: row[:network_adapter_id],
             label: 'virtual network adapter'
           )
-          capture = "if ($null -eq $fogSetNic) {\n#{fallback.strip}\n} else {\n#{nic} = $fogSetNic\n}"
+          capture = "if ($null -eq $fogState.Nic#{row[:index]}) {\n#{fallback.strip}\n}"
           return step('set_adapter', target, [set, capture, (written_mac(row, nic) if row[:mac_address])].compact.join("\n"))
         end
 
