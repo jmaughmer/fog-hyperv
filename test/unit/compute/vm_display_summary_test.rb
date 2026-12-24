@@ -190,13 +190,13 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     attr_reader :calls
     attr_accessor :reply, :batch_error
 
-    # The mode predicate every fog client answers; the double stands in for a
-    # direct-mode client.
+    # The mode predicate every fog client answers; the double stands in for either client.
     def scvmm?
-      false
+      @scvmm
     end
 
-    def initialize
+    def initialize(scvmm: false)
+      @scvmm = scvmm
       @calls = []
     end
 
@@ -205,6 +205,17 @@ class UnitVmDisplaySummaryTest < Minitest::Test
       raise @batch_error if @batch_error
 
       @reply
+    end
+
+    def method_missing(name, **options)
+      return super unless %i[get_scvmm_vm_display_summary get_scvmm_vm get_vm].include?(name)
+
+      @calls << [name, options]
+      name == :get_scvmm_vm_display_summary ? @reply : { id: VM_ID }
+    end
+
+    def respond_to_missing?(name, _include_private = false)
+      %i[get_scvmm_vm_display_summary get_scvmm_vm get_vm].include?(name) || super
     end
 
     def network_adapters(filters)
@@ -216,9 +227,10 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     end
   end
 
-  def build_server(generation: :UEFI)
-    @service = FakeService.new
+  def build_server(generation: :UEFI, scvmm: false)
+    @service = FakeService.new(scvmm: scvmm)
     @service.reply = {
+      vm: { id: VM_ID },
       firmware: [{ secure_boot: 'On' }],
       network_adapters: [{ name: 'eth0', mac_address: '00155D000101' }],
       hard_drives: [{ id: 'SCSI:0:0', path: DISK }],
@@ -239,6 +251,21 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_equal 42, server.hard_drives.first.vhd.size, 'the VHD rode the path match, case-insensitively'
     assert_equal [[:batch, { vm_id: VM_ID, computer_name: 'NODE1', bios: false }]], @service.calls,
                  'and the page never dialed again'
+  end
+
+  def test_public_calls_share_one_shell_until_reload_in_both_modes
+    %i[direct scvmm].each do |mode|
+      server = build_server(scvmm: mode == :scvmm)
+      verb = mode == :scvmm ? :get_scvmm_vm_display_summary : :batch
+
+      2.times { assert server.load_display_summary! }
+      assert_equal 1, @service.calls.count { |call,| call == verb }, "#{mode} calls share one shell"
+
+      server.reload
+
+      assert server.load_display_summary!
+      assert_equal 2, @service.calls.count { |call,| call == verb }, "#{mode} reload re-hydrates"
+    end
   end
 
   def test_the_checkpoint_count_hydrates_and_an_absent_count_stays_nil

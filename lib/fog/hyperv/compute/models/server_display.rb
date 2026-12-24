@@ -11,6 +11,7 @@ module Fog
         # @return [Boolean] whether the batch answered and was loaded
         def load_display_summary!
           return false unless persisted?
+          return true if display_summary_loaded?
 
           return scvmm_load_display_summary! if service.scvmm?
 
@@ -21,6 +22,8 @@ module Fog
           end
           return false if reply.nil?
 
+          @display_summary = reply
+          @display_summary_loaded = true
           load_display_firmware(reply[:firmware])
           self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
           self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
@@ -32,6 +35,15 @@ module Fog
         end
 
         private
+
+        def display_summary_loaded?
+          @display_summary_loaded == true
+        end
+
+        def reset_display_summary!
+          remove_instance_variable(:@display_summary) if instance_variable_defined?(:@display_summary)
+          remove_instance_variable(:@display_summary_loaded) if instance_variable_defined?(:@display_summary_loaded)
+        end
 
         # Pin each VLAN row to the adapter whose read produced it — the batch
         # pairs them at construction; a row without its adapter's id stays lazy.

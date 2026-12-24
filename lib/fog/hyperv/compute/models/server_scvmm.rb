@@ -41,8 +41,8 @@ class Fog::Hyperv::Compute
 
     # The SCVMM-mode reload: merges the machine's current row over the model.
     def scvmm_reload
+      reset_display_summary!
       merge_attributes(service.get_scvmm_vm(id: id, scvmm_id: scvmm_id))
-      @scvmm_summary_loaded = false
       self
     end
 
@@ -52,7 +52,7 @@ class Fog::Hyperv::Compute
       # machine's VMId is null until placement.
       wire_id = id.to_s.strip.empty? ? scvmm_id : id
       return false if wire_id.to_s.strip.empty?
-      return true if @scvmm_summary_loaded
+      return true if display_summary_loaded?
 
       reply = begin
         service.get_scvmm_vm_display_summary(id: wire_id, scvmm_id: scvmm_id)
@@ -62,8 +62,8 @@ class Fog::Hyperv::Compute
       end
       return false if reply.nil?
 
-      @scvmm_summary = reply
-      @scvmm_summary_loaded = true
+      @display_summary = reply
+      @display_summary_loaded = true
       merge_attributes(reply[:vm]) if reply[:vm]
       self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
       self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
@@ -76,9 +76,9 @@ class Fog::Hyperv::Compute
     # the first access hydrates, the rest ride the answer; a failed read
     # answers the empty section (fail open), and the reload resets the memo.
     def scvmm_summary_rows(section)
-      scvmm_load_display_summary! unless @scvmm_summary_loaded
+      scvmm_load_display_summary! unless display_summary_loaded?
 
-      @scvmm_summary_loaded ? Fog::Hyperv.wrap_rows(@scvmm_summary[section]) : []
+      display_summary_loaded? ? Fog::Hyperv.wrap_rows(@display_summary[section]) : []
     end
 
     # Stamps the resolving machine id onto adapter rows whose VMId is blank while unplaced.

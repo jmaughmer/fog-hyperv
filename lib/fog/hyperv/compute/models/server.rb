@@ -325,13 +325,15 @@ class Fog::Hyperv::Compute
       )
     end
 
-    # Reload the VM attributes from the Hyper-V server, dropping the role and security memos first.
+    # Reload the VM attributes from the Hyper-V server, dropping the role, security, and display memos first.
     # @return [self] if model successfully reloaded
     # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
       requires :id
 
       return scvmm_reload if service.scvmm?
+
+      reset_display_summary!
 
       # The role memo belongs to the cluster concern (ServerCluster#cluster_role).
       remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
