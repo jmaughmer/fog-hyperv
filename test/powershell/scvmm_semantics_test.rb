@@ -581,10 +581,80 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                           'Set-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID,
                                                               'Name' => 'nic-1',
                                                               'MACAddress' => '00-15-5D-B4-DC-01' }])
-    answer(out)
+    row = answer(out)[:network_adapter]
 
+    assert_equal '00-15-5D-B4-DC-01', row[:mac_address], 'the captured row IS the answer'
     assert_equal 1, calls_for('Get-SCVirtualNetworkAdapter').size,
                  'the capture rides; no second adapter resolve'
+  end
+
+  def test_the_adapter_set_fallback_answers_the_reread_row
+    script = compose_script do
+      @client.set_scvmm_vm_network_adapter(id: SCVMM_ID, network_adapter_id: ADAPTER_ID,
+                                           vm_network: 'net-1')
+    end
+    script = <<~PS + script
+      $script:FogAdapterReads = 0
+      function Get-SCVirtualNetworkAdapter {
+        [CmdletBinding()] param($VM, $VMMServer, [switch]$All)
+        Fog-StubRecord 'Get-SCVirtualNetworkAdapter' $PSBoundParameters
+        $script:FogAdapterReads++
+        if ($script:FogAdapterReads -gt 1) {
+          [PSCustomObject]@{ Id = '#{ADAPTER_ID}'; VMId = '#{VM_ID}'; Name = 'nic-1';
+                             MACAddress = '00-15-5D-B4-DC-01' }
+        } else {
+          Fog-StubRows 'Get-SCVirtualNetworkAdapter'
+        }
+      }
+    PS
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID,
+                                                              'Name' => 'nic-1',
+                                                              'MACAddress' => '00-1D-2D-3E-4F-50' }],
+                          'Get-SCVMNetwork' => [{ 'Id' => '9e8d7c6b-5a49-4837-2c1b-0a9f8e7d6c5b',
+                                                  'Name' => 'net-1' }])
+    row = answer(out)[:network_adapter]
+
+    assert_equal '00-15-5D-B4-DC-01', row[:mac_address], 'the fallback row IS the answer'
+    assert_equal 2, calls_for('Get-SCVirtualNetworkAdapter').size, 'the null capture re-resolves once'
+    assert_equal 1, calls_for('Set-SCVirtualNetworkAdapter').size, 'the write still rode once'
+  end
+
+  def test_the_adapter_set_reports_not_found_when_capture_and_reread_are_null
+    script = compose_script do
+      @client.set_scvmm_vm_network_adapter(id: SCVMM_ID, network_adapter_id: ADAPTER_ID,
+                                           vm_network: 'net-1')
+    end
+    script = <<~PS + script
+      $script:FogAdapterReads = 0
+      function Get-SCVirtualNetworkAdapter {
+        [CmdletBinding()] param($VM, $VMMServer, [switch]$All)
+        Fog-StubRecord 'Get-SCVirtualNetworkAdapter' $PSBoundParameters
+        $script:FogAdapterReads++
+        if ($script:FogAdapterReads -eq 1) { Fog-StubRows 'Get-SCVirtualNetworkAdapter' }
+      }
+    PS
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row],
+                          'Get-SCVirtualNetworkAdapter' => [{ 'Id' => ADAPTER_ID, 'VMId' => VM_ID,
+                                                              'Name' => 'nic-1' }],
+                          'Get-SCVMNetwork' => [{ 'Id' => '9e8d7c6b-5a49-4837-2c1b-0a9f8e7d6c5b',
+                                                  'Name' => 'net-1' }])
+    error = assert_raises(Fog::Errors::NotFound) { answer(out) }
+
+    assert_includes error.message, ADAPTER_ID
+    assert_equal 2, calls_for('Get-SCVirtualNetworkAdapter').size
+    assert_equal 1, calls_for('Set-SCVirtualNetworkAdapter').size
+  end
+
+  def test_the_individual_adapter_add_answers_the_created_row
+    script = compose_script { @client.add_scvmm_vm_network_adapter(id: SCVMM_ID) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row])
+    row = answer(out)[:network_adapter]
+
+    assert_equal ADAPTER_ID, row[:id]
+    assert_equal 'nic-1', row[:name]
+    assert_equal '00155D0A0B0C', row[:mac_address]
+    assert_equal 1, calls_for('New-SCVirtualNetworkAdapter').size
   end
 
   # ---- the finisher: the fixed steps, the gates, the ledger ------------------

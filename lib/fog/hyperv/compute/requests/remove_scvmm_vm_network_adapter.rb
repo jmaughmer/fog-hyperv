@@ -9,15 +9,9 @@ class Fog::Hyperv::Compute
     # @param network_adapter_id [String] the adapter's SCVMM GUID
     # @return [Hash] the removal verdict
     def remove_scvmm_vm_network_adapter(id:, network_adapter_id:, scvmm_id: nil)
-      scvmm = Fog::Hyperv::Utils::Scvmm
-      body = <<~PS
-        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
-        #{scvmm.require_adapter_snippet(id: network_adapter_id)}
-        $null = $fogNic | Remove-SCVirtualNetworkAdapter
-        $fogOut = [PSCustomObject]@{ removed = $true }
-        Fog-ScvmmJson $fogOut
-      PS
-      run_scvmm_script(body)
+      Fog::Hyperv::Utils::ScvmmDevices.scvmm_nic_execute(
+        action: 'remove', id: id, scvmm_id: scvmm_id, network_adapter_id: network_adapter_id
+      ) { |body| run_scvmm_script(body) }
     end
   end
 

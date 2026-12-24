@@ -12,24 +12,12 @@ class Fog::Hyperv::Compute
     def add_scvmm_vm_network_adapter(id:, vm_network: nil, vm_subnet: nil,
                                      logical_network: nil, port_classification: nil, vlans_enabled: nil,
                                      vlan_id: nil, mac_address: nil, mac_address_type: nil, scvmm_id: nil)
-      scvmm = Fog::Hyperv::Utils::Scvmm
-      parts = scvmm.nic_param_parts(
-        vm_network: vm_network, vm_subnet: vm_subnet,
-        logical_network: logical_network, port_classification: port_classification,
-        vlans_enabled: vlans_enabled, vlan_id: vlan_id,
+      Fog::Hyperv::Utils::ScvmmDevices.scvmm_nic_execute(
+        action: 'add', id: id, scvmm_id: scvmm_id,
+        vm_network: vm_network, vm_subnet: vm_subnet, logical_network: logical_network,
+        port_classification: port_classification, vlans_enabled: vlans_enabled, vlan_id: vlan_id,
         mac_address: mac_address, mac_address_type: mac_address_type
-      )
-      parts << '-Synthetic' # a Generation-2 machine refuses the default NIC type
-      body = <<~PS
-        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
-        #{scvmm.nic_object_resolutions({ vm_network: vm_network, vm_subnet: vm_subnet,
-                                         logical_network: logical_network,
-                                         port_classification: port_classification })}
-        $fogNic = New-SCVirtualNetworkAdapter -VM $fogVM #{parts.join(' ')}
-        $fogOut = [PSCustomObject]@{ network_adapter = $fogNic | Select-Object #{scvmm::SCVMM_ADAPTER_FIELDS} }
-        Fog-ScvmmJson $fogOut
-      PS
-      Fog::Hyperv::Utils::Scvmm.adapter_row(run_scvmm_script(body)[:network_adapter])
+      ) { |body| run_scvmm_script(body) }
     end
     # rubocop:enable Metrics/ParameterLists
   end

@@ -153,4 +153,23 @@ class UnitScvmmNicPoolTest < Minitest::Test
                     'no parts: no write — the resolved adapter IS the answer'
     refute_includes script, 'Get-SCVMNetwork', 'no refs: no fabric lookups compose'
   end
+
+  def test_the_individual_failure_rides_the_shared_step_ledger
+    answer('{"steps": [{"name": "set_adapter", "target": "adapter x", "result": "failed", "message": "locked"}], "completed": false}')
+
+    error = assert_raises(Fog::Hyperv::Errors::ServiceError) do
+      @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID, vlan_id: 7)
+    end
+
+    assert_equal 'locked', error.message
+    assert_includes last_script, "Fog-Step 'set_adapter'"
+  end
+
+  def test_the_individual_set_keeps_the_zero_vlan
+    answer(adapter_json)
+
+    @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID, vlans_enabled: false, vlan_id: 0)
+
+    assert_includes last_script, '-VLanEnabled $false -VLanID 0'
+  end
 end
