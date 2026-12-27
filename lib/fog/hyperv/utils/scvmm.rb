@@ -215,14 +215,74 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # Refuses tpm_enabled: true (no SCVMM cmdlet parameter); false is a no-op.
-    def scvmm_refuse_tpm!(tpm_enabled)
-      return if tpm_enabled.nil? || tpm_enabled == false
-      return unless strict_bool(tpm_enabled, 'tpm_enabled')
+    # A TPM request rides only when the target cmdlet exposes TPMEnabled. An
+    # older server answers the refusal through the sentinel, so the caller sees
+    # OperationRefused instead of a generic service failure. The nil form
+    # composes no guard at all.
+    def scvmm_tpm_guard(cmdlet, tpm_enabled)
+      return '' if tpm_enabled.nil?
 
-      raise ArgumentError,
-            'TPM is not supported on SCVMM 2025 — no -TPMEnabled parameter exists on any ' \
-            'New-SCVirtualMachine or Set-SCVirtualMachine set'
+      <<~PS
+        if (@(Get-Command #{cmdlet}).Parameters.Keys -notcontains 'TPMEnabled') {
+          Fog-ScvmmSentinel '#{REFUSED}' 'TPM is not supported by #{cmdlet} on this SCVMM server'
+          return
+        }
+      PS
+    end
+
+    def scvmm_create_template_tpm_guard(intent)
+      return '' unless intent[:tpm_enabled] == true && !intent[:vm_template].to_s.strip.empty?
+
+      message = 'tpm_enabled requires generation 2 — a Gen 1 template has no Trusted Platform Module'
+      <<~PS
+        if ($fogTemplate.Generation -ne 2) {
+          Fog-ScvmmSentinel '#{REFUSED}' #{Fog::Hyperv::Utils::PsQuote.quote(message)}
+          return
+        }
+      PS
+    end
+
+    def scvmm_validate_create_security!(intent)
+      unless intent[:secure_boot_enabled].nil?
+        intent[:secure_boot_enabled] = strict_bool(intent[:secure_boot_enabled], 'secure_boot_enabled')
+      end
+      if intent[:secure_boot_enabled] == true && intent[:generation] == 1
+        raise ArgumentError, 'secure_boot_enabled requires generation 2 — a Gen 1 machine has no Secure Boot'
+      end
+
+      intent[:tpm_enabled] = strict_bool(intent[:tpm_enabled], 'tpm_enabled') unless intent[:tpm_enabled].nil?
+      if intent[:tpm_enabled] == true && intent[:generation] == 1
+        raise ArgumentError, 'tpm_enabled requires generation 2 — a Gen 1 machine has no Trusted Platform Module'
+      end
+
+      return unless !intent[:secure_boot_template].to_s.strip.empty? && intent[:secure_boot_enabled] != true
+
+      raise ArgumentError, 'secure_boot_template requires secure_boot_enabled'
+    end
+
+    def scvmm_create_answer(intent)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)
+      <<~PS
+        $fogNewId = $null
+        if ($null -ne $fogJob -and $fogJob.PSObject.Properties['ResultObjectID'] -and $null -ne $fogJob.ResultObjectID) {
+          $fogNewId = [string]$fogJob.ResultObjectID
+        }
+        $fogVM = $null
+        if ($fogNewId) {
+          $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID $fogNewId -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+        }
+        if (-not $fogVM) {
+          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{quoted} | Select-Object -First 1
+        }
+        $fogOut = [PSCustomObject]@{
+          vm = $(if ($fogVM) { $fogVM | Select-Object #{SCVMM_VM_FIELDS} } else { $null })
+          job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
+          completed = $false
+          chosen_macs = $(if ($fogChosenMacs) { @($fogChosenMacs) } else { @() })
+          placement_path = $(if ($fogPath) { $fogPath } else { $null })
+        }
+        Fog-ScvmmJson $fogOut
+      PS
     end
 
     # Strict booleans only — a truthy string or injection payload is refused

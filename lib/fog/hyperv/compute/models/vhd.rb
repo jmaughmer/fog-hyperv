@@ -128,7 +128,7 @@ class Fog::Hyperv::Compute
           block_size_bytes: block_size,
           **attrs,
 
-          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+          _return_fields: self.class.wire_attributes
         )
       )
     end
@@ -158,7 +158,7 @@ class Fog::Hyperv::Compute
         path: path,
         disk_number: disk_number,
 
-        _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+        _return_fields: self.class.wire_attributes
       )
       return unless data
 

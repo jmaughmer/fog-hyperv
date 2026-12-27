@@ -11,7 +11,8 @@
     "IsHighlyAvailable": true,
     "Location": "C:\\ClusterStorage\\Volume1\\VirtualMachines\\vm-1\\vm-1.example.com",
     "CloudId": null,
-    "HostClusterName": null
+    "HostClusterName": null,
+    "TPMEnabled": false
   },
   "network_adapters": [
     {

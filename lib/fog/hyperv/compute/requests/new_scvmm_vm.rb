@@ -10,7 +10,7 @@ class Fog::Hyperv::Compute
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
                      vm_template: nil, hardware_profile: nil, guest_os_profile: nil, computer_name: nil,
-                     generation: nil, secure_boot_template: nil, secure_boot_enabled: nil,
+                     generation: nil, secure_boot_template: nil, secure_boot_enabled: nil, tpm_enabled: nil,
                      description: nil, memory: nil, memory_minimum: nil, memory_maximum: nil,
                      dynamic_memory_enabled: nil, cpu_count: nil,
                      network_adapters: [], hard_drives: [], avoid_macs: [])
@@ -19,7 +19,7 @@ class Fog::Hyperv::Compute
         vm_template: vm_template, hardware_profile: hardware_profile,
         guest_os_profile: guest_os_profile, computer_name: computer_name, generation: generation,
         secure_boot_template: secure_boot_template, secure_boot_enabled: secure_boot_enabled,
-        description: description, memory: memory, memory_minimum: memory_minimum,
+        tpm_enabled: tpm_enabled, description: description, memory: memory, memory_minimum: memory_minimum,
         memory_maximum: memory_maximum, dynamic_memory_enabled: dynamic_memory_enabled, cpu_count: cpu_count,
         network_adapters: network_adapters, hard_drives: hard_drives, avoid_macs: avoid_macs
       )
@@ -61,16 +61,7 @@ class Fog::Hyperv::Compute
         intent[:dynamic_memory_enabled] =
           Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:dynamic_memory_enabled], 'dynamic_memory_enabled')
       end
-      unless intent[:secure_boot_enabled].nil?
-        intent[:secure_boot_enabled] =
-          Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:secure_boot_enabled], 'secure_boot_enabled')
-      end
-      if intent[:secure_boot_enabled] == true && intent[:generation] == 1
-        raise ArgumentError, 'secure_boot_enabled requires generation 2 — a Gen 1 machine has no Secure Boot'
-      end
-      if !intent[:secure_boot_template].to_s.strip.empty? && intent[:secure_boot_enabled] != true
-        raise ArgumentError, 'secure_boot_template requires secure_boot_enabled'
-      end
+      Fog::Hyperv::Utils::Scvmm.scvmm_validate_create_security!(intent)
       intent[:memory_minimum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_minimum], 'memory_minimum') if intent[:memory_minimum]
       intent[:memory_maximum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_maximum], 'memory_maximum') if intent[:memory_maximum]
       if intent[:set] != :new_vm_from_template &&
@@ -103,8 +94,14 @@ class Fog::Hyperv::Compute
     def scvmm_create_body(intent)
       scvmm = Fog::Hyperv::Utils::Scvmm
       children = scvmm_create_children(intent)
+      # A blank create's false form is a no-op: only a template clone can turn
+      # the TPM off (the clone may have inherited it from its template).
+      tpm_requested = intent[:tpm_enabled] == true ||
+                      (intent[:tpm_enabled] == false && !intent[:vm_template].to_s.strip.empty?)
       [
+        scvmm.scvmm_tpm_guard('New-SCVirtualMachine', tpm_requested ? intent[:tpm_enabled] : nil),
         scvmm.scvmm_template_resolution(intent),
+        scvmm.scvmm_create_template_tpm_guard(intent),
         scvmm.scvmm_guest_os_profile_resolution(intent),
         scvmm.scvmm_hardware_profile_resolution(intent[:hardware_profile]),
         scvmm.scvmm_duplicate_guard(intent),
@@ -113,7 +110,7 @@ class Fog::Hyperv::Compute
         Fog::Hyperv::Utils::ScvmmMac.scvmm_mac_init_block(intent),
         children.empty? ? '' : "$fogJobGroup = [Guid]::NewGuid()\n#{children}",
         scvmm_create_call(intent, children: !children.empty?),
-        scvmm_create_answer(intent)
+        scvmm.scvmm_create_answer(intent)
       ].reject { |part| part.to_s.strip.empty? }.join("\n")
     end
 
@@ -209,6 +206,12 @@ class Fog::Hyperv::Compute
         enabled = Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:secure_boot_enabled], 'secure_boot_enabled')
         args[:SecureBootEnabled] = enabled ? '$true' : '$false'
       end
+      # The blank create's false form emits nothing; a template clone rides
+      # both forms so the caller can turn an inherited TPM off.
+      if intent[:tpm_enabled] == true ||
+         (intent[:tpm_enabled] == false && !intent[:vm_template].to_s.strip.empty?)
+        args[:TPMEnabled] = intent[:tpm_enabled] ? '$true' : '$false'
+      end
       args[:Description] = scvmm_q(intent[:description]) if intent[:description]
       args[:MemoryMB] = intent[:memory] if intent[:memory]
       args[:GuestOSProfile] = '$fogGuestProfile' unless intent[:guest_os_profile].to_s.strip.empty?
@@ -239,34 +242,6 @@ class Fog::Hyperv::Compute
       args[:VMTemplate] = '$fogTemplate' if intent[:set] == :new_vm_from_template
       args[:VMHost] = host
       args[:Path] = intent[:path].to_s.strip.empty? ? '$fogPath' : scvmm_q(intent[:path])
-    end
-
-    # The final read: the job's ResultObjectID carries the created machine's
-    # identity when the task object answers it; otherwise the name lookup —
-    # safe because the duplicate guard refused every pre-existing machine.
-    def scvmm_create_answer(intent)
-      quoted = scvmm_q(intent[:name])
-      <<~PS
-        $fogNewId = $null
-        if ($null -ne $fogJob -and $fogJob.PSObject.Properties['ResultObjectID'] -and $null -ne $fogJob.ResultObjectID) {
-          $fogNewId = [string]$fogJob.ResultObjectID
-        }
-        $fogVM = $null
-        if ($fogNewId) {
-          $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID $fogNewId -ErrorAction Stop | Select-Object -First 1 } catch { $null }
-        }
-        if (-not $fogVM) {
-          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{quoted} | Select-Object -First 1
-        }
-        $fogOut = [PSCustomObject]@{
-          vm = $(if ($fogVM) { $fogVM | Select-Object #{Fog::Hyperv::Utils::Scvmm::SCVMM_VM_FIELDS} } else { $null })
-          job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
-          completed = $false
-          chosen_macs = $(if ($fogChosenMacs) { @($fogChosenMacs) } else { @() })
-          placement_path = $(if ($fogPath) { $fogPath } else { $null })
-        }
-        Fog-ScvmmJson $fogOut
-      PS
     end
   end
 

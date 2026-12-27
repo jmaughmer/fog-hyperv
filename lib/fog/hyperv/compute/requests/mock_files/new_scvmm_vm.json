@@ -12,7 +12,8 @@
     "IsHighlyAvailable": false,
     "Location": "C:\\ClusterStorage\\Volume1\\VirtualMachines\\mockvm2",
     "CloudId": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
-    "HostClusterName": "hv-cluster.example.com"
+    "HostClusterName": "hv-cluster.example.com",
+    "TPMEnabled": false
   },
   "job": {
     "Id": "c3f8091a-2b3c-44d5-e6f7-08192a3b4c54"

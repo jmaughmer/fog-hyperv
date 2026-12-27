@@ -979,6 +979,160 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert reply[:vm][:tpm_enabled]
   end
 
+  # ---- the TPM write verbs: enable, disable, the Gen-1 and older-server refusals ---------
+
+  def test_the_create_rides_tpm_enabled_true
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           generation: 2, tpm_enabled: true)
+    end
+    out = execute(script, 'Get-SCVirtualMachine' => [])
+    answer(out)
+
+    assert_match(/TPMEnabled=True/, calls_for('New-SCVirtualMachine').first)
+  end
+
+  def test_a_blank_create_with_tpm_false_rides_no_tpm_parameter
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1', tpm_enabled: false)
+    end
+    out = execute(script, 'Get-SCVirtualMachine' => [])
+    answer(out)
+
+    refute_match(/TPMEnabled/, calls_for('New-SCVirtualMachine').first,
+                 'a blank create cannot turn an inherited TPM off')
+  end
+
+  def test_a_gen_1_template_refuses_the_tpm_create_before_the_create_runs
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_template: 'template-1', vm_host: 'host-a',
+                           path: 'C:\\VMs\\vm-1', tpm_enabled: true)
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [],
+                  'Get-SCVMTemplate' => [{ 'Id' => TPL_ID, 'Name' => 'template-1', 'Generation' => 1 }])
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_includes error.message, 'generation 2'
+    assert_empty calls_for('New-SCVirtualMachine'), 'the Gen-1 template refuses before the create'
+  end
+
+  def test_a_gen_1_template_can_still_turn_the_inherited_tpm_off
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_template: 'template-1', vm_host: 'host-a',
+                           path: 'C:\\VMs\\vm-1', tpm_enabled: false)
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [],
+                  'Get-SCVMTemplate' => [{ 'Id' => TPL_ID, 'Name' => 'template-1', 'Generation' => 1 }])
+    answer(out)
+
+    assert_match(/TPMEnabled=False/, calls_for('New-SCVirtualMachine').first,
+                 'disabling needs no Gen-2 guard — a Gen 1 template has no TPM to inherit')
+  end
+
+  def test_the_edit_rides_tpm_enabled_true_and_false
+    [true, false].each do |enabled|
+      script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, tpm_enabled: enabled) }
+      out = execute(script,
+                    'Get-SCVirtualMachine' => [vm_row('Generation' => 2)],
+                    'Set-SCVirtualMachine' => [vm_row('Generation' => 2)])
+      answer(out)
+
+      assert_match(/TPMEnabled=#{enabled}/i, calls_for('Set-SCVirtualMachine').first,
+                   "tpm_enabled=#{enabled} rides the write")
+    end
+  end
+
+  def test_a_gen_1_machine_refuses_the_tpm_edit_before_the_write
+    script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, tpm_enabled: true) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row('Generation' => 1)])
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_includes error.message, 'generation 2'
+    assert_empty calls_for('Set-SCVirtualMachine')
+  end
+
+  def test_the_tpm_edit_refuses_while_the_machine_runs
+    script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, tpm_enabled: true) }
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row('Generation' => 2, 'Status' => 'Running')])
+
+    assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_empty calls_for('Set-SCVirtualMachine')
+  end
+
+  def test_an_older_server_answers_the_tpm_guard_as_a_refusal
+    script = compose_script { @client.set_scvmm_vm(id: SCVMM_ID, tpm_enabled: true) }
+    # The stub without the TPMEnabled parameter stands in for an older module.
+    script = <<~PS + script
+      function Set-SCVirtualMachine {
+        [CmdletBinding()]
+        param($VM, $Name, $Description, $MemoryMB, $CPUCount, $Cloud, $SecureBootTemplate,
+              $SecureBootEnabled, $DynamicMemoryEnabled, $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB,
+              $HighlyAvailable, $ClusterPreferredOwner, $JobGroup)
+        Fog-StubRecord 'Set-SCVirtualMachine' $PSBoundParameters
+      }
+    PS
+    out = execute(script, 'Get-SCVirtualMachine' => [vm_row('Generation' => 2)])
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_includes error.message, 'not supported'
+    assert_empty calls_for('Set-SCVirtualMachine'), 'the guard refuses before the write'
+  end
+
+  def test_the_create_guard_on_an_older_server_answers_a_refusal
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_host: 'host-a', path: 'C:\\VMs\\vm-1',
+                           generation: 2, tpm_enabled: true)
+    end
+    script = <<~PS + script
+      function New-SCVirtualMachine {
+        [CmdletBinding()]
+        param($Name, $VMTemplate, $VMHost, $Path, $VMMServer, $JobGroup,
+              $HardwareProfile, $SecureBootTemplate, $SecureBootEnabled, $Description,
+              $MemoryMB, $CPUCount, $Generation, [switch]$RunAsynchronously, $JobVariable,
+              $GuestOSProfile, $ComputerName, $DynamicMemoryEnabled,
+              $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB)
+        Fog-StubRecord 'New-SCVirtualMachine' $PSBoundParameters
+      }
+    PS
+    out = execute(script, 'Get-SCVirtualMachine' => [])
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { answer(out) }
+    assert_includes error.message, 'not supported'
+    assert_empty calls_for('New-SCVirtualMachine')
+  end
+
+  def test_the_finisher_applies_tpm_inside_its_settings_step
+    script = compose_script { @client.finish_scvmm_vm(id: SCVMM_ID, tpm_enabled: true) }
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row('Generation' => 2, 'TPMEnabled' => false)],
+                  'Get-SCVirtualNetworkAdapter' => [])
+    reply = answer(out)
+
+    assert reply[:completed], 'the TPM write rides the ledger, not a top-level abort'
+    assert_match(/TPMEnabled=True/, calls_for('Set-SCVirtualMachine').first)
+    settings = reply[:steps].find { |step| step[:name] == 'post_create_settings' }
+
+    assert_equal 'done', settings[:result]
+    assert_equal 'dynamic memory, HA, preferred owners, TPM', settings[:target]
+  end
+
+  def test_the_finisher_records_a_gen_1_tpm_failure_in_its_ledger
+    script = compose_script { @client.finish_scvmm_vm(id: SCVMM_ID, tpm_enabled: true) }
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row('Generation' => 1, 'TPMEnabled' => false)],
+                  'Get-SCVirtualNetworkAdapter' => [])
+    reply = answer(out)
+
+    refute reply[:completed]
+    settings = reply[:steps].find { |step| step[:name] == 'post_create_settings' }
+
+    assert_equal 'failed', settings[:result]
+    assert_match(/generation 2/, settings[:message])
+    assert_empty calls_for('Set-SCVirtualMachine'), 'the step refuses before the write'
+  end
+
   # ---- the auto-placement: the blank path auto-selects -------------------------
 
   def placement_host(cluster:, free_bytes: 10_737_418_240)

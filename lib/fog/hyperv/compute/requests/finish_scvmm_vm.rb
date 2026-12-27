@@ -15,7 +15,7 @@ class Fog::Hyperv::Compute
     # @param existing_adapter_ids [Array<String>] the pre-create (template) adapter ids
     # @param cloud [String, nil] the cloud to assign after the create
     # @param preferred_owners [Array<String>] the ordered failover hosts
-    # @param tpm_enabled [Boolean, nil] the true form refuses (no wire parameter exists)
+    # @param tpm_enabled [Boolean, nil] enable or disable virtual TPM (Gen 2, Off)
     # @param dynamic_memory_enabled [Boolean, nil] the dynamic-memory setting
     # @param memory_minimum [Integer, nil] the dynamic-memory minimum (MB)
     # @param memory_maximum [Integer, nil] the dynamic-memory maximum (MB)
@@ -29,12 +29,11 @@ class Fog::Hyperv::Compute
                         dynamic_memory_enabled: nil, memory_minimum: nil, memory_maximum: nil,
                         highly_available: nil, start: false)
       scvmm = Fog::Hyperv::Utils::Scvmm
-      scvmm.scvmm_refuse_tpm!(tpm_enabled)
       intent = finish_scvmm_intent(
         id: id, scvmm_id: scvmm_id, network_adapters: network_adapters, avoid_macs: avoid_macs,
         default_mac_pool: default_mac_pool, host_group: host_group,
         existing_adapter_ids: existing_adapter_ids, cloud: cloud, preferred_owners: preferred_owners,
-        dynamic_memory_enabled: dynamic_memory_enabled, memory_minimum: memory_minimum,
+        tpm_enabled: tpm_enabled, dynamic_memory_enabled: dynamic_memory_enabled, memory_minimum: memory_minimum,
         memory_maximum: memory_maximum, highly_available: highly_available, start: start
       )
       reply = run_scvmm_script(finish_scvmm_body(intent))
@@ -71,6 +70,7 @@ class Fog::Hyperv::Compute
         intent[:dynamic_memory_enabled] = scvmm.strict_bool(intent[:dynamic_memory_enabled], 'dynamic_memory_enabled')
       end
       intent[:highly_available] = scvmm.strict_bool(intent[:highly_available], 'highly_available') unless intent[:highly_available].nil?
+      intent[:tpm_enabled] = scvmm.strict_bool(intent[:tpm_enabled], 'tpm_enabled') unless intent[:tpm_enabled].nil?
       intent[:start] = intent[:start].nil? ? false : scvmm.strict_bool(intent[:start], 'start')
       intent[:memory_minimum] = scvmm.whole_number(intent[:memory_minimum], 'memory_minimum') if intent[:memory_minimum]
       intent[:memory_maximum] = scvmm.whole_number(intent[:memory_maximum], 'memory_maximum') if intent[:memory_maximum]

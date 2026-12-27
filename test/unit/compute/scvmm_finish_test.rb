@@ -48,15 +48,40 @@ class UnitScvmmFinishTest < Minitest::Test
     assert_empty @client.recorded_shells
   end
 
-  def test_tpm_true_refuses_naming_the_capability_and_false_composes_nothing
-    error = assert_raises(ArgumentError) { finish(id: SCVMM_ID, tpm_enabled: true) }
-    assert_includes error.message, 'TPM'
-    assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  def test_tpm_true_and_false_ride_the_settings_step
+    answer('{}')
+    finish(id: SCVMM_ID, tpm_enabled: true)
+
+    assert_includes last_script, "$fogSplat['TPMEnabled'] = $true"
+    assert_includes last_script, 'Get-Command Set-SCVirtualMachine',
+                    'the finisher checks the cmdlet inside the step, keeping the JSON ledger'
+    refute_includes last_script, "Fog-Step 'post_create_settings' 'dynamic memory, HA, preferred owners'",
+                    'the step target names TPM now'
 
     answer('{}')
     finish(id: SCVMM_ID, tpm_enabled: false)
 
-    refute_match(/-TPMEnabled/, last_script, 'the false form composes no parameter — the projection field is not the verb')
+    assert_includes last_script, "$fogSplat['TPMEnabled'] = $false", 'the false form disables the TPM'
+    assert_includes last_script, "Fog-Step 'post_create_settings' 'dynamic memory, HA, preferred owners, TPM'"
+  end
+
+  def test_the_finisher_composes_no_tpm_guard_before_the_steps
+    answer('{}')
+    finish(id: SCVMM_ID, tpm_enabled: true)
+    script = last_script
+
+    refute_includes script[0...script.index('function Fog-Step')], 'Get-Command Set-SCVirtualMachine',
+                    'no top-level guard aborts the script before the ledger runner'
+  end
+
+  def test_the_finisher_guards_the_gen_1_and_older_server_cases_inside_the_step
+    answer('{}')
+    finish(id: SCVMM_ID, tpm_enabled: true)
+    script = last_script
+
+    assert_includes script, "$fogSplat.ContainsKey('TPMEnabled')"
+    assert_includes script, "$fogSplat['TPMEnabled'] -eq $true -and $fogVM.Generation -ne 2"
+    assert_includes script, 'TPM is not supported by Set-SCVirtualMachine on this SCVMM server'
   end
 
   def test_a_malformed_row_mac_is_refused_before_any_wire
@@ -283,5 +308,8 @@ class UnitScvmmFinishTest < Minitest::Test
     assert_includes Fog::Hyperv::NON_WIRE_ATTRIBUTES, :preferred_owners
     refute_includes Fog::Hyperv::NON_WIRE_ATTRIBUTES, :tpm_enabled,
                     'tpm_enabled rides the wire (the guarded projection), not the non-wire list'
+    assert_includes Fog::Hyperv::Compute::Server::SCVMM_ONLY_ATTRIBUTES, :tpm_enabled
+    assert_includes Fog::Hyperv::Compute::Server.non_wire_attributes, :tpm_enabled
+    refute_includes Fog::Hyperv::Compute::Server.wire_attributes, :tpm_enabled
   end
 end

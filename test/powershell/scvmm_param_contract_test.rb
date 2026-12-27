@@ -61,7 +61,7 @@ class UnitScvmmParamContractTest < Minitest::Test
     assert_no_violations('create') do |c|
       c.new_scvmm_vm(name: 'vm-blank', vm_host: HOST, path: PATH, cloud: 'cloud-1',
                      host_group: 'group-1', hardware_profile: 'profile-1', generation: 2,
-                     secure_boot_template: 'Microsoft Windows', secure_boot_enabled: true,
+                     secure_boot_template: 'Microsoft Windows', secure_boot_enabled: true, tpm_enabled: true,
                      description: 'created by the contract gate', memory: 4_294_967_296,
                      cpu_count: 2, network_adapters: nics, hard_drives: disks)
       c.new_scvmm_vm(name: 'vm-clone', vm_template: 'template-1', path: PATH,
@@ -74,7 +74,7 @@ class UnitScvmmParamContractTest < Minitest::Test
     assert_no_violations('edit+power') do |c|
       c.set_scvmm_vm(id: VM_ID, name: 'vm-renamed', description: 'cleared later',
                      memory: 2_147_483_648, cpu_count: 4, cloud: 'cloud-1',
-                     secure_boot_enabled: false)
+                     secure_boot_enabled: false, tpm_enabled: true)
       c.remove_scvmm_vm(id: VM_ID, force: true, delete_vhd: true)
       c.remove_scvmm_vm_checkpoint(id: VM_ID, checkpoint_id: '9c1e4f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6')
       c.start_scvmm_vm(id: VM_ID)
@@ -122,7 +122,7 @@ class UnitScvmmParamContractTest < Minitest::Test
     finish = {
       id: VM_ID, scvmm_id: SCVMM_ID, cloud: 'cloud-1', avoid_macs: ['00155D0A0B0D'], existing_adapter_ids: [NIC_ID],
       preferred_owners: [HOST], dynamic_memory_enabled: true, memory_minimum: 1024, memory_maximum: 4096,
-      highly_available: true, start: true,
+      highly_available: true, tpm_enabled: true, start: true,
       network_adapters: [
         { mac_address: '00155D0A0B0C', mac_address_pool: 'pool-1', vlan_id: 10, ipv4_address_pool: 'pool-4',
           ip_address: '192.0.2.10', ipv6_address_pool: 'pool-6', ip6_address: '2001:db8::10' },

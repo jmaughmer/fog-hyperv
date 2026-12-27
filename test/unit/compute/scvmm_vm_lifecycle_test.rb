@@ -137,6 +137,70 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_empty @client.recorded_shells
   end
 
+  def test_a_blank_create_rides_tpm_when_generation_2_is_named
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'tpm-vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                         generation: 2, tpm_enabled: true)
+
+    assert_includes last_script, '-TPMEnabled $true'
+    assert_includes last_script, 'Get-Command New-SCVirtualMachine'
+  end
+
+  def test_tpm_true_requires_generation_2_before_any_wire
+    error = assert_raises(ArgumentError) do
+      @client.new_scvmm_vm(name: 'tpm-vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
+                           generation: 1, tpm_enabled: true)
+    end
+
+    assert_includes error.message, 'generation 2'
+    assert_empty @client.recorded_shells
+  end
+
+  def test_a_blank_create_with_tpm_false_emits_no_tpm_argument
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'tpm-off', vm_host: 'node1.example.com', path: 'C:\\VMs', tpm_enabled: false)
+
+    refute_includes last_script, '-TPMEnabled', 'a blank create cannot turn an inherited TPM off'
+    refute_includes last_script, 'Get-Command New-SCVirtualMachine', 'no guard is needed when nothing rides'
+  end
+
+  def test_a_template_clone_rides_tpm_false_and_guards_its_generation
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template',
+                         vm_host: 'node1.example.com', path: 'C:\\VMs', tpm_enabled: false)
+
+    assert_includes last_script, '-TPMEnabled $false', 'a clone can turn the inherited TPM off'
+    assert_includes last_script, 'Get-Command New-SCVirtualMachine'
+
+    answer('{"vm": null, "job": null, "completed": false}')
+    @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template',
+                         vm_host: 'node1.example.com', path: 'C:\\VMs', tpm_enabled: true)
+
+    assert_includes last_script, '-TPMEnabled $true'
+    assert_includes last_script, '$fogTemplate.Generation -ne 2',
+                    'a Gen 1 template refuses the TPM request before the create'
+    assert_includes last_script, 'Fog-ScvmmSentinel'
+  end
+
+  def test_the_edit_refuses_tpm_while_the_machine_runs
+    answer('{"vm": null}')
+
+    @client.set_scvmm_vm(id: VM_ID, tpm_enabled: true)
+
+    assert_includes last_script, 'require the machine Off', 'the TPM edit rides the off-settings guard'
+    assert_includes last_script, 'Fog-ScvmmSentinel'
+  end
+
+  def test_the_scvmm_guard_answers_a_refusal_not_a_service_error
+    answer('{"fog_error": "FOG_SCVMM_REFUSED", "message": "TPM is not supported by Set-SCVirtualMachine on this SCVMM server"}')
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { @client.set_scvmm_vm(id: VM_ID, tpm_enabled: true) }
+    assert_includes error.message, 'not supported'
+  end
+
   def test_a_template_clone_missing_host_is_refused_naming_it
     error = assert_raises(ArgumentError) do
       @client.new_scvmm_vm(name: 'clone', vm_template: 'lab-golden-template', path: 'C:\\VMs')
@@ -651,15 +715,21 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
 
   # --- the edit surface: TPM, the ordered owners, the off-settings --------------
 
-  def test_the_edit_refuses_tpm_true_and_rides_false_as_a_noop
-    error = assert_raises(ArgumentError) { @client.set_scvmm_vm(id: VM_ID, tpm_enabled: true) }
-    assert_includes error.message, 'TPM'
-    assert_empty @client.recorded_shells, 'the refusal costs no wire'
+  def test_the_edit_rides_tpm_true_and_false
+    answer('{"vm": null}')
+    @client.set_scvmm_vm(id: VM_ID, tpm_enabled: true)
+
+    assert_includes last_script, '-TPMEnabled $true'
+    assert_includes last_script, 'Get-Command Set-SCVirtualMachine'
+    assert_includes last_script, 'Fog-ScvmmSentinel'
+    assert_includes last_script, '$fogVM.Generation -ne 2'
 
     answer('{"vm": null}')
     @client.set_scvmm_vm(id: VM_ID, tpm_enabled: false)
 
-    refute_match(/-TPMEnabled/, last_script, 'the false form composes no parameter — the projection field is not the verb')
+    assert_includes last_script, '-TPMEnabled $false', 'the false form disables the TPM'
+    assert_includes last_script, 'Get-Command Set-SCVirtualMachine', 'the false form still guards older servers'
+    refute_includes last_script, '$fogVM.Generation -ne 2', 'only enabling needs the Gen-2 check'
   end
 
   def test_the_edit_resolves_the_preferred_owners_in_order

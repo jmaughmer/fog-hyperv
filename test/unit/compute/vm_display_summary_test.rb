@@ -103,6 +103,24 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     refute_includes script, "'VlanSetting'", 'the nested VLAN row is not serializable in a batch'
   end
 
+  def test_drive_projection_excludes_form_and_scvmm_only_fields
+    client.verdict = answer
+    client.get_vm_display_summary(vm_id: VM_ID)
+
+    script = client.list_calls.first.first.first.first
+    drive_projection = script[/Get-VMHardDiskDrive.*?Select-Object -Property ([^)]+)/m, 1]
+
+    refute_nil drive_projection
+    %w[DiskType Bus Lun Size].each do |field|
+      refute_includes drive_projection, "'#{field}'"
+    end
+    assert_includes drive_projection, "'ControllerType'"
+  end
+
+  # The VLAN and security legs ride the SAME batch: each adapter object is
+  # asked for its own VLAN row (the batch pairs them at construction — the
+  # row's identity shape is unmeasurable otherwise), and the security row is
+  # asked only of a generation 2 machine.
   def test_the_vlan_and_security_legs_ride_the_same_batch
     client.verdict = answer
     client.get_vm_display_summary(vm_id: VM_ID)
@@ -381,6 +399,35 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
     refute server.load_display_summary!
     assert_empty server.service.calls
+  end
+
+  # The SCVMM-only TPM field must never leak into a direct Hyper-V projection.
+  def test_the_direct_wire_projections_exclude_the_scvmm_only_tpm_field
+    server = build_server
+
+    assert server.load_display_summary!
+    server.reload
+
+    reload_call = @service.calls.find { |call,| call == :get_vm }
+
+    refute_nil reload_call
+    refute_includes reload_call.last[:_return_fields], :tpm_enabled,
+                    'Server#reload projects only the direct wire fields'
+    assert_includes Fog::Hyperv::Compute::Server.wire_attributes, :name
+    refute_includes Fog::Hyperv::Compute::Server.wire_attributes, :tpm_enabled
+  end
+
+  def test_the_vhd_wire_projections_use_the_model_wire_attributes
+    refute_includes Fog::Hyperv::Compute::Vhd.wire_attributes,
+                    Fog::Hyperv::Compute::Server::SCVMM_ONLY_ATTRIBUTES.first
+  end
+
+  def test_the_scvmm_server_tpm_enabled_reads_the_projected_attribute
+    server = build_server(scvmm: true)
+    server.attributes[:tpm_enabled] = true
+
+    assert server.tpm_enabled, 'SCVMM mode reads the projected attribute, not the UEFI association'
+    assert_empty server.associations, 'no security association is requested'
   end
   # rubocop:enable Layout/EmptyLineBetweenDefs
 end

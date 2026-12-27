@@ -20,6 +20,9 @@ class Fog::Hyperv::Compute
     prepend Fog::Hyperv::Compute::ServerSecurity
     include Fog::Hyperv::Compute::ServerScvmm
 
+    # TPM is projected only by SCVMM; direct mode reads it through ServerSecurity.
+    SCVMM_ONLY_ATTRIBUTES = %i[tpm_enabled].freeze
+
     # The wire enums the attribute declarations below read at class-definition
     # time; the constants live ON Server, so the file is required from inside
     # the body (it reopens this class — loading it earlier would create Server
@@ -120,6 +123,7 @@ class Fog::Hyperv::Compute
     # @!attribute highly_available
     #   @return [Boolean,nil] the machine's HA state (the same wire fact as #is_clustered)
     attribute :highly_available, type: :boolean
+    attribute :tpm_enabled, type: :boolean
     # @!attribute [r] preferred_owners
     #   @return [Array<String>,nil] the cluster preferred owners, failover order kept
     attribute :preferred_owners
@@ -263,7 +267,7 @@ class Fog::Hyperv::Compute
 
           **attrs,
 
-          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+          _return_fields: self.class.wire_attributes
         )
       )
       attributes.merge! post_create_attributes if post_create_attributes.any?
@@ -320,7 +324,7 @@ class Fog::Hyperv::Compute
           **changes,
 
           _always_include: changes.keys,
-          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+          _return_fields: self.class.wire_attributes
         )
       )
     end
@@ -337,7 +341,7 @@ class Fog::Hyperv::Compute
 
       # The role memo belongs to the cluster concern (ServerCluster#cluster_role).
       remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
-      projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      projection = self.class.wire_attributes
       data = service.get_vm computer_name: computer_name, id: id, _return_fields: projection
       return unless data
 

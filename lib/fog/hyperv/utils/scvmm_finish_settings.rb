@@ -25,18 +25,28 @@ module Fog::Hyperv::Utils::ScvmmFinish
       max = intent[:memory_maximum]
       ha = intent[:highly_available]
       owners = intent[:preferred_owners]
-      named = !dyn.nil? || !min.nil? || !max.nil? || !ha.nil? || !owners.empty?
+      tpm = intent[:tpm_enabled]
+      named = !dyn.nil? || !min.nil? || !max.nil? || !ha.nil? || !owners.empty? || !tpm.nil?
       <<~PS
-        Fog-Step 'post_create_settings' 'dynamic memory, HA, preferred owners' { #{named ? '$true' : '$false'} } {
+        Fog-Step 'post_create_settings' 'dynamic memory, HA, preferred owners, TPM' { #{named ? '$true' : '$false'} } {
           $fogSplat = @{}
         #{scvmm_finish_setting_diff('DynamicMemoryEnabled', 'DynamicMemoryEnabled', dyn, bool: true)}
         #{scvmm_finish_setting_diff('DynamicMemoryMinimumMB', 'DynamicMemoryMinimumMB', min)}
         #{scvmm_finish_setting_diff('DynamicMemoryMaximumMB', 'DynamicMemoryMaximumMB', max)}
         #{scvmm_finish_setting_diff('HighlyAvailable', 'IsHighlyAvailable', ha, bool: true)}
+        #{scvmm_finish_setting_diff('TPMEnabled', 'TPMEnabled', tpm, bool: true)}
         #{scvmm_finish_owner_diff(owners)}
           if ($fogSplat.Count -gt 0) {
             if ("$($fogVM.Status)" -notmatch 'Off|Stopped') {
-              throw 'dynamic memory, HA, and preferred-owner settings require the machine Off'
+              throw 'dynamic memory, HA, preferred-owner, and TPM settings require the machine Off'
+            }
+            if ($fogSplat.ContainsKey('TPMEnabled')) {
+              if (@(Get-Command Set-SCVirtualMachine).Parameters.Keys -notcontains 'TPMEnabled') {
+                throw 'TPM is not supported by Set-SCVirtualMachine on this SCVMM server'
+              }
+              if ($fogSplat['TPMEnabled'] -eq $true -and $fogVM.Generation -ne 2) {
+                throw 'tpm_enabled requires generation 2 — a Gen 1 machine has no Trusted Platform Module'
+              }
             }
             $null = Set-SCVirtualMachine -VM $fogVM @fogSplat
           }

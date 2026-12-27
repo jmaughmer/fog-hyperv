@@ -192,7 +192,7 @@ function New-SCVirtualMachine {
   param($Name, $VMTemplate, $VMHost, $Path, $VMMServer, $JobGroup,
         $HardwareProfile, $SecureBootTemplate, $SecureBootEnabled, $Description,
         $MemoryMB, $CPUCount, $Generation, [switch]$RunAsynchronously, $JobVariable,
-        $GuestOSProfile, $ComputerName, $DynamicMemoryEnabled,
+        $GuestOSProfile, $ComputerName, $DynamicMemoryEnabled, $TPMEnabled,
         $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB)
   Fog-StubRecord 'New-SCVirtualMachine' $PSBoundParameters
   [PSCustomObject]@{ Id = '1f0e9d8c-7b6a-4958-3c2b-1a0f9e8d7c6b'; Name = $Name }
@@ -265,7 +265,7 @@ function Set-SCVirtualMachine {
   [CmdletBinding()]
   param($VM, $Name, $Description, $MemoryMB, $CPUCount, $Cloud, $SecureBootTemplate,
         $SecureBootEnabled, $DynamicMemoryEnabled, $DynamicMemoryMinimumMB, $DynamicMemoryMaximumMB,
-        $HighlyAvailable, $ClusterPreferredOwner, $JobGroup)
+        $HighlyAvailable, $ClusterPreferredOwner, $TPMEnabled, $JobGroup)
   Fog-StubRecord 'Set-SCVirtualMachine' $PSBoundParameters
   # The capture semantics: a fixture row answers it (the capture path); none
   # answers null — the full scan is the fallback path.

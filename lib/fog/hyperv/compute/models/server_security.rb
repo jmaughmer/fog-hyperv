@@ -36,6 +36,8 @@ class Fog::Hyperv::Compute
     # @!attribute tpm_enabled
     # @return [Boolean] if a vTPM is enabled on the VM, only available if #generation is +:UEFI+
     def tpm_enabled
+      return attributes[:tpm_enabled] if service&.scvmm?
+
       security&.tpm_enabled
     end
   end
