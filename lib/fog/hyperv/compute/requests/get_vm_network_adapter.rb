@@ -14,13 +14,8 @@ class Fog::Hyperv::Compute
         run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, management_os: true, **options
       elsif vm_id
         options.delete :all
-        run_cmdlist(
-          [
-            ['$VM = Get-VM', { id: vm_id }],
-            ['$VM | Get-VMNetworkAdapter', { _by_id: id, **options }]
-          ],
-          target_computer: computer_name
-        )
+        run_vm_cmdlist(vm_id, ['$VM | Get-VMNetworkAdapter', { _by_id: id, **options }],
+                       target_computer: computer_name)
       else
         run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, **options
       end

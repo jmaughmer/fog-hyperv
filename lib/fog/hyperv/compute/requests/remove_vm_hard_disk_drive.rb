@@ -9,12 +9,10 @@ class Fog::Hyperv::Compute
                                                                  error_action: 'Stop', **options)
       proof_stmt = 'if (@($VM | Get-VMHardDiskDrive | Where-Object { [string]$_.Id -eq [string]$HDD.Id })' \
                    ".Count -gt 0) { throw 'remove_vm_hard_disk_drive failed: drive still present on re-read' }"
-      run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$HDD = $VM | Get-VMHardDiskDrive', { _by_id: id }],
-          [Fog::Hyperv::Utils::DvdMedia.clustered_mutate(write_stmt, proof_stmt), {}]
-        ],
+      run_vm_cmdlist(
+        vm_id,
+        ['$HDD = $VM | Get-VMHardDiskDrive', { _by_id: id }],
+        [Fog::Hyperv::Utils::DvdMedia.clustered_mutate(write_stmt, proof_stmt), {}],
         skip_json: true,
         target_computer: computer_name,
         retryable: false

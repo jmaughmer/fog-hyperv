@@ -13,12 +13,10 @@ class Fog::Hyperv::Compute
 
       dest = Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(path.to_s, 'the boot DVD media path')
 
-      out = run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          [Fog::Hyperv::Utils::BootOrder.build_attach_script(path: dest,
-                                                             secure_boot_template: secure_boot_template), {}]
-        ],
+      out = run_vm_cmdlist(
+        vm_id,
+        [Fog::Hyperv::Utils::BootOrder.build_attach_script(path: dest,
+                                                           secure_boot_template: secure_boot_template), {}],
         skip_json: true,
         target_computer: computer_name
       )

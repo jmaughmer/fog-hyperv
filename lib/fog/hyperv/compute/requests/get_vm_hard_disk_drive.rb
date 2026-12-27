@@ -6,13 +6,8 @@ class Fog::Hyperv::Compute
       # The collection's get rides _by_id:, the model's reload rides id: —
       # one fold, so neither shape collides with the explicit keyword below.
       by_id = options.delete(:id) || options.delete(:_by_id)
-      run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$VM | Get-VMHardDiskDrive', { _by_id: by_id, **options }]
-        ],
-        target_computer: computer_name
-      )
+      run_vm_cmdlist(vm_id, ['$VM | Get-VMHardDiskDrive', { _by_id: by_id, **options }],
+                     target_computer: computer_name)
     end
   end
 

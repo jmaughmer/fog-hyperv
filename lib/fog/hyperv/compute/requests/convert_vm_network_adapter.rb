@@ -11,12 +11,10 @@ class Fog::Hyperv::Compute
     def convert_vm_network_adapter(vm_id:, id:, computer_name: nil, switch_name: nil)
       # The compound takes an adapter off and puts a synthetic one in its
       # place: a retry of a half-landed convert is not a safe operation.
-      row = run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          [Fog::Hyperv::Utils::NicConvert.build_script(id: id, switch_name: switch_name), {}],
-          ['$FogResult', { _return_fields: Fog::Hyperv::Compute::NetworkAdapter.wire_attributes }]
-        ],
+      row = run_vm_cmdlist(
+        vm_id,
+        [Fog::Hyperv::Utils::NicConvert.build_script(id: id, switch_name: switch_name), {}],
+        ['$FogResult', { _return_fields: Fog::Hyperv::Compute::NetworkAdapter.wire_attributes }],
         target_computer: computer_name,
         retryable: false
       )

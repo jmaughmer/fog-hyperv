@@ -267,6 +267,12 @@ module Fog::Hyperv
         management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
       end
 
+      # Runs +commands+ in one shell with $VM bound to the machine +vm_id+ names. The other
+      # options are run_cmdlist's; a request that must not be repeated says so itself.
+      def run_vm_cmdlist(vm_id, *commands, **options)
+        run_cmdlist([['$VM = Get-VM', { id: vm_id }], *commands], **options)
+      end
+
       # The selector cmdlist the adapter requests resolve $NIC through.
       def nic_selector_cmdlist(id:, vm_id:, management_os:)
         if nic_management_route?(vm_id: vm_id, management_os: management_os)

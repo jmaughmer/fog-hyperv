@@ -23,13 +23,11 @@ class Fog::Hyperv::Compute
         proof_stmt = '$NIC = @($VM | Get-VMNetworkAdapter) | Where-Object { $fogBefore -notcontains ' \
                      '[string]$_.Id } | Select-Object -Last 1; if ($null -eq $NIC) { ' \
                      "throw 'add_vm_network_adapter failed: added adapter not found on re-read' }"
-        run_cmdlist(
-          [
-            ['$VM = Get-VM', { id: vm_id }],
-            ['$fogBefore = @($VM | Get-VMNetworkAdapter | ForEach-Object { [string]$_.Id })', {}],
-            [Fog::Hyperv::Utils::DvdMedia.clustered_mutate(write_stmt, proof_stmt), {}],
-            ['$NIC', { _return_fields: options[:_return_fields] }]
-          ],
+        run_vm_cmdlist(
+          vm_id,
+          ['$fogBefore = @($VM | Get-VMNetworkAdapter | ForEach-Object { [string]$_.Id })', {}],
+          [Fog::Hyperv::Utils::DvdMedia.clustered_mutate(write_stmt, proof_stmt), {}],
+          ['$NIC', { _return_fields: options[:_return_fields] }],
           target_computer: computer_name,
           retryable: false
         )

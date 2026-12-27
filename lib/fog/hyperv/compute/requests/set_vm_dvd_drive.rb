@@ -26,13 +26,11 @@ class Fog::Hyperv::Compute
         else
           ['$DVD | Set-VMDvdDrive', options]
         end
-      run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
-          write,
-          ['$VM | Get-VMDvdDrive', { _by_id: id, _return_fields: return_fields }]
-        ],
+      run_vm_cmdlist(
+        vm_id,
+        ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
+        write,
+        ['$VM | Get-VMDvdDrive', { _by_id: id, _return_fields: return_fields }],
         target_computer: computer_name
       )
     end

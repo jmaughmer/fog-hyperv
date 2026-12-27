@@ -129,7 +129,7 @@ class UnitDirectRequestsTest < Minitest::Test
   end
 
   def self.on_run_cmdlist
-    Dir[File.join(REQUESTS, '*.rb')].select { |file| File.read(file).include?('run_cmdlist') }
+    Dir[File.join(REQUESTS, '*.rb')].select { |file| File.read(file).match?(/run_(vm_)?cmdlist/) }
                                     .map { |file| File.basename(file, '.rb').to_sym }
   end
 

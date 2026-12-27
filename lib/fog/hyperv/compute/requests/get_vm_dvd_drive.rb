@@ -7,13 +7,7 @@ class Fog::Hyperv::Compute
       # one fold, so neither shape collides with the explicit keyword below.
       by_id = options.delete(:id) || options.delete(:_by_id)
 
-      run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$VM | Get-VMDvdDrive', { _by_id: by_id, **options }]
-        ],
-        target_computer: computer_name
-      )
+      run_vm_cmdlist(vm_id, ['$VM | Get-VMDvdDrive', { _by_id: by_id, **options }], target_computer: computer_name)
     end
   end
 

@@ -7,14 +7,12 @@ class Fog::Hyperv::Compute
     # The null write rides the cluster media dance; the closing re-read proves it.
     # Answers a re-read of the drive.
     def eject_vm_dvd_drive(id:, vm_id:, computer_name: nil, **_options)
-      run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
-          [Fog::Hyperv::Utils::DvdMedia.media_dance('$null', request: 'eject_vm_dvd_drive'), {}],
-          ['$VM | Get-VMDvdDrive',
-           { _by_id: id, _return_fields: %i[id name vmname path controller_number controller_location] }]
-        ],
+      run_vm_cmdlist(
+        vm_id,
+        ['$DVD = $VM | Get-VMDvdDrive', { _by_id: id }],
+        [Fog::Hyperv::Utils::DvdMedia.media_dance('$null', request: 'eject_vm_dvd_drive'), {}],
+        ['$VM | Get-VMDvdDrive',
+         { _by_id: id, _return_fields: %i[id name vmname path controller_number controller_location] }],
         target_computer: computer_name
       )
     end
