@@ -6,8 +6,8 @@ require_relative '../support/recording_client'
 
 # The parameter contract gate: every SCVMM request composes its script, and every
 # SCVMM cmdlet call it composes must ride parameters the live module actually
-# carries — the table dumped from the VMM server itself (the Stage 0 probe,
-# test/powershell/scvmm_cmdlet_params.json). A flag the binder rejects fails
+# carries — the table dumped from the VMM server itself
+# (test/powershell/scvmm_cmdlet_params.json). A flag the binder rejects fails
 # here, before the wire ever sees it; a cmdlet the module does not carry fails
 # louder. The extraction runs on the REAL composed envelope (the preamble and
 # the connection included), so the gate covers every script the client ships.

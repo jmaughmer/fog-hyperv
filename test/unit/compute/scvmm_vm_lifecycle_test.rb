@@ -591,7 +591,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_equal [{ index: 0, mac_address: '00:15:5d:01:02:03', mac_address_pool_id: 'abc' }], reply[:chosen_macs]
   end
 
-  # --- B4.3: create-time VLANs --------------------------------------------------
+  # --- create-time VLANs --------------------------------------------------------
 
   def test_a_vlan_id_rides_enabled_and_the_id_on_the_child
     answer('{"vm": null, "job": null, "completed": false, "chosen_macs": []}')

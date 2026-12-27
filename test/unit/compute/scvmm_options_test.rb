@@ -165,7 +165,7 @@ class UnitScvmmOptionsTest < Minitest::Test
     assert_nil managed.supports_clusters?
     assert_nil managed.supports_clusters?
     assert_equal 2, managed.recorded_shells.size,
-                 'a failed fabric read says nothing about the cluster — the nil re-asks (B4.10(d))'
+                 'a failed fabric read says nothing about the cluster — the nil re-asks'
   end
 
   def test_the_direct_cluster_probe_rides_wql_not_the_vmm_module

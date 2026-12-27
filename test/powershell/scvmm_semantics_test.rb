@@ -151,7 +151,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
       assert_includes error.message, payload, 'the payload rides the message as text, never as code'
 
       # The job read's id is a GUID on the wire: the hostile payload is
-      # refused in Ruby before any shell composes (B4.10(b)) — it rides
+      # refused in Ruby before any shell composes — it rides
       # nowhere, not even to the binder.
       error = assert_raises(Fog::Errors::NotFound) { @client.get_scvmm_job(id: payload) }
       assert_includes error.message, payload
@@ -312,7 +312,7 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                  Fog::Hyperv.wrap_rows(reply[:chosen_macs])
   end
 
-  # ---- the create-time VLAN (B4.3) ----------------------------------------------
+  # ---- the create-time VLAN -----------------------------------------------------
 
   def test_a_vlan_rides_enabled_and_the_id_on_the_child
     script = compose_script do
