@@ -9,7 +9,7 @@ module Fog::Hyperv::Utils::Scvmm
     def vm_lookup_snippet(id:, scvmm_id: nil)
       quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
       hint = scvmm_id.to_s
-      return vm_lookup_scan(quoted) unless Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE.match?(hint)
+      return vm_lookup_scan(quoted) unless Fog::Hyperv::GUID_SHAPE.match?(hint)
 
       quoted_hint = Fog::Hyperv::Utils::PsQuote.quote(hint)
       if id.to_s.strip.empty?

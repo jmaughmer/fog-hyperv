@@ -15,9 +15,6 @@ module Fog
         # All-zero GUID, assembled so no source line looks like a real machine id.
         EMPTY_GUID = ('0' * 32).insert(8, '-').insert(13, '-').insert(18, '-').insert(23, '-').freeze
 
-        # Canonical GUID shape; no version check.
-        GUID_SHAPE = ClusterCapacity::GUID_SHAPE
-
         # Chars banned from values interpolated into a quoted PowerShell string.
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/
 
@@ -75,7 +72,7 @@ module Fog
                   'filter that matches nothing, it is no filter at all'
           end
 
-          unless id.match?(GUID_SHAPE)
+          unless id.match?(Fog::Hyperv::GUID_SHAPE)
             raise Fog::Hyperv::Errors::InvalidRoleIdentifier,
                   "#{request} requires a canonical GUID (8-4-4-4-12 hex digits) to identify the machine, " \
                   "and got something else (#{id.length} characters)"

@@ -321,16 +321,7 @@ module Fog::Hyperv::Utils::Scvmm
 
     # Decodes JSON answers and maps sentinel errors to fog exceptions.
     def decode(out)
-      body = out.stdout.to_s.strip
-      raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered nothing' if body.empty?
-
-      reply = begin
-        Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
-      rescue StandardError
-        raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered no decodable JSON'
-      end
-      raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered no decodable JSON object' unless reply.is_a?(Hash)
-
+      reply = Fog::Hyperv.decode_json_body!(out.stdout, 'the SCVMM read', shape: :object)
       case reply[:fog_error]
       when NOT_FOUND then raise Fog::Errors::NotFound, reply[:message].to_s
       when REFUSED then raise Fog::Hyperv::Errors::OperationRefused, reply[:message].to_s

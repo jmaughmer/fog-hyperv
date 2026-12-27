@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 module Fog
   module Hyperv
     module Utils
@@ -13,18 +11,7 @@ module Fog
         # The object a cluster script printed. Silence, other output and an answer without
         # the name of the cluster are errors, never an empty result.
         def decode!(stdout, what, error = Fog::Hyperv::Errors::RoleReadUninterpretable)
-          text = stdout.to_s.strip
-          if text.empty?
-            raise error, "#{what} succeeded and printed nothing; the script always prints its answer, " \
-                         'so silence is not a readable outcome'
-          end
-
-          payload = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(text))
-          rescue StandardError => e
-            raise error, "#{what} did not answer with the JSON object this request defines (#{e.class})"
-          end
-          raise error, "#{what} answered #{payload.class} where the script emits a single object" unless payload.is_a?(Hash)
+          payload = Fog::Hyperv.decode_json_body!(stdout, what, error_class: error, shape: :object)
           return payload unless payload[:cluster_name].to_s.strip.empty?
 
           raise error, "#{what} came back without the answering cluster name, so the answer " \

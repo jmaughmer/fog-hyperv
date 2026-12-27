@@ -10,7 +10,7 @@ class Fog::Hyperv::Compute
     # @return [Array<Hash>] the checkpoint rows
     def get_vm_checkpoints(vm_id:, computer_name: nil)
       vm_id = vm_id.to_s
-      raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
+      raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::GUID_SHAPE)
 
       script = <<~PS
         $fogFields = @(

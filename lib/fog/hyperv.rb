@@ -31,16 +31,27 @@ module Fog
       value.is_a?(Array) ? value : [value].compact
     end
 
-    # Decodes one PowerShell JSON response, uncamelized, or raises on blank/garbage output.
-    def self.decode_json_body!(stdout, what, error_class: Fog::Hyperv::Errors::ServiceError)
+    # The one reader of what a script printed: decodes and uncamelizes it. No message
+    # and no cause quotes the output, because it can hold a secret.
+    # @param blank what silence answers; it raises by default
+    # @param shape +:object+ refuses everything but a single object
+    def self.decode_json_body!(stdout, what, error_class: Fog::Hyperv::Errors::ServiceError, blank: :raise, shape: :any)
       body = stdout.to_s.strip
-      raise error_class, "#{what} answered nothing" if body.empty?
+      if body.empty?
+        return blank unless blank == :raise
 
-      uncamelize(Fog::JSON.decode(body))
-    rescue error_class
-      raise
-    rescue StandardError
-      raise error_class, "#{what} answered no decodable JSON"
+        raise error_class, "#{what} answered nothing"
+      end
+
+      reply =
+        begin
+          uncamelize(Fog::JSON.decode(body))
+        rescue StandardError
+          raise error_class, "#{what} answered no decodable JSON", cause: nil
+        end
+      return reply if shape == :any || reply.is_a?(Hash)
+
+      raise error_class, "#{what} answered no decodable JSON object"
     end
 
     module Errors

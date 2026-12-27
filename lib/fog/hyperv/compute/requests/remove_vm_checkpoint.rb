@@ -9,7 +9,7 @@ class Fog::Hyperv::Compute
     # @return [Boolean] true when the checkpoint was removed
     def remove_vm_checkpoint(vm_id:, id:, computer_name: nil)
       [vm_id, id].each do |value|
-        next if value.to_s.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
+        next if value.to_s.match?(Fog::Hyperv::GUID_SHAPE)
 
         raise ArgumentError, 'remove_vm_checkpoint needs a GUID machine id and a GUID checkpoint id'
       end

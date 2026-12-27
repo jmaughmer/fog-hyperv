@@ -10,9 +10,6 @@ module Fog
         module_function
 
         ONLINE_STATE = 2
-        # The canonical anchored shape (Fog::Hyperv::GUID_SHAPE), aliased so
-        # the script builders and ClusterRole read one definition.
-        GUID_SHAPE = Fog::Hyperv::GUID_SHAPE
 
         # Refuses options the volume read cannot honour; returns the expected cluster id.
         def validate_read_request!(id, options)
@@ -25,7 +22,7 @@ module Fog
           end
 
           cluster_id = id.to_s.strip
-          return cluster_id if cluster_id.empty? || cluster_id.match?(GUID_SHAPE)
+          return cluster_id if cluster_id.empty? || cluster_id.match?(Fog::Hyperv::GUID_SHAPE)
 
           raise ArgumentError,
                 'get_cluster_shared_volume takes the expected cluster as a canonical GUID, so the ' \
@@ -76,7 +73,7 @@ module Fog
 
           expected = cluster_id.to_s.strip
           unless expected.empty?
-            unless expected.match?(GUID_SHAPE)
+            unless expected.match?(Fog::Hyperv::GUID_SHAPE)
               raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
                     'the shared volume read was asked for a cluster by an identifier that is not a ' \
                     'canonical GUID, so the answering cluster cannot be checked against it'

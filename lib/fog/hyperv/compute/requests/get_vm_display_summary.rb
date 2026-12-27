@@ -11,7 +11,7 @@ class Fog::Hyperv::Compute
     # back to the lazy reads.
     def get_vm_display_summary(vm_id:, bios: false, computer_name: nil)
       vm_id = vm_id.to_s
-      raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
+      raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::GUID_SHAPE)
 
       script = Fog::Hyperv::Utils::DisplaySummary.build_script(
         vm_id: vm_id,

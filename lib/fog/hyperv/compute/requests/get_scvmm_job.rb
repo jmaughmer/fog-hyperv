@@ -8,9 +8,7 @@ class Fog::Hyperv::Compute
     # @return [Hash] the job row
     def get_scvmm_job(id:)
       scvmm = Fog::Hyperv::Utils::Scvmm
-      unless id.to_s.match?(Fog::Hyperv::Utils::ClusterCapacity::GUID_SHAPE)
-        raise Fog::Errors::NotFound, "no virtual machine job matches #{id}"
-      end
+      raise Fog::Errors::NotFound, "no virtual machine job matches #{id}" unless id.to_s.match?(Fog::Hyperv::GUID_SHAPE)
 
       quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
       job = run_scvmm_script(scvmm_job_body(scvmm, quoted, id), retryable: true)[:job]

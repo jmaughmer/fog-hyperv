@@ -22,17 +22,13 @@ class Fog::Hyperv::Compute
                     _skip_json: true, _target_computer: computer_name)
 
       # A one-element pipeline result arrives as a bare object, not a one-element array.
-      rows =
-        begin
-          Fog::Hyperv.uncamelize(Fog::JSON.decode(out.stdout.to_s))
-        rescue StandardError
-          nil
-        end
-      rows = rows.is_a?(Hash) ? [rows] : Array(rows)
-      unless rows.is_a?(Array) && rows.any? && rows.all?(Hash)
-        raise Fog::Hyperv::Errors::RemovalVerdictUninterpretable,
-              "the batched removal printed #{out.stdout.to_s.inspect}; it prints one JSON array of " \
-              '{ path, removed, error } objects, so which file met which fate is unknown'
+      uninterpretable = Fog::Hyperv::Errors::RemovalVerdictUninterpretable
+      rows = Fog::Hyperv.wrap_rows(
+        Fog::Hyperv.decode_json_body!(out.stdout, 'the batched removal', error_class: uninterpretable)
+      )
+      unless rows.any? && rows.all?(Hash)
+        raise uninterpretable, 'the batched removal did not answer { path, removed, error } objects, ' \
+                               'so which file met which fate is unknown'
       end
 
       rows.map do |row|

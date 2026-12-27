@@ -82,10 +82,7 @@ module Fog
         # The batch decode: the success answer or the structured FOG_ERROR —
         # both ride, the caller reads the error key and rolls back by vm_id.
         def parse_answer(stdout)
-          reply = Fog::Hyperv.decode_json_body!(stdout, 'the compound create')
-          raise Fog::Hyperv::Errors::ServiceError, 'the compound create answered no object' unless reply.is_a?(Hash)
-
-          reply
+          Fog::Hyperv.decode_json_body!(stdout, 'the compound create', shape: :object)
         end
 
         # --- the legs -----------------------------------------------------------
