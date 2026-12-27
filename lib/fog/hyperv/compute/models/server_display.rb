@@ -14,16 +14,14 @@ module Fog
         def load_display_summary!
           return scvmm_load_display_summary! if service.scvmm?
           return false unless persisted?
-          return true if display_summary_loaded?
 
-          reply = begin
+          fetch = lambda do
             service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
           rescue StandardError
             nil
           end
-          return false if reply.nil?
 
-          begin
+          hydrate_display_summary!(fetch: fetch) do |reply|
             load_display_firmware(reply[:firmware])
             self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
             self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
@@ -31,6 +29,19 @@ module Fog
             load_display_vlans(reply[:vlans])
             load_display_security(reply[:security])
             self.checkpoint_count = reply[:checkpoint_count]
+          end
+        end
+
+        private
+
+        def hydrate_display_summary!(fetch:)
+          return true if display_summary_loaded?
+
+          reply = fetch.call
+          return false if reply.nil?
+
+          begin
+            yield reply
           rescue StandardError
             reset_display_summary!
             return false
@@ -39,8 +50,6 @@ module Fog
           @display_summary_loaded = true
           true
         end
-
-        private
 
         def display_summary_loaded?
           @display_summary_loaded == true
