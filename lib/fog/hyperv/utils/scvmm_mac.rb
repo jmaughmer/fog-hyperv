@@ -7,6 +7,8 @@ module Fog::Hyperv::Utils::ScvmmMac
   # The 802.1Q VLAN id range — 0 is priority-tagging and 4095 reserved, so
   # both refuse pre-wire rather than ride the wire's own refusal.
   VLAN_RANGE = (1..4094)
+  # The single-adapter write takes 0 as well: it is how the VLAN is turned off.
+  SINGLE_NIC_VLAN_RANGE = (0..4094)
 
   class << self
     # Normalizes a 12-hex-digit MAC to lowercase colon form; refuses all-zeros.
@@ -18,10 +20,10 @@ module Fog::Hyperv::Utils::ScvmmMac
       hex.downcase.scan(/.{2}/).join(':')
     end
 
-    def scvmm_vlan_id(value)
+    def scvmm_vlan_id(value, range = VLAN_RANGE)
       id = Fog::Hyperv::Utils::Scvmm.whole_number(value, 'vlan_id')
       return nil if id.nil?
-      raise ArgumentError, "vlan_id must be within #{VLAN_RANGE}, not #{value.inspect}" unless VLAN_RANGE.include?(id)
+      raise ArgumentError, "vlan_id must be within #{range}, not #{value.inspect}" unless range.include?(id)
 
       id
     end

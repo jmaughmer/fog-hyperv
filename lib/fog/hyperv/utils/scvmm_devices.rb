@@ -176,19 +176,11 @@ module Fog::Hyperv::Utils::ScvmmDevices
       raise ArgumentError, 'an adapter takes a mac_address or a mac_address_pool, not both' if mac && !blank?(row[:mac_address_pool])
 
       mac &&= Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address') if compound
-      vlan_id = compound ? Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id]) : single_nic_vlan_id(row[:vlan_id])
-      row.merge(mac_address: mac, vlan_id: vlan_id,
+      range = compound ? Fog::Hyperv::Utils::ScvmmMac::VLAN_RANGE : Fog::Hyperv::Utils::ScvmmMac::SINGLE_NIC_VLAN_RANGE
+      row.merge(mac_address: mac, vlan_id: Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id], range),
                 mac_address_type: compound && mac ? 'Static' : row[:mac_address_type],
                 capture: !compound && row[:action] == 'set', single: !compound,
                 revoke_ip_addresses: Array(row[:revoke_ip_addresses]).map(&:to_s).reject { |address| blank?(address) })
-    end
-
-    def single_nic_vlan_id(value)
-      parsed = Fog::Hyperv::Utils::Scvmm.whole_number(value, 'vlan_id')
-      return nil if parsed.nil?
-      return parsed if parsed.between?(0, 4094)
-
-      raise ArgumentError, "vlan_id must be within 0..4094, not #{value.inspect}"
     end
 
     def drive_values(row)
