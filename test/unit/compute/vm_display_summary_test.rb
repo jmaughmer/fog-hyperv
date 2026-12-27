@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 require 'fog/json'
 require 'fog/hyperv'
 require 'fog/hyperv/compute/models/bios'
@@ -21,30 +22,8 @@ class UnitVmDisplaySummaryTest < Minitest::Test
   # rubocop:disable Layout/EmptyLineBetweenDefs
   VM_ID = '94f8b7b0-2a1d-4a1d-9f2e-6c0f1d2e3a4b'
   DISK = 'C:\VMs\web1\disk.vhdx'
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      @verdict = '{}'
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
-    end
-  end
-
   def client
-    @client ||= RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client ||= TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   def answer

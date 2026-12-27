@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/utils/contained_path'
 require 'fog/hyperv/compute/requests/remove_file'
@@ -30,39 +31,11 @@ require 'fog/hyperv/compute/requests/remove_file'
 # inside double quotes, a backtick as the escape character, `;` and `|` as
 # statement separators, and a quote.
 class UnitRemoveFileTest < Minitest::Test
-  # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize; the
-  # request under test only ever reaches run_cmdlist, so connect dials nothing
-  # and run_cmdlist is recorded instead — the OfflineClient shape the contract
-  # established, widened to the batch form the request actually uses.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    # What the removal script answers. The request's whole contract is built on
-    # this line, so the tests that care about a particular answer set it here
-    # rather than the client guessing one.
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      @verdict = 'REMOVED=true'
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
-    end
-  end
-
   ROOT = 'C:\ClusterStorage\Volume1\foreman-bootdisk'
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client.verdict = 'REMOVED=true'
   end
 
   def script

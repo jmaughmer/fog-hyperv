@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/json'
 
@@ -18,35 +19,10 @@ require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_auto_failb
 class UnitClusterRoleFailbackTest < Minitest::Test
   GUID = 'e8f37f42-5b1a-4c2d-9e6f-0a1b2c3d4e5f'
 
-  # Fog::Hyperv::Compute::Real dials WinRM on initialize; this request only
-  # ever reaches run_cmd, so connect dials nothing and run_cmd is recorded —
-  # the OfflineClient shape the contract established, answering canned stdout.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :cmd_calls
-    attr_accessor :stdout_to_answer
-
-    def initialize(options)
-      @cmd_calls = []
-      @stdout_to_answer = ''
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmd(cmd, **opts)
-      @cmd_calls << [cmd, opts]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@stdout_to_answer, '', 0)
-    end
-  end
-
   def setup
     Fog.mock!
     @client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-    @real = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @real = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   def teardown
@@ -241,7 +217,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # -- the requests --------------------------------------------------------------
 
   def test_the_real_request_sends_the_script_to_the_writing_node
-    @real.stdout_to_answer = verdict(result: 'applied', actual: 1)
+    @real.verdict = verdict(result: 'applied', actual: 1)
 
     assert @real.set_cluster_virtual_machine_role_auto_failback(
       id: GUID, auto_failback: true, computer_name: 'NODE2'
@@ -276,7 +252,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   end
 
   def test_the_real_request_raises_when_the_cluster_refuses
-    @real.stdout_to_answer = verdict(result: 'refused', error: 'Unable to save property changes')
+    @real.verdict = verdict(result: 'refused', error: 'Unable to save property changes')
 
     assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
       @real.set_cluster_virtual_machine_role_auto_failback(id: GUID, auto_failback: true)

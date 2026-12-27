@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/utils/file_pull'
 require 'fog/hyperv/compute/requests/fetch_url_to_path'
@@ -31,36 +32,13 @@ require 'fog/hyperv/compute/requests/fetch_url_to_path'
 # progress bar that measurably throttles PowerShell 5.1 downloads is
 # off at the runspace opening, ahead of every script that runs on it.
 class UnitFetchUrlToPathTest < Minitest::Test
-  # The OfflineClient shape: connect dials nothing and run_cmdlist records —
-  # which is also what run_cmd funnels into.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      @verdict = 'PULLED=245'
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
-    end
-  end
-
   DEST = 'C:\ClusterStorage\Volume1\foreman-bootdisk\6\1c51c4ee\full-host.iso'
   URL = 'http://pull.example.com/bootdisk-pull/1c51c4ee000000000000000000000000.iso'
   SHA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client.verdict = 'PULLED=245'
   end
 
   def call_fetch(url: URL, path: DEST, sha256: SHA, size: 245, # rubocop:disable Metrics/ParameterLists
@@ -488,7 +466,8 @@ class UnitFetchUrlToPathTest < Minitest::Test
   end
 
   def test_a_configured_operation_timeout_is_neither_raised_nor_lowered_by_the_pull
-    pinned = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman', hyperv_operation_timeout: 120)
+    pinned = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman', hyperv_operation_timeout: 120)
+    pinned.verdict = 'PULLED=245'
 
     pinned.fetch_url_to_path(url: URL, path: DEST, sha256: SHA, size: 245_366_784, computer_name: 'NODE2')
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/utils/nic_convert'
 require 'fog/hyperv/utils/boot_order'
@@ -31,33 +32,6 @@ require_relative '../../support/recording_nic_service'
 #
 #   the answer is the converted adapter in get_vm_network_adapter's row shape.
 class UnitConvertVmNetworkAdapterTest < Minitest::Test
-  # The OfflineClient shape: connect dials nothing and run_cmdlist is recorded.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      # A converted adapter row by default: this request refuses an empty answer,
-      # so the script-inspection tests need a verdict that survives the decode.
-      @verdict = ROW_JSON
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      # The real pipeline decodes the last command's JSON into rows; the fake
-      # answers through the same decoder so requests see the production shape.
-      Fog::Hyperv::Utils::BootOrder.decode(Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0))
-    end
-  end
-
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
   NIC_ID = '7f2b2a3d-0d5c-4b52-8f0a-3b41e1e1f9e2'
 
@@ -66,7 +40,8 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
              '"SwitchName":"External","VMName":"host.example.com"}]'
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client.answer = Fog::Hyperv.decode_json_body!(ROW_JSON, 'the row', blank: nil)
   end
 
   def call(switch_name: nil)
@@ -80,7 +55,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   end
 
   def test_the_convert_rides_one_call_through_the_holding_node
-    @client.verdict = ROW_JSON
+    @client.answer = Fog::Hyperv.decode_json_body!(ROW_JSON, 'the row', blank: nil)
     call
 
     assert_equal 1, @client.list_calls.size,
@@ -96,7 +71,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   end
 
   def test_the_answer_is_the_converted_adapter_row
-    @client.verdict = ROW_JSON
+    @client.answer = Fog::Hyperv.decode_json_body!(ROW_JSON, 'the row', blank: nil)
     row = call
 
     assert_equal NIC_ID, row[:id]
@@ -275,7 +250,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   end
 
   def test_a_host_that_answers_no_row_is_refused_not_silently_nil
-    @client.verdict = ''
+    @client.answer = nil
 
     assert_raises Fog::Errors::NotFound do
       call
@@ -287,7 +262,7 @@ class UnitConvertVmNetworkAdapterTest < Minitest::Test
   # leave $fogCarryErr set, and the restore report named a failure that had
   # already been repaired.
   def test_a_successful_retry_clears_the_carry_error
-    @client.verdict = ROW_JSON
+    @client.answer = Fog::Hyperv.decode_json_body!(ROW_JSON, 'the row', blank: nil)
     call
 
     reset_at = script.index('$fogCarryErr = $null')

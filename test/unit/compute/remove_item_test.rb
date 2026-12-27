@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
@@ -9,31 +10,8 @@ require 'fog/hyperv/compute/requests/remove_item'
 # checks at all. It renders -LiteralPath now, and it refuses, before any wire
 # traffic, every path whose deletion scope is not exactly one location.
 class UnitRemoveItemTest < Minitest::Test
-  # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize; the
-  # request under test only ever reaches run_cmd, so connect dials nothing and
-  # run_cmd is recorded instead — the OfflineClient shape the contract established.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :cmd_calls
-
-    def initialize(options)
-      @cmd_calls = []
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmd(cmd, **opts)
-      @cmd_calls << [cmd, opts]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', '', 0)
-    end
-  end
-
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   # -Path is wildcard semantics: the name web[12] is legal on NTFS and a

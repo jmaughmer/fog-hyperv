@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/utils/boot_order'
 require 'fog/hyperv/compute/requests/attach_vm_boot_dvd'
@@ -21,29 +22,6 @@ require 'fog/hyperv/compute/requests/attach_vm_boot_dvd'
 #
 #   the answer is the new order in get_vm_boot_order's row shape.
 class UnitAttachVmBootDvdTest < Minitest::Test
-  # The OfflineClient shape: connect dials nothing and run_cmdlist is recorded.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      @verdict = '[]'
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
-    end
-  end
-
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
   PATH = 'C:\\ClusterStorage\\Volume1\\boot-disks\\host.example.com.iso'
   TEMPLATE = 'MicrosoftUEFICertificateAuthority'
@@ -52,7 +30,8 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                '(Name = dvd)","DeviceId":"Microsoft:FAKE\\\\0\\\\0\\\\1","FirmwarePath":""}]'
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client.verdict = '[]'
   end
 
   def call(path: PATH, template: nil)
