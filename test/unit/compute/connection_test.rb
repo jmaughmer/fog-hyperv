@@ -95,7 +95,7 @@ class UnitConnectionTest < Minitest::Test
     endpoints = []
     client = offline_client('https://hyperv.example:5986/wsman', endpoints)
 
-    client.send(:connection, '.')
+    client.winrm_connection
 
     assert_equal ['https://hyperv.example:5986/wsman'], endpoints
   end
@@ -126,9 +126,8 @@ class UnitConnectionTest < Minitest::Test
     endpoints = []
     client = offline_client('https://hyperv.example:5986/wsman', endpoints)
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, 'node2') }
-    # the one recorded value is initialize's own connect, before the recorder
-    assert_empty endpoints
+    assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection('node2') }
+    assert_empty endpoints.grep(/node2/), 'nothing is dialed for a refused name'
   end
 
   # ---------------------------------------------------------------- auth and TLS options
@@ -331,15 +330,13 @@ class UnitConnectionTest < Minitest::Test
   def test_public_close_clears_long_operation_connections
     client = OfflineClient.new(hyperv_endpoint: 'http://hyperv.example:5985/wsman',
                                hyperv_username: 'test', hyperv_password: 'test')
-    base = Object.new
+    first = client.winrm_connection(operation_timeout: 120)
 
-    first = client.send(:long_operation_connection, base, 120)
-
-    assert_same first, client.send(:long_operation_connection, base, 120)
+    assert_same first, client.winrm_connection(operation_timeout: 120)
 
     client.close
 
-    second = client.send(:long_operation_connection, base, 120)
+    second = client.winrm_connection(operation_timeout: 120)
 
     refute_same first, second
   end

@@ -10,6 +10,14 @@ module Fog
       # connection options, and the wider-window variant one long operation
       # rides.
       module WinrmConnection
+        # The connection a call to +host+ uses; a host that does not belong to the endpoint is refused.
+        # @param operation_timeout [Integer,nil] seconds one operation may take, when not the default
+        # @return [WinRM::Connection]
+        def winrm_connection(host = '.', operation_timeout: nil)
+          base = connection(host)
+          operation_timeout ? long_operation_connection(base, operation_timeout) : base
+        end
+
         private
 
         # A reentrant lock: connection() may call connect(), and discovery may

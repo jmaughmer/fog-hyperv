@@ -100,8 +100,7 @@ module Fog::Hyperv::Utils::Winrm
 
     out = nil
     targets.each do |computer|
-      conn = connection(computer)
-      conn = long_operation_connection(conn, operation_timeout) if operation_timeout
+      conn = winrm_connection(computer, operation_timeout: operation_timeout)
       # Build pscalls before shell claim: the version probe reuses a shell and would deadlock.
       pscalls = commands.map.with_index do |(command, args), idx|
         last = idx == commands.size - 1
@@ -148,7 +147,7 @@ module Fog::Hyperv::Utils::Winrm
     Fog::Logger.debug "WQL; in #{_namespace} >>> #{query}"
     # A transport that answers no xml_fragment answers nil: the callers treat a
     # nil answer as an empty one (an absent row is a confident no, never a crash).
-    data = @connection.run_wql(query, "#{_namespace}/*")&.[](:xml_fragment)&.first
+    data = winrm_connection.run_wql(query, "#{_namespace}/*")&.[](:xml_fragment)&.first
     Fog::Logger.debug "WQL; <<< #{data}"
 
     data

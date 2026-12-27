@@ -118,8 +118,8 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   # The probe answers once per client: a second named ask, and a later
   # version read, both live off what the first one said.
   def test_the_self_report_is_asked_once_per_client
-    @client.send(:connection, 'node1')
-    @client.send(:connection, 'node1.example.com')
+    @client.winrm_connection('node1')
+    @client.winrm_connection('node1.example.com')
 
     assert_equal 1, probes(@client).size, 'the self-report is not a per-call toll'
     assert_equal ['node1', 'node1.example.com'], @client.local_host_names

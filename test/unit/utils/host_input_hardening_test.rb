@@ -195,7 +195,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client
     client.drop_cache!
 
-    client.send(:connection, 'hyperv')
+    client.winrm_connection('hyperv')
 
     assert_equal [FQDN_HTTP, 'http://hyperv:5985/wsman'], client.dialed
     assert_no_name_asked(client)
@@ -205,7 +205,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client
     client.drop_cache!
 
-    client.send(:connection, 'hyperv.lab.example')
+    client.winrm_connection('hyperv.lab.example')
 
     assert_equal [FQDN_HTTP, FQDN_HTTP], client.dialed
     assert_no_name_asked(client)
@@ -215,7 +215,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client(FQDN_HTTPS)
     client.drop_cache!
 
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { client.send(:connection, 'hyperv') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { client.winrm_connection('hyperv') }
     assert_equal [FQDN_HTTPS], client.dialed
     assert_no_name_asked(client)
   end
@@ -224,7 +224,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client(FQDN_HTTPS)
     client.drop_cache!
 
-    client.send(:connection, 'hyperv.lab.example')
+    client.winrm_connection('hyperv.lab.example')
 
     assert_equal [FQDN_HTTPS, FQDN_HTTPS], client.dialed
   end
@@ -232,8 +232,8 @@ class UnitHostInputHardeningTest < Minitest::Test
   def test_a_name_carrying_payload_is_refused_before_anything_else_runs
     client = composition_client
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, 'hyperv.lab.example;ipconfig') }
-    assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, '$(whoami)') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection('hyperv.lab.example;ipconfig') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection('$(whoami)') }
   end
 
   # --- the probe: one pure function behind both validators, so # runtime gate can trust the constants without a machine.
@@ -257,7 +257,7 @@ class UnitHostInputHardeningTest < Minitest::Test
 
     ['$(whoami)', 'hyperv`x`', 'a b', 'a' * 254].each do |host|
       refute Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
-      assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, host) }
+      assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection(host) }
     end
   end
 

@@ -98,7 +98,7 @@ class UnitWinrmExactHostTest < Minitest::Test
   end
 
   def connect_to(client, host)
-    client.send(:connection, host)
+    client.winrm_connection(host)
   end
 
   def completion_attempts(client)

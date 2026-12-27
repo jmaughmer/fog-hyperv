@@ -9,8 +9,10 @@ require 'test_helper'
 # with only the LAST target's output, decoded once.
 class UnitWinrmEdgeGuardsTest < Minitest::Test
   class GuardClient < Fog::Hyperv::Compute::Real
+    attr_accessor :transport
+
     def connect(_endpoint = nil)
-      nil
+      transport
     end
   end
 
@@ -24,7 +26,7 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
   def test_a_wql_transport_without_an_xml_fragment_answers_nil
     transport = Object.new
     transport.define_singleton_method(:run_wql) { |_query, _fragment| { xml_fragment: nil } }
-    client.instance_variable_set(:@connection, transport)
+    client.transport = transport
 
     assert_nil client.send(:run_wql, 'SELECT Name FROM Whatever')
   end
@@ -32,7 +34,7 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
   def test_a_wql_transport_that_answers_nothing_at_all_answers_nil
     transport = Object.new
     transport.define_singleton_method(:run_wql) { |_query, _fragment| nil }
-    client.instance_variable_set(:@connection, transport)
+    client.transport = transport
 
     assert_nil client.send(:run_wql, 'SELECT Name FROM Whatever')
   end
