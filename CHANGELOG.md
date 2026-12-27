@@ -1,5 +1,9 @@
 ## v0.3.0
 
+- Raise `Errors::ServiceError` when a command prints something that is not JSON. `run_cmdlist` and the boot order read raised the error of the JSON parser. The message does not quote the output
+- Leave the memory limits alone in `finish_scvmm_vm` when dynamic memory is off, instead of reporting them as a difference
+- Refuse a memory limit that is not a whole number in `set_scvmm_vm`, also when dynamic memory is off
+- Let an SCVMM client answer `start_vm`, `stop_vm`, `restart_vm` and `remove_vm_network_adapter` with the SCVMM requests
 - Make `Server#reboot` restart the machine through its operating system instead of cutting the power, and add `Server#reset` and `Server#poweroff`, which Foreman's power actions call
 - Rate the hosts of nested SCVMM host groups as well when a machine is created in a host group
 - Accept file shares on servers whose name has a dot or a hyphen, and remove machines and disks that are stored on a file share. A share that the WinRM session cannot open keeps its files, and the log names them
