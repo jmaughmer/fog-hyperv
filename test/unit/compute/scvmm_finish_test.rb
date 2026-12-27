@@ -238,6 +238,25 @@ class UnitScvmmFinishTest < Minitest::Test
     assert_includes script, 'require the machine Off', 'the off-guard rides the named settings'
   end
 
+  def test_the_settings_step_sends_no_memory_bounds_when_dynamic_memory_is_off
+    answer('{}')
+    finish(id: SCVMM_ID, dynamic_memory_enabled: false, memory_minimum: 1024, memory_maximum: 8192)
+    script = last_script
+
+    assert_includes script, "$fogSplat['DynamicMemoryEnabled'] = $false"
+    refute_match(/\$fogSplat\['DynamicMemoryM(in|ax)imumMB'\]/, script)
+  end
+
+  def test_the_settings_step_sends_memory_bounds_when_dynamic_memory_is_on_or_unnamed
+    [true, nil].each do |flag|
+      answer('{}')
+      finish(id: SCVMM_ID, dynamic_memory_enabled: flag, memory_minimum: 1024, memory_maximum: 8192)
+
+      assert_includes last_script, "$fogSplat['DynamicMemoryMinimumMB'] = 1024", "flag #{flag.inspect}"
+      assert_includes last_script, "$fogSplat['DynamicMemoryMaximumMB'] = 8192", "flag #{flag.inspect}"
+    end
+  end
+
   def test_the_start_step_gates_on_the_flag_and_the_status
     answer('{}')
     finish(id: SCVMM_ID, start: true)

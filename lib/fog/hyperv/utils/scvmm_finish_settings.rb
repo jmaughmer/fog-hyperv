@@ -19,10 +19,10 @@ module Fog::Hyperv::Utils::ScvmmFinish
     # differing set splats ONE Set- call. The VM-off guard refuses the write
     # while the machine is not Off — never auto-stop (the edit verb's contract,
     # here a step failure instead of a sentinel).
+    # The memory bounds are left out when dynamic memory is off.
     def scvmm_finish_step_settings(intent)
       dyn = intent[:dynamic_memory_enabled]
-      min = intent[:memory_minimum]
-      max = intent[:memory_maximum]
+      min, max = intent.values_at(:memory_minimum, :memory_maximum) unless dyn == false
       ha = intent[:highly_available]
       owners = intent[:preferred_owners]
       tpm = intent[:tpm_enabled]

@@ -915,6 +915,25 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     assert_empty calls_for('Set-SCVirtualMachine')
   end
 
+  def test_the_finisher_turns_dynamic_memory_off_without_its_bounds
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, dynamic_memory_enabled: false,
+                              memory_minimum: 1024, memory_maximum: 8192)
+    end
+    out = execute(script,
+                  'Get-SCVirtualMachine' => [vm_row('DynamicMemoryEnabled' => true,
+                                                    'DynamicMemoryMinimumMB' => 512,
+                                                    'DynamicMemoryMaximumMB' => 4096)],
+                  'Get-SCVirtualNetworkAdapter' => [])
+    reply = answer(out)
+
+    assert reply[:completed]
+    set_call = calls_for('Set-SCVirtualMachine').first
+
+    assert_match(/DynamicMemoryEnabled=False/, set_call)
+    refute_match(/DynamicMemoryM(in|ax)imumMB/, set_call)
+  end
+
   def test_the_finisher_needs_a_pool_to_pin_a_dynamic_extra
     script = compose_script { @client.finish_scvmm_vm(id: SCVMM_ID, existing_adapter_ids: [TEMPLATE_ADAPTER_ID]) }
     out = execute(script,

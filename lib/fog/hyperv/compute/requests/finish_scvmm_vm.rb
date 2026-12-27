@@ -17,8 +17,8 @@ class Fog::Hyperv::Compute
     # @param preferred_owners [Array<String>] the ordered failover hosts
     # @param tpm_enabled [Boolean, nil] enable or disable virtual TPM (Gen 2, Off)
     # @param dynamic_memory_enabled [Boolean, nil] the dynamic-memory setting
-    # @param memory_minimum [Integer, nil] the dynamic-memory minimum (MB)
-    # @param memory_maximum [Integer, nil] the dynamic-memory maximum (MB)
+    # @param memory_minimum [Integer, nil] the dynamic-memory minimum (MB); not sent when dynamic memory is false
+    # @param memory_maximum [Integer, nil] the dynamic-memory maximum (MB); not sent when dynamic memory is false
     # @param highly_available [Boolean, nil] the HA setting
     # @param start [Boolean] power the machine on once nothing failed
     # @return [Hash] vm (mapped row), network_adapters (mapped rows), steps (ledger), completed
