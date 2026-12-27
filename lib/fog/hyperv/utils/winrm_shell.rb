@@ -17,6 +17,10 @@ module Fog
           @winrm_execution.reusable?
         end
 
+        def with_reusable_shell(conn, retryable: true, &block)
+          @winrm_execution.with_reusable_shell(conn, retryable: retryable, &block)
+        end
+
         private
 
         def initialize_winrm_execution
@@ -28,10 +32,6 @@ module Fog
 
         def winrm_execution
           @winrm_execution
-        end
-
-        def with_reusable_shell(conn, retryable: true, &block)
-          @winrm_execution.with_reusable_shell(conn, retryable: retryable, &block)
         end
 
         def shell_registry_mutex

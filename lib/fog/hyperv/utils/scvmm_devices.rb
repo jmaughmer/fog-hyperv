@@ -69,6 +69,8 @@ module Fog::Hyperv::Utils::ScvmmDevices
                             storage_classification: nil, adapter_keys: INDIVIDUAL_ADAPTER_KEYS, mode: :nic, &block)
     end
 
+    private
+
     # Validates every row and puts removals first, so an address, a MAC, or a
     # disk slot they free is available to the rows that follow.
     # rubocop:disable-next Metrics/ParameterLists -- the device contract names every parameter
@@ -139,8 +141,6 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
       Fog::Hyperv::Utils::Scvmm.adapter_row(reply[:network_adapter])
     end
-
-    private
 
     def adapter_capture_fallback(row)
       fallback = Fog::Hyperv::Utils::Scvmm.require_object_snippet(

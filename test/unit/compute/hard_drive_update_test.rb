@@ -32,6 +32,11 @@ class UnitHardDriveUpdateTest < Minitest::Test
       @calls << [:new_vhd, args]
       {}
     end
+
+    def get_vm_hard_disk_drive(**args)
+      @calls << [:get_drive, args]
+      {}
+    end
   end
 
   # The vm surface a fresh Vhd's own create touches.
@@ -49,6 +54,23 @@ class UnitHardDriveUpdateTest < Minitest::Test
     Fog::Hyperv::Compute::HardDrive.new(
       service: @service, id: 'HD-1', vm_id: VM_ID, computer_name: 'NODE1', path: path
     )
+  end
+
+  def test_update_and_reload_use_wire_projection_fields
+    drive = build_drive
+    drive.controller_number = 2
+    drive.save
+    drive.reload
+
+    calls = @service.calls.select { |call| %i[set_drive get_drive].include?(call.first) }
+
+    assert_equal %i[set_drive get_drive], calls.map(&:first)
+
+    calls.each do |call|
+      fields = call.last.fetch(:_return_fields)
+
+      %i[disk_type bus lun size].each { |field| refute_includes fields, field }
+    end
   end
 
   # A path change drops the association — unless the vhd now IS the disk the

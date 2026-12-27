@@ -220,7 +220,7 @@ class UnitRetryableRequestsTest < Minitest::Test
                              hyperv_username: 'test', hyperv_password: 'test')
 
     assert_raises(Errno::ECONNRESET) do
-      client.send(:with_reusable_shell, FakeConn.new(shell), retryable: false) { |run| run.call('x') }
+      client.with_reusable_shell(FakeConn.new(shell), retryable: false) { |run| run.call('x') }
     end
 
     assert_equal 1, shell.runs, 'the lost response was not re-executed'
@@ -231,7 +231,7 @@ class UnitRetryableRequestsTest < Minitest::Test
     client = GuardClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
                              hyperv_username: 'test', hyperv_password: 'test')
 
-    answer = client.send(:with_reusable_shell, FakeConn.new(shell), retryable: true) { |run| run.call('x') }
+    answer = client.with_reusable_shell(FakeConn.new(shell), retryable: true) { |run| run.call('x') }
 
     assert_equal 'OK', answer, 'the reopened shell answered the retry'
     assert_equal 2, shell.runs, 'an idempotent caller may take the one retry'
@@ -246,12 +246,12 @@ class UnitRetryableRequestsTest < Minitest::Test
                              hyperv_username: 'test', hyperv_password: 'test')
 
     assert_raises(Errno::ECONNRESET) do
-      client.send(:with_reusable_shell, conn, retryable: false) { |run| run.call('x') }
+      client.with_reusable_shell(conn, retryable: false) { |run| run.call('x') }
     end
 
     fresh = FlakyShell.new(failures: 0)
     conn.shell = fresh
-    answer = client.send(:with_reusable_shell, conn, retryable: false) { |run| run.call('x') }
+    answer = client.with_reusable_shell(conn, retryable: false) { |run| run.call('x') }
 
     assert_equal 'OK', answer, 'the second call rode a fresh shell'
     assert_equal 1, fresh.runs, 'the fresh shell ran exactly once — the dead one was gone, not retried'

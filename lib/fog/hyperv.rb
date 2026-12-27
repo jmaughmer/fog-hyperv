@@ -170,7 +170,7 @@ module Fog
     # property it does not have. A model whose SCVMM-only names collide with
     # another model's wire names declares its own SCVMM_ONLY_ATTRIBUTES.
     NON_WIRE_ATTRIBUTES = %i[
-      placement_path allow_unverified_paths basename
+      placement_path allow_unverified_paths basename disk_type
       scvmm_id cloud_id cloud_name host_group_id host_cluster_name
       scvmm_job_id scvmm_status scvmm_planned_macs image_id guest_os_profile_id
       highly_available preferred_owners checkpoint_count

@@ -32,7 +32,7 @@ class Fog::Hyperv::Compute
     # Field lists matching the lazy per-attribute reads, minus the non-wire
     # knobs — a name that is not a host property must never ride a projection.
     def projection_fields(klass)
-      klass.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      klass.wire_attributes
     end
   end
 end

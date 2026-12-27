@@ -168,7 +168,7 @@ class Fog::Hyperv::Compute
             allow_unverified_paths: allow_unverified_paths,
 
             _always_include: changes.keys,
-            _return_fields: self.class.attributes - %i[allow_unverified_paths]
+            _return_fields: self.class.wire_attributes
           )
         )
       end
@@ -188,7 +188,7 @@ class Fog::Hyperv::Compute
         vm_id: vm_id,
         id: id,
 
-        _return_fields: self.class.attributes - %i[allow_unverified_paths]
+        _return_fields: self.class.wire_attributes
       )
       return unless data
 

@@ -74,7 +74,7 @@ class UnitWinrmShellReuseTest < Minitest::Test
     client = build_client
     shell = InFlightShell.new(client)
 
-    answer = client.send(:with_reusable_shell, FakeConn.new(shell)) { |run| run.call('x') }
+    answer = client.with_reusable_shell(FakeConn.new(shell)) { |run| run.call('x') }
 
     assert_equal 'OK', answer
     assert_equal [false], shell.seen_reusable,
@@ -87,14 +87,14 @@ class UnitWinrmShellReuseTest < Minitest::Test
     conn = FakeConn.new(FlakyShell.new(failures: 100))
 
     assert_raises(Errno::ECONNRESET) do
-      client.send(:with_reusable_shell, conn, retryable: true) { |run| run.call('x') }
+      client.with_reusable_shell(conn, retryable: true) { |run| run.call('x') }
     end
     refute_predicate client, :reusable?, 'the error that escaped taints the shell for the pool'
 
     fresh = FlakyShell.new(failures: 0)
     conn.replace(fresh)
 
-    assert_equal 'OK', client.send(:with_reusable_shell, conn, retryable: true) { |run| run.call('x') }
+    assert_equal 'OK', client.with_reusable_shell(conn, retryable: true) { |run| run.call('x') }
     assert_predicate client, :reusable?, 'a clean call on a live shell proves it well again'
   end
 
@@ -102,7 +102,7 @@ class UnitWinrmShellReuseTest < Minitest::Test
     client = build_client
     conn = FakeConn.new(FlakyShell.new(failures: 1))
 
-    answer = client.send(:with_reusable_shell, conn, retryable: true) { |run| run.call('x') }
+    answer = client.with_reusable_shell(conn, retryable: true) { |run| run.call('x') }
 
     assert_equal 'OK', answer
     assert_predicate client, :reusable?, 'the retry recovered the call — the shell is sound'
