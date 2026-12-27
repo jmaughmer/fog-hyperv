@@ -30,14 +30,6 @@ module Fog
           )
         end
 
-        def winrm_execution
-          @winrm_execution
-        end
-
-        def shell_registry_mutex
-          @winrm_execution.registry_mutex
-        end
-
         def open_reusable_shell(conn)
           conn.shell(:powershell)
         end

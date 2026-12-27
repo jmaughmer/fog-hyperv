@@ -14,8 +14,6 @@ module Fog
           "$ProgressPreference = 'SilentlyContinue'"
         ].join('; ').freeze
 
-        attr_reader :registry_mutex
-
         def initialize(shell_opener: nil, long_operation_closer: nil)
           @shell_opener = shell_opener || ->(conn) { conn.shell(:powershell) }
           @long_operation_closer = long_operation_closer || -> {}
@@ -40,7 +38,10 @@ module Fog
               close_cached_shell_unlocked(key)
             end
           end
-          @registry_mutex.synchronize { @shell_settings_applied.clear }
+          @registry_mutex.synchronize do
+            @shell_settings_applied.clear
+            @shell_mutexes.clear
+          end
           @long_operation_closer.call
           nil
         end
@@ -117,7 +118,6 @@ module Fog
         end
 
         def retry_guard?(conn, error, retryable:, frame:)
-          mark_guard_ancestors(frame, :nested_error)
           lost = shell_lost?(error)
           close_cached_shell_unlocked(conn) if lost
           allowed = @registry_mutex.synchronize do
@@ -127,6 +127,9 @@ module Fog
           if allowed
             @registry_mutex.synchronize { frame[:reopened] = true }
           else
+            # Only an error that escapes without recovering poisons the outer
+            # frames: a transient error the retry absorbed is invisible to them.
+            mark_guard_ancestors(frame, :nested_error)
             @registry_mutex.synchronize { @transport_error_seen = true }
           end
           allowed

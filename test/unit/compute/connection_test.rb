@@ -325,12 +325,23 @@ class UnitConnectionTest < Minitest::Test
     end
   end
 
-  # The execution collaborator owns its registry before the first shell opens.
-  def test_the_shell_registry_guard_exists_before_the_first_shell
+  # Long-operation variants belong to the client, not the shell execution
+  # collaborator. The public close seam must drop them so a later request builds
+  # a fresh variant instead of inheriting stale timeout settings.
+  def test_public_close_clears_long_operation_connections
     client = OfflineClient.new(hyperv_endpoint: 'http://hyperv.example:5985/wsman',
                                hyperv_username: 'test', hyperv_password: 'test')
+    base = Object.new
 
-    assert_kind_of Mutex, client.send(:winrm_execution).registry_mutex
+    first = client.send(:long_operation_connection, base, 120)
+
+    assert_same first, client.send(:long_operation_connection, base, 120)
+
+    client.close
+
+    second = client.send(:long_operation_connection, base, 120)
+
+    refute_same first, second
   end
 
   # ---------------------------------------------------------------- discovery

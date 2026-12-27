@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'monitor'
+
 module Fog
   module Hyperv
     module Utils
@@ -10,7 +12,20 @@ module Fog
       module WinrmConnection
         private
 
+        # A reentrant lock: connection() may call connect(), and discovery may
+        # re-enter this module on the same client. The registry itself is only
+        # touched inside this lock; blocking network work stays outside it.
+        def connection_registry_mutex
+          @connection_registry_mutex ||= Monitor.new
+        end
+
         def connection(host)
+          # A Monitor, not a Mutex: discovery and connect() re-enter this
+          # module on the same client while the registry is being built.
+          connection_registry_mutex.synchronize { connection_unlocked(host) }
+        end
+
+        def connection_unlocked(host)
           # The endpoint's lazy self-report must precede the set check.
           ensure_host_discovered! unless host.nil? || host.to_s.strip.empty? || %w[. localhost].include?(host.to_s.strip)
 
@@ -98,7 +113,7 @@ module Fog
 
         # The endpoint a connection was created with.
         def connection_endpoint(conn)
-          @connection_endpoints&.[](conn)
+          connection_registry_mutex.synchronize { @connection_endpoints&.[](conn) }
         end
 
         def connect(endpoint = nil)
@@ -112,14 +127,16 @@ module Fog
 
           connection = WinRM::Connection.new opts
           connection.logger.level = :error
-          @connections[fqdn] = connection
-          # Identity-keyed: a recycled object_id must never hand a new connection an old endpoint.
-          (@connection_endpoints ||= {}.compare_by_identity)[connection] = endpoint
+          connection_registry_mutex.synchronize do
+            @connections[fqdn] = connection
+            # Identity-keyed: a recycled object_id must never hand a new connection an old endpoint.
+            (@connection_endpoints ||= {}.compare_by_identity)[connection] = endpoint
 
-          if endpoint == @hyperv_endpoint
-            @connection = connection
-            @connections['.'] = connection
-            @connections['localhost'] = connection
+            if endpoint == @hyperv_endpoint
+              @connection = connection
+              @connections['.'] = connection
+              @connections['localhost'] = connection
+            end
           end
 
           connection
@@ -137,7 +154,7 @@ module Fog
           end
 
           endpoint = connection_endpoint(base) || @hyperv_endpoint
-          shell_registry_mutex.synchronize do
+          connection_registry_mutex.synchronize do
             @long_operation_connections ||= {}
             @long_operation_connections[[endpoint, operation_timeout]] ||= begin
               require 'winrm'
@@ -156,7 +173,7 @@ module Fog
         # registry (closed by the sweep in close), its transport is lazy — dropping the
         # map IS the clean close.
         def close_long_operation_connections
-          shell_registry_mutex.synchronize { @long_operation_connections = nil }
+          connection_registry_mutex.synchronize { @long_operation_connections = nil }
           nil
         end
       end

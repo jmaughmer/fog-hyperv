@@ -74,10 +74,8 @@ class UnitRetryableRequestsTest < Minitest::Test
     end
   end
 
-  # connect is stubbed: the guard under test never dials, it drives the shell
-  # registry directly. The guard is a private mixin method with no public seam
-  # that can lose a response mid-call — the send is the test, as the AST file's
-  # private-builder exception is.
+  # connect is stubbed: the guard under test never dials. These tests drive the
+  # public with_reusable_shell seam with scripted shells that lose responses.
   class GuardClient < Fog::Hyperv::Compute::Real
     def connect(_endpoint = nil)
       nil

@@ -240,8 +240,6 @@ class UnitWinrmSetupTest < Minitest::Test
     shell = ScriptedShell.new([:ok, Errno::ECONNRESET, :ok, :ok])
     connection = RecordingConnection.new(shell)
     client = build_offline_client
-    monitor = SignalingMonitor.new
-    install_monitor(client, connection, monitor)
     a_inside = Queue.new
     a_release = Queue.new
     thread_a = Thread.new do
@@ -251,9 +249,14 @@ class UnitWinrmSetupTest < Minitest::Test
       end
     end
     a_inside.pop
+
+    refute_predicate client, :reusable?, 'the first guard is still in flight'
+
+    b_started = Queue.new
     mutations = 0
     error = nil
     thread_b = Thread.new do
+      b_started << true
       client.with_reusable_shell(connection, retryable: true) do |outer_run|
         client.with_reusable_shell(connection, retryable: false) { |run| run.call('mutation') }
         mutations += 1
@@ -262,10 +265,9 @@ class UnitWinrmSetupTest < Minitest::Test
     rescue Errno::ECONNRESET => e
       error = e
     end
+    Timeout.timeout(5) { b_started.pop }
 
-    entered = Timeout.timeout(5) { [monitor.entries.pop, monitor.entries.pop] }
-
-    assert_includes entered, thread_b.object_id
+    assert_nil thread_b.join(0.25), 'the second guard waits while the first holds the connection'
     a_release << true
     thread_a.join(5)
     thread_b.join(5)
@@ -273,10 +275,38 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_instance_of Errno::ECONNRESET, error
     assert_equal 1, mutations
     assert_equal 2, shell.calls.size
+    refute_predicate client, :reusable?, 'the escaping transport error is still visible'
   ensure
     a_release << true if a_release
     thread_a&.join(5)
     thread_b&.join(5)
+  end
+
+  # A recovered inner error is absorbed by the inner guard and does not poison
+  # the outer frame. The inner failure happens while opening a runspace and its
+  # block performs no run, isolating nested_error from nested_activity.
+  def test_an_inner_guard_retry_does_not_poison_the_outer_frame_or_client
+    outer_shell = ScriptedShell.new
+    replay_shell = ScriptedShell.new
+    outer_conn = QueueConnection.new([outer_shell, replay_shell])
+    inner_conn = RecoveringOpenConnection.new(ScriptedShell.new)
+    client = build_offline_client
+
+    client.with_reusable_shell(outer_conn, retryable: true) do |outer_run|
+      client.with_reusable_shell(inner_conn, retryable: true) { |_run| nil }
+
+      # The inner guard recovered without running a statement, so the outer
+      # frame still has its own pre-run retry available.
+      outer_shell.queue(Errno::ECONNRESET)
+      outer_run.call('outer')
+    end
+
+    assert_equal 2, outer_conn.handed_out.size
+    assert_predicate outer_shell, :closed?
+    assert_equal 2, inner_conn.opens
+    assert_equal 1, replay_shell.calls.size
+    assert_includes replay_shell.calls.last, 'outer'
+    assert_predicate client, :reusable?
   end
 
   # ------------------------------------------------ the reopen-and-replay guard
@@ -347,20 +377,6 @@ class UnitWinrmSetupTest < Minitest::Test
     end
   end
 
-  class SignalingMonitor < Monitor
-    attr_reader :entries
-
-    def initialize
-      super
-      @entries = Queue.new
-    end
-
-    def synchronize(&block)
-      @entries << Thread.current.object_id
-      super
-    end
-  end
-
   # Hands out its queued shells one per open, recording how many were taken.
   class QueueConnection
     attr_reader :handed_out
@@ -376,6 +392,23 @@ class UnitWinrmSetupTest < Minitest::Test
 
       @handed_out << shell
       shell
+    end
+  end
+
+  # Loses the first shell opening, then answers like a healthy connection.
+  class RecoveringOpenConnection
+    attr_reader :opens
+
+    def initialize(shell)
+      @shell = shell
+      @opens = 0
+    end
+
+    def shell(_session)
+      @opens += 1
+      raise Errno::ECONNRESET if @opens == 1
+
+      @shell
     end
   end
 
@@ -504,6 +537,7 @@ class UnitWinrmSetupTest < Minitest::Test
     @client.close
 
     assert_predicate first, :closed?, 'close hands the runspace back to the service'
+    refute_predicate @client, :reusable?, 'close marks the execution unreusable'
 
     @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
 
@@ -511,6 +545,7 @@ class UnitWinrmSetupTest < Minitest::Test
     assert_same second, conn.handed_out.last
     refute_predicate second, :closed?, 'and keeps it open'
     assert_equal 1, second.calls.size, 'a fresh runspace carries its settings again, in the opening run'
+    refute_predicate @client, :reusable?, 'a later call does not make the closed execution reusable'
     # rubocop:enable Minitest/MultipleAssertions
   end
 
@@ -521,13 +556,6 @@ class UnitWinrmSetupTest < Minitest::Test
       hyperv_endpoint: 'http://hyperv.example:5985/wsman',
       hyperv_username: 'test', hyperv_password: 'test'
     )
-  end
-
-  def install_monitor(client, connection, monitor)
-    execution = client.send(:winrm_execution)
-    execution.registry_mutex.synchronize do
-      execution.instance_variable_get(:@shell_mutexes)[connection] = monitor
-    end
   end
 
   # Runs the block on a worker thread and fails when it has not answered in
