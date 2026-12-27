@@ -4,8 +4,7 @@ require 'fog/hyperv/utils/ps_quote'
 
 # The script behind edit_scvmm_vm_devices: every adapter and disk change of one
 # machine edit. All lookups run before the first change, so a missing object
-# changes nothing. The changes then run as Fog-Step rows, and the first failed
-# row stops the rest.
+# changes nothing. The changes run as Fog-Step rows; the first failed row stops the rest.
 module Fog::Hyperv::Utils::ScvmmDevices
   GIB = 1_073_741_824
 
@@ -47,8 +46,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
     }
   PS
 
-  # The request adapters share one execution surface; script composition stays
-  # with the compound device owner below.
+  # The request adapters share one execution surface; script composition stays with the compound device owner below.
   module Execution
     # rubocop:disable-next Metrics/ParameterLists -- the device contract names every parameter
     def scvmm_devices_execute(id:, scvmm_id:, network_adapters:, hard_drives:, storage_classification:,
@@ -178,15 +176,19 @@ module Fog::Hyperv::Utils::ScvmmDevices
       raise ArgumentError, 'an adapter takes a mac_address or a mac_address_pool, not both' if mac && !blank?(row[:mac_address_pool])
 
       mac &&= Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address') if compound
-      vlan_id = if compound
-                  Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id])
-                else
-                  Fog::Hyperv::Utils::Scvmm.whole_number(row[:vlan_id], 'vlan_id')
-                end
+      vlan_id = compound ? Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id]) : single_nic_vlan_id(row[:vlan_id])
       row.merge(mac_address: mac, vlan_id: vlan_id,
                 mac_address_type: compound && mac ? 'Static' : row[:mac_address_type],
                 capture: !compound && row[:action] == 'set', single: !compound,
                 revoke_ip_addresses: Array(row[:revoke_ip_addresses]).map(&:to_s).reject { |address| blank?(address) })
+    end
+
+    def single_nic_vlan_id(value)
+      parsed = Fog::Hyperv::Utils::Scvmm.whole_number(value, 'vlan_id')
+      return nil if parsed.nil?
+      return parsed if parsed.between?(0, 4094)
+
+      raise ArgumentError, "vlan_id must be within 0..4094, not #{value.inspect}"
     end
 
     def drive_values(row)
@@ -234,10 +236,12 @@ module Fog::Hyperv::Utils::ScvmmDevices
     end
 
     def pool_lookup(pools, cmdlet, ref, label)
-      return if blank?(ref) || pools.key?([cmdlet, ref.to_s])
+      # Pool refs are id-or-name; case variants of one ref share a single lookup.
+      key = [cmdlet, ref.to_s.downcase]
+      return if blank?(ref) || pools.key?(key)
 
       var = "fogPool#{pools.size + 1}"
-      pools[[cmdlet, ref.to_s]] = "$#{var}"
+      pools[key] = "$#{var}"
       Fog::Hyperv::Utils::Scvmm.require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer", var: var, ref: ref,
                                                        label: label, matches: Fog::Hyperv::Utils::Scvmm.ref_matches(ref))
     end
@@ -277,19 +281,14 @@ module Fog::Hyperv::Utils::ScvmmDevices
     # inside a step does not outlive the step.
     def adapter_steps(row, seen, pools)
       added = row[:action] == 'add'
-      nic = if row[:single]
-              '$fogNic'
-            elsif added
-              "$fogState.Nic#{row[:index]}"
-            else
-              "$fogNic#{row[:index]}"
-            end
+      nic = row[:single] ? '$fogNic' : "$fogNic#{row[:index]}"
+      nic = "$fogState.Nic#{row[:index]}" if added && !row[:single]
       target = added ? "new adapter #{row[:index]}" : "adapter #{row[:network_adapter_id]}"
       steps = row[:revoke_ip_addresses].each_index.map { |position| revoke_step(row, position + 1, target) }
       return steps << step('remove_adapter', target, "$null = #{nic} | Remove-SCVirtualNetworkAdapter") if row[:action] == 'remove'
 
       steps.concat(Array(adapter_write_step(row, nic, target, adapter_parameters(row, seen))))
-      pool = pools[['Get-SCMACAddressPool', row[:mac_address_pool].to_s]]
+      pool = pools[['Get-SCMACAddressPool', row[:mac_address_pool].to_s.downcase]]
       steps << step('grant_mac_address', target, mac_grant(row, nic, pool)) if pool
       steps + ip_grant_steps(row, nic, target, pools)
     end
@@ -357,7 +356,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
 
     def ip_grant_steps(row, nic, target, pools)
       IP_GRANTS.filter_map do |pool_key, address_key|
-        pool = pools[['Get-SCStaticIPAddressPool', row[pool_key].to_s]]
+        pool = pools[['Get-SCStaticIPAddressPool', row[pool_key].to_s.downcase]]
         next unless pool
 
         address = blank?(row[address_key]) ? '' : " -IPAddress #{quote(row[address_key])}"

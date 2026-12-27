@@ -2,6 +2,7 @@
 
 require 'test_helper'
 require 'fog/hyperv/compute/requests/edit_scvmm_vm_devices'
+require 'fog/hyperv/compute/requests/set_scvmm_vm_network_adapter'
 require_relative '../../support/recording_client'
 
 # edit_scvmm_vm_devices: one shell for any number of adapter and disk changes,
@@ -145,6 +146,29 @@ class UnitScvmmDevicesTest < Minitest::Test
     edit(hard_drives: [{ action: 'remove', hard_disk_drive_id: DISK_ID }])
 
     assert_includes script, 'Repair-SCVirtualMachine -VM $fogFresh -Dismiss -ErrorAction SilentlyContinue'
+  end
+
+  # --- single-NIC mode (scvmm_nic_execute) -----------------------------------
+
+  def test_single_nic_refuses_out_of_range_vlan_ids
+    [-1, 4095].each do |vlan|
+      error = assert_raises(ArgumentError) do
+        @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_A, vlan_id: vlan)
+      end
+
+      assert_match(/vlan_id/, error.message)
+      assert_empty @client.recorded_shells, "vlan_id #{vlan} is refused before any shell"
+    end
+  end
+
+  # --- pool reference case variants ------------------------------------------
+
+  def test_case_variants_of_a_pool_ref_share_one_lookup
+    edit(network_adapters: [{ action: 'add', vm_network: 'net-a', mac_address_pool: 'Pool-1' },
+                            { action: 'add', vm_network: 'net-b', mac_address_pool: 'pool-1' }])
+
+    assert_equal 1, script.scan('Get-SCMACAddressPool -VMMServer').size
+    assert_equal 1, script.scan(/\$fogPool\d+ = Get-SCMACAddressPool/).size
   end
 
   def test_a_machine_without_any_id_is_refused
