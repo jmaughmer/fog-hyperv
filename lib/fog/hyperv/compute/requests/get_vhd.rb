@@ -30,7 +30,7 @@ class Fog::Hyperv::Compute
   class Mock
     def get_vhd(**args)
       requires_one args, :vm_id, :path, :disk_number
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_vhd', **args)
 
       # Real gives path/disk_number precedence over vm_id (a named location
       # drops the vm), so the mock prioritizes them the same way.

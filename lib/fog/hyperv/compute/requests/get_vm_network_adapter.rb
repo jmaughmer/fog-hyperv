@@ -34,7 +34,7 @@ class Fog::Hyperv::Compute
     def get_vm_network_adapter(**args)
       requires_one args, :vm_id, :all, :management_os
 
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_vm_network_adapter', **args)
       return data if args[:all]
 
       if args[:management_os]
@@ -46,13 +46,7 @@ class Fog::Hyperv::Compute
 
           wanted.nil? || i[:id].to_s.casecmp(wanted.to_s).zero?
         end
-        # The host pipeline answers nil, one bare row, or every row — the mock
-        # mirrors all three shapes, and an unfiltered read never truncates a
-        # multi-NIC machine to its first adapter.
-        return nil if rows.empty?
-        return rows.first if rows.size == 1
-
-        rows
+        as_pipeline_output(rows)
       end
     end
   end

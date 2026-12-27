@@ -20,7 +20,7 @@ class Fog::Hyperv::Compute
     def get_vm_firmware(**args)
       requires args, :vm_id
 
-      handle_mock_response(**args).find { |b| b[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero? }
+      handle_mock_response(_method: 'get_vm_firmware', **args).find { |b| b[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero? }
     end
   end
 end

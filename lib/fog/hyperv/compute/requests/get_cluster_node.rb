@@ -20,7 +20,7 @@ class Fog::Hyperv::Compute
 
   class Mock
     def get_cluster_node(**args)
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_cluster_node', **args)
       # Windows names are not case sensitive and Get-ClusterNode answers with the
       # case the cluster happens to hold, so neither is this filter
       data = data.select { |node| node[:name].casecmp(args[:name].to_s).zero? } if args[:name]

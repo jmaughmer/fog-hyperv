@@ -26,18 +26,12 @@ class Fog::Hyperv::Compute
       requires options, :vm_id
 
       wanted = options[:id] || options[:_by_id]
-      rows = handle_mock_response(**options).select do |row|
+      rows = handle_mock_response(_method: 'get_vm_dvd_drive', **options).select do |row|
         next false unless row[:vm_id].to_s.casecmp(options[:vm_id].to_s).zero?
 
         wanted.nil? || row[:id].to_s.casecmp(wanted.to_s).zero?
       end
-      # The host pipeline answers nil, one bare row, or every row — the mock
-      # mirrors all three shapes, and an unfiltered read never truncates a
-      # multi-drive machine to its first drive.
-      return nil if rows.empty?
-      return rows.first if rows.size == 1
-
-      rows
+      as_pipeline_output(rows)
     end
   end
 end

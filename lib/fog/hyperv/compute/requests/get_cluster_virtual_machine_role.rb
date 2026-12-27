@@ -31,7 +31,7 @@ class Fog::Hyperv::Compute
     # Mirrors the real answer shapes; the guards apply on either side.
     def get_cluster_virtual_machine_role(**options)
       vm_id, name = Fog::Hyperv::Utils::ClusterRole.validate_read_filters!(options, __method__)
-      data = handle_mock_response(**options)
+      data = handle_mock_response(_method: 'get_cluster_virtual_machine_role', **options)
 
       if vm_id
         # Real answers nil on a miss and a bare Hash on a hit; find answers

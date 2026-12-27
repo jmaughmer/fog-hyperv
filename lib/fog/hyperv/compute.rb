@@ -353,10 +353,13 @@ module Fog::Hyperv
 
       private
 
-      def handle_mock_response(_method: nil, **args)
-        # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
-        _method ||= caller_locations(1, 1).first.base_label
+      # What a cmdlet's output decodes to: nil for nothing, the bare row for one, else all rows.
+      def as_pipeline_output(rows)
+        rows.size > 1 ? rows : rows.first
+      end
 
+      # +_method+ names the fixture file.
+      def handle_mock_response(_method:, **args)
         path = File.join File.dirname(__FILE__), 'compute', 'requests', 'mock_files', "#{_method}.json"
         raise Fog::Errors::MockNotImplemented, "No mocked data for #{path}" unless File.exist? path
         raise Fog::Errors::MockNotImplemented, 'Not implementing skipping of json' if args[:_skip_json]

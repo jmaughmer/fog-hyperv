@@ -11,7 +11,7 @@ class Fog::Hyperv::Compute
     # Get-VMHost answers for the machine that -ComputerName names, so the mock answers only that
     # host.
     def get_vm_host(**args)
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_vm_host', **args)
       name = args[:computer_name] || args[:name]
       data = data.select { |host| host[:name].casecmp(name.to_s).zero? } if name
       data

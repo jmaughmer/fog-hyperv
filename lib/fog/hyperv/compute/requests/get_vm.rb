@@ -16,7 +16,7 @@ class Fog::Hyperv::Compute
     def get_vm(**args)
       return scvmm_vm_list(args) if scvmm?
 
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_vm', **args)
       return data unless args[:name] || args[:id]
 
       rows = data.select do |v|

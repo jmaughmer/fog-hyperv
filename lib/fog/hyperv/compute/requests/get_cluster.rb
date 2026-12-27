@@ -13,7 +13,7 @@ class Fog::Hyperv::Compute
 
   class Mock
     def get_cluster(**args)
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_cluster', **args)
 
       # The real request filters on the host, so the mock filters too. Clusters#get sends
       # _by_id, Cluster#reload sends id.

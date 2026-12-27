@@ -24,18 +24,12 @@ class Fog::Hyperv::Compute
       requires args, :vm_id
 
       wanted = args[:id] || args[:_by_id]
-      rows = handle_mock_response(**args).select do |b|
+      rows = handle_mock_response(_method: 'get_vm_hard_disk_drive', **args).select do |b|
         next false unless b[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero?
 
         wanted.nil? || b[:id].to_s.casecmp(wanted.to_s).zero?
       end
-      # The host pipeline answers nil, one bare row, or every row — the mock
-      # mirrors all three shapes, and an unfiltered read never truncates a
-      # multi-disk machine to its first disk.
-      return nil if rows.empty?
-      return rows.first if rows.size == 1
-
-      rows
+      as_pipeline_output(rows)
     end
   end
 end

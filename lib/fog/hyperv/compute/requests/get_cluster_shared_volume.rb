@@ -25,7 +25,7 @@ class Fog::Hyperv::Compute
     def get_cluster_shared_volume(id: nil, name: nil, **options)
       Fog::Hyperv::Utils::ClusterCapacity.validate_read_request!(id, options)
 
-      data = handle_mock_response(**options)
+      data = handle_mock_response(_method: 'get_cluster_shared_volume', **options)
       return data if name.nil?
 
       data.select { |volume| volume[:name].to_s.casecmp(name.to_s.strip).zero? }
