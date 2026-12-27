@@ -65,16 +65,8 @@ class Fog::Hyperv::Compute
       end
       intent[:avoid_macs] = Array(intent[:avoid_macs]).map { |mac| macmac.normalize_mac(mac, 'avoid_macs entry') }
       intent[:existing_adapter_ids] = Array(intent[:existing_adapter_ids]).map(&:to_s).reject(&:empty?)
-      intent[:preferred_owners] = Array(intent[:preferred_owners]).map { |o| o.to_s.strip }.reject(&:empty?)
-      unless intent[:dynamic_memory_enabled].nil?
-        intent[:dynamic_memory_enabled] = scvmm.strict_bool(intent[:dynamic_memory_enabled], 'dynamic_memory_enabled')
-      end
-      intent[:highly_available] = scvmm.strict_bool(intent[:highly_available], 'highly_available') unless intent[:highly_available].nil?
-      intent[:tpm_enabled] = scvmm.strict_bool(intent[:tpm_enabled], 'tpm_enabled') unless intent[:tpm_enabled].nil?
       intent[:start] = intent[:start].nil? ? false : scvmm.strict_bool(intent[:start], 'start')
-      intent[:memory_minimum] = scvmm.whole_number(intent[:memory_minimum], 'memory_minimum') if intent[:memory_minimum]
-      intent[:memory_maximum] = scvmm.whole_number(intent[:memory_maximum], 'memory_maximum') if intent[:memory_maximum]
-      intent
+      Fog::Hyperv::Utils::ScvmmVmSettings.normalize(intent)
     end
 
     # One shell: the resolutions, the runner, the rows, the ten steps in their

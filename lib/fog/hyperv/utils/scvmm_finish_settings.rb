@@ -19,10 +19,13 @@ module Fog::Hyperv::Utils::ScvmmFinish
     # differing set splats ONE Set- call. The VM-off guard refuses the write
     # while the machine is not Off — never auto-stop (the edit verb's contract,
     # here a step failure instead of a sentinel).
-    # The memory bounds are left out when dynamic memory is off.
     def scvmm_finish_step_settings(intent)
+      settings = Fog::Hyperv::Utils::ScvmmVmSettings
+      off = settings::MACHINE_OFF
+      supported = settings.tpm_supported('Set-SCVirtualMachine')
+      generation = settings.tpm_generation
       dyn = intent[:dynamic_memory_enabled]
-      min, max = intent.values_at(:memory_minimum, :memory_maximum) unless dyn == false
+      min, max = settings.memory_bounds(intent, :edit).values_at(:DynamicMemoryMinimumMB, :DynamicMemoryMaximumMB)
       ha = intent[:highly_available]
       owners = intent[:preferred_owners]
       tpm = intent[:tpm_enabled]
@@ -37,15 +40,15 @@ module Fog::Hyperv::Utils::ScvmmFinish
         #{scvmm_finish_setting_diff('TPMEnabled', 'TPMEnabled', tpm, bool: true)}
         #{scvmm_finish_owner_diff(owners)}
           if ($fogSplat.Count -gt 0) {
-            if ("$($fogVM.Status)" -notmatch 'Off|Stopped') {
-              throw 'dynamic memory, HA, preferred-owner, and TPM settings require the machine Off'
+            if (#{off.condition}) {
+              throw '#{off.message}'
             }
             if ($fogSplat.ContainsKey('TPMEnabled')) {
-              if (@(Get-Command Set-SCVirtualMachine).Parameters.Keys -notcontains 'TPMEnabled') {
-                throw 'TPM is not supported by Set-SCVirtualMachine on this SCVMM server'
+              if (#{supported.condition}) {
+                throw '#{supported.message}'
               }
-              if ($fogSplat['TPMEnabled'] -eq $true -and $fogVM.Generation -ne 2) {
-                throw 'tpm_enabled requires generation 2 — a Gen 1 machine has no Trusted Platform Module'
+              if ($fogSplat['TPMEnabled'] -eq $true -and #{generation.condition}) {
+                throw '#{generation.message}'
               }
             }
             $null = Set-SCVirtualMachine -VM $fogVM @fogSplat
@@ -107,12 +110,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     def scvmm_finish_setting_diff(param, current_prop, value, bool: false)
       return '' if value.nil?
 
-      wished =
-        if bool
-          value ? '$true' : '$false'
-        else
-          value.to_s
-        end
+      wished = bool ? Fog::Hyperv::Utils::ScvmmVmSettings.literal(value) : value.to_s
       current = bool ? "([bool]$fogVM.#{current_prop})" : "$fogVM.#{current_prop}"
       <<~PS
         if (#{current} -ne #{wished}) { $fogSplat['#{param}'] = #{wished} }
