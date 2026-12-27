@@ -215,21 +215,6 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # A TPM request rides only when the target cmdlet exposes TPMEnabled. An
-    # older server answers the refusal through the sentinel, so the caller sees
-    # OperationRefused instead of a generic service failure. The nil form
-    # composes no guard at all.
-    def scvmm_tpm_guard(cmdlet, tpm_enabled)
-      return '' if tpm_enabled.nil?
-
-      <<~PS
-        if (@(Get-Command #{cmdlet}).Parameters.Keys -notcontains 'TPMEnabled') {
-          Fog-ScvmmSentinel '#{REFUSED}' 'TPM is not supported by #{cmdlet} on this SCVMM server'
-          return
-        }
-      PS
-    end
-
     def scvmm_validate_create_security!(intent)
       if intent[:secure_boot_enabled] == true && intent[:generation] == 1
         raise ArgumentError, 'secure_boot_enabled requires generation 2 — a Gen 1 machine has no Secure Boot'
