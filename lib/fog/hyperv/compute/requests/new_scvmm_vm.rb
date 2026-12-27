@@ -43,9 +43,7 @@ class Fog::Hyperv::Compute
       raise ArgumentError, 'new_scvmm_vm requires a name' if intent[:name].to_s.strip.empty?
 
       intent[:set] = intent[:vm_template] ? :new_vm_from_template : :new_vm_from_hw_profile
-      intent[:generation] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:generation], 'generation')
-      intent[:memory] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory], 'memory')
-      intent[:cpu_count] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:cpu_count], 'cpu_count')
+      intent = Fog::Hyperv::Utils::ScvmmVmSettings.normalize(intent)
       intent[:network_adapters] = Array(intent[:network_adapters]).map do |nic|
         mac = nic[:mac_address].to_s.strip
         nic.merge(
@@ -57,13 +55,7 @@ class Fog::Hyperv::Compute
       intent[:avoid_macs] = Array(intent[:avoid_macs]).map do |mac|
         Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'avoid_macs entry')
       end
-      unless intent[:dynamic_memory_enabled].nil?
-        intent[:dynamic_memory_enabled] =
-          Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:dynamic_memory_enabled], 'dynamic_memory_enabled')
-      end
       Fog::Hyperv::Utils::Scvmm.scvmm_validate_create_security!(intent)
-      intent[:memory_minimum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_minimum], 'memory_minimum') if intent[:memory_minimum]
-      intent[:memory_maximum] = Fog::Hyperv::Utils::Scvmm.whole_number(intent[:memory_maximum], 'memory_maximum') if intent[:memory_maximum]
       if intent[:set] != :new_vm_from_template &&
          (!intent[:guest_os_profile].to_s.strip.empty? || !intent[:computer_name].to_s.strip.empty?)
         raise ArgumentError, 'guest_os_profile and computer_name ride the template set only'
@@ -94,14 +86,12 @@ class Fog::Hyperv::Compute
     def scvmm_create_body(intent)
       scvmm = Fog::Hyperv::Utils::Scvmm
       children = scvmm_create_children(intent)
-      # A blank create's false form is a no-op: only a template clone can turn
-      # the TPM off (the clone may have inherited it from its template).
-      tpm_requested = intent[:tpm_enabled] == true ||
-                      (intent[:tpm_enabled] == false && !intent[:vm_template].to_s.strip.empty?)
+      settings = Fog::Hyperv::Utils::ScvmmVmSettings
+      from_template = !intent[:vm_template].to_s.strip.empty?
       [
-        scvmm.scvmm_tpm_guard('New-SCVirtualMachine', tpm_requested ? intent[:tpm_enabled] : nil),
+        scvmm_create_names_tpm?(intent) ? settings.refusal(settings.tpm_supported('New-SCVirtualMachine')) : '',
         scvmm.scvmm_template_resolution(intent),
-        scvmm.scvmm_create_template_tpm_guard(intent),
+        intent[:tpm_enabled] && from_template ? settings.refusal(settings.tpm_generation('$fogTemplate', 'template')) : '',
         scvmm.scvmm_guest_os_profile_resolution(intent),
         scvmm.scvmm_hardware_profile_resolution(intent[:hardware_profile]),
         scvmm.scvmm_duplicate_guard(intent),
@@ -112,6 +102,12 @@ class Fog::Hyperv::Compute
         scvmm_create_call(intent, children: !children.empty?),
         scvmm.scvmm_create_answer(intent)
       ].reject { |part| part.to_s.strip.empty? }.join("\n")
+    end
+
+    # Turning the TPM off means something only for a clone: it may inherit one from its
+    # template.
+    def scvmm_create_names_tpm?(intent)
+      intent[:tpm_enabled] || (intent[:tpm_enabled] == false && !intent[:vm_template].to_s.strip.empty?)
     end
 
     # Every child rides the JobGroup composition set WITHOUT -VMHost, prefixed
@@ -195,6 +191,7 @@ class Fog::Hyperv::Compute
     # and the async handoff. The fallback capture keeps the job only when the
     # variable never lands AND the value looks like a task or job.
     def scvmm_create_call(intent, children:)
+      settings = Fog::Hyperv::Utils::ScvmmVmSettings
       args = { Name: scvmm_q(intent[:name]) }
       scvmm_create_source_args(intent, args)
       args[:VMMServer] = '$script:FogVmmServer'
@@ -202,31 +199,14 @@ class Fog::Hyperv::Compute
       profile = intent[:hardware_profile].to_s
       args[:HardwareProfile] = '$fogHwProfile' unless profile.strip.empty?
       args[:SecureBootTemplate] = scvmm_q(intent[:secure_boot_template]) if intent[:secure_boot_template]
-      unless intent[:secure_boot_enabled].nil?
-        enabled = Fog::Hyperv::Utils::Scvmm.strict_bool(intent[:secure_boot_enabled], 'secure_boot_enabled')
-        args[:SecureBootEnabled] = enabled ? '$true' : '$false'
-      end
-      # The blank create's false form emits nothing; a template clone rides
-      # both forms so the caller can turn an inherited TPM off.
-      if intent[:tpm_enabled] == true ||
-         (intent[:tpm_enabled] == false && !intent[:vm_template].to_s.strip.empty?)
-        args[:TPMEnabled] = intent[:tpm_enabled] ? '$true' : '$false'
-      end
+      args[:SecureBootEnabled] = settings.literal(intent[:secure_boot_enabled]) unless intent[:secure_boot_enabled].nil?
+      args[:TPMEnabled] = settings.literal(intent[:tpm_enabled]) if scvmm_create_names_tpm?(intent)
       args[:Description] = scvmm_q(intent[:description]) if intent[:description]
       args[:MemoryMB] = intent[:memory] if intent[:memory]
       args[:GuestOSProfile] = '$fogGuestProfile' unless intent[:guest_os_profile].to_s.strip.empty?
       args[:ComputerName] = scvmm_q(intent[:computer_name]) if intent[:computer_name]
-      unless intent[:dynamic_memory_enabled].nil?
-        args[:DynamicMemoryEnabled] = intent[:dynamic_memory_enabled] ? '$true' : '$false'
-      end
-      # The bounds ride only with dynamic memory explicitly on: SCVMM 2025
-      # rejects -DynamicMemoryMinimumMB/-DynamicMemoryMaximumMB with
-      # -DynamicMemoryEnabled $false (or no dynamic flag at all) as an
-      # unresolvable parameter set.
-      if intent[:dynamic_memory_enabled] == true
-        args[:DynamicMemoryMinimumMB] = intent[:memory_minimum] if intent[:memory_minimum]
-        args[:DynamicMemoryMaximumMB] = intent[:memory_maximum] if intent[:memory_maximum]
-      end
+      args[:DynamicMemoryEnabled] = settings.literal(intent[:dynamic_memory_enabled]) unless intent[:dynamic_memory_enabled].nil?
+      args.merge!(settings.memory_bounds(intent, :create))
       args[:CPUCount] = intent[:cpu_count] if intent[:cpu_count]
       args[:Generation] = intent[:generation] if intent[:generation]
       call = args.map { |key, value| "-#{key} #{value}" }.join(' ')

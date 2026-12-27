@@ -163,6 +163,7 @@ module Fog
       autoload :Scvmm, File.expand_path('hyperv/utils/scvmm', __dir__)
       autoload :ScvmmDevices, File.expand_path('hyperv/utils/scvmm_devices', __dir__)
       autoload :ScvmmMac, File.expand_path('hyperv/utils/scvmm_mac', __dir__)
+      autoload :ScvmmVmSettings, File.expand_path('hyperv/utils/scvmm_vm_settings', __dir__)
       autoload :ScvmmFinish, File.expand_path('hyperv/utils/scvmm_finish', __dir__)
       autoload :SharedCache, File.expand_path('hyperv/utils/shared_cache', __dir__)
       autoload :VhdChildGuard, File.expand_path('hyperv/utils/vhd_child_guard', __dir__)

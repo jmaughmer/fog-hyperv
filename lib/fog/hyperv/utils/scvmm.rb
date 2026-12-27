@@ -230,29 +230,13 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    def scvmm_create_template_tpm_guard(intent)
-      return '' unless intent[:tpm_enabled] == true && !intent[:vm_template].to_s.strip.empty?
-
-      message = 'tpm_enabled requires generation 2 — a Gen 1 template has no Trusted Platform Module'
-      <<~PS
-        if ($fogTemplate.Generation -ne 2) {
-          Fog-ScvmmSentinel '#{REFUSED}' #{Fog::Hyperv::Utils::PsQuote.quote(message)}
-          return
-        }
-      PS
-    end
-
     def scvmm_validate_create_security!(intent)
-      unless intent[:secure_boot_enabled].nil?
-        intent[:secure_boot_enabled] = strict_bool(intent[:secure_boot_enabled], 'secure_boot_enabled')
-      end
       if intent[:secure_boot_enabled] == true && intent[:generation] == 1
         raise ArgumentError, 'secure_boot_enabled requires generation 2 — a Gen 1 machine has no Secure Boot'
       end
 
-      intent[:tpm_enabled] = strict_bool(intent[:tpm_enabled], 'tpm_enabled') unless intent[:tpm_enabled].nil?
       if intent[:tpm_enabled] == true && intent[:generation] == 1
-        raise ArgumentError, 'tpm_enabled requires generation 2 — a Gen 1 machine has no Trusted Platform Module'
+        raise ArgumentError, Fog::Hyperv::Utils::ScvmmVmSettings.tpm_generation.message
       end
 
       return unless !intent[:secure_boot_template].to_s.strip.empty? && intent[:secure_boot_enabled] != true
