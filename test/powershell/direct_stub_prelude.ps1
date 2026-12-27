@@ -156,7 +156,7 @@ function Set-VM {
   [CmdletBinding()]
   param([Parameter(ValueFromPipeline)]$InputObject, $ProcessorCount, $MemoryStartupBytes,
         [switch]$DynamicMemory, [switch]$StaticMemory, $MemoryMinimumBytes, $MemoryMaximumBytes,
-        $Notes, $NewVMName)
+        $Notes, $NewVMName, [switch]$Passthru)
   process {
     $bound = $PSBoundParameters
     $recorded = @{}
@@ -167,7 +167,8 @@ function Set-VM {
 }
 function Set-VMFirmware {
   [CmdletBinding()]
-  param([Parameter(ValueFromPipeline)]$InputObject, $EnableSecureBoot, $SecureBootTemplate, $FirstBootDevice)
+  param([Parameter(ValueFromPipeline)]$InputObject, $EnableSecureBoot, $SecureBootTemplate, $FirstBootDevice,
+        [switch]$Passthru)
   process {
     $bound = $PSBoundParameters
     $recorded = @{}
@@ -223,7 +224,7 @@ function Set-VMNetworkAdapterVlan {
   [CmdletBinding()]
   param([Parameter(ValueFromPipeline)]$VMNetworkAdapter, [switch]$Access, [switch]$Trunk,
         [switch]$Untagged, [switch]$Private, $VlanId, $AllowedVlanIdList, $NativeVlanId,
-        $PrimaryVlanId, $SecondaryVlanId, $SecondaryVlanIdList)
+        $PrimaryVlanId, $SecondaryVlanId, $SecondaryVlanIdList, [switch]$Passthru)
   process {
     $bound = $PSBoundParameters
     $recorded = @{}
@@ -244,7 +245,10 @@ function Add-VMHardDiskDrive {
   [CmdletBinding()]
   param([Parameter(ValueFromPipeline)]$VM, $Path, $ControllerType, $ControllerNumber,
         $ControllerLocation, [switch]$Passthru)
-  process { Fog-StubRecord 'Add-VMHardDiskDrive' $PSBoundParameters }
+  process {
+    Fog-StubRecord 'Add-VMHardDiskDrive' $PSBoundParameters
+    if ($Passthru) { Fog-StubRows 'Add-VMHardDiskDrive' }
+  }
 }
 
 # ---- the power and removal verbs ---------------------------------------------------
@@ -257,8 +261,8 @@ function Remove-VMSnapshot {
 }
 function Remove-VM {
   [CmdletBinding()]
-  param($VM, $Name, [switch]$Force)
-  Fog-StubRecord 'Remove-VM' $PSBoundParameters
+  param([Parameter(ValueFromPipeline)]$VM, $Name, [switch]$Force)
+  process { Fog-StubRecord 'Remove-VM' $PSBoundParameters }
 }
 function Remove-VMSavedState {
   [CmdletBinding()]
@@ -267,13 +271,13 @@ function Remove-VMSavedState {
 }
 function Start-VM {
   [CmdletBinding()]
-  param($VM, $Name, [switch]$Force)
-  Fog-StubRecord 'Start-VM' $PSBoundParameters
+  param([Parameter(ValueFromPipeline)]$VM, $Name, [switch]$Force)
+  process { Fog-StubRecord 'Start-VM' $PSBoundParameters }
 }
 function Stop-VM {
   [CmdletBinding()]
-  param($VM, $Name, $SavedState, [switch]$TurnOff, [switch]$Force)
-  Fog-StubRecord 'Stop-VM' $PSBoundParameters
+  param([Parameter(ValueFromPipeline)]$VM, $Name, $SavedState, [switch]$TurnOff, [switch]$Force)
+  process { Fog-StubRecord 'Stop-VM' $PSBoundParameters }
 }
 
 # ---- the cluster surface -------------------------------------------------------------
@@ -340,8 +344,60 @@ function Remove-ClusterGroup {
     $script:FogRemovedGroupVmIds[[string]$InputObject.VMId] = $true
   }
 }
+function Update-ClusterVirtualMachineConfiguration {
+  [CmdletBinding()]
+  param($VMId)
+  Fog-StubRecord 'Update-ClusterVirtualMachineConfiguration' $PSBoundParameters
+}
 function Add-ClusterVirtualMachineRole {
   [CmdletBinding()]
   param($VMId, $Name, $ClusterName)
   Fog-StubRecord 'Add-ClusterVirtualMachineRole' $PSBoundParameters
+}
+
+# ---- the piped device verbs ----------------------------------------------------------
+
+# One stand-in per cmdlet that takes its object from the pipeline: it records the call and
+# answers its fixture rows, a write only when -Passthru asks for them. The parameter lists
+# hold what the requests send; a name that is not listed fails to bind.
+function script:Fog-StubPiped([string]$cmdlet, [string]$subject, [string]$parameters) {
+  $names = @("[Parameter(ValueFromPipeline)]`$$subject") + @($parameters -split ' ' | Where-Object { $_ })
+  $answers = if ($cmdlet -like 'Get-*') { '$true' } else { '$Passthru' }
+  $body = "[CmdletBinding()] param($($names -join ', ')) process {" +
+          " Fog-StubRecord '$cmdlet' `$PSBoundParameters; if ($answers) { Fog-StubRows '$cmdlet' } }"
+  Set-Item -Path "function:script:$cmdlet" -Value ([scriptblock]::Create($body))
+}
+
+Fog-StubPiped 'Get-VMDvdDrive' 'VM' ''
+Fog-StubPiped 'Add-VMDvdDrive' 'VM' '$Path $ControllerNumber $ControllerLocation [switch]$Passthru'
+Fog-StubPiped 'Set-VMDvdDrive' 'VMDvdDrive' '$Path $ToControllerNumber $ToControllerLocation [switch]$AllowUnverifiedPaths [switch]$Passthru'
+Fog-StubPiped 'Remove-VMDvdDrive' 'VMDvdDrive' '[switch]$Passthru'
+Fog-StubPiped 'Set-VMHardDiskDrive' 'VMHardDiskDrive' '$Path $ToControllerType $ToControllerNumber $ToControllerLocation [switch]$Passthru'
+Fog-StubPiped 'Remove-VMHardDiskDrive' 'VMHardDiskDrive' '[switch]$Passthru'
+Fog-StubPiped 'Get-VMFloppyDiskDrive' 'VM' ''
+Fog-StubPiped 'Set-VMFloppyDiskDrive' 'VMFloppyDiskDrive' '$Path [switch]$Passthru'
+Fog-StubPiped 'Get-VMComPort' 'VM' ''
+Fog-StubPiped 'Set-VMComPort' 'VMComPort' '$Path [switch]$Passthru'
+Fog-StubPiped 'Set-VMBios' 'VM' '$StartupOrder [switch]$EnableNumLock [switch]$Passthru'
+Fog-StubPiped 'Get-VMKeyProtector' 'VM' ''
+Fog-StubPiped 'Disable-VMTPM' 'VM' '[switch]$Passthru'
+Fog-StubPiped 'Set-VMSecurity' 'VM' '$EncryptStateAndVmMigrationTraffic $VirtualizationBasedSecurityOptOut [switch]$Passthru'
+Fog-StubPiped 'Get-VMIntegrationService' 'VM' '$Name'
+Fog-StubPiped 'Enable-VMIntegrationService' 'VM' '$Name [switch]$Passthru'
+Fog-StubPiped 'Disable-VMIntegrationService' 'VM' '$Name [switch]$Passthru'
+Fog-StubPiped 'Set-VMNetworkAdapter' 'VMNetworkAdapter' '$StaticMacAddress $MacAddressSpoofing $DhcpGuard $RouterGuard $AllowTeaming [switch]$Passthru'
+Fog-StubPiped 'Connect-VMNetworkAdapter' 'VMNetworkAdapter' '$SwitchName $VMSwitch [switch]$Passthru'
+Fog-StubPiped 'Disconnect-VMNetworkAdapter' 'VMNetworkAdapter' '[switch]$Passthru'
+Fog-StubPiped 'Rename-VMNetworkAdapter' 'VMNetworkAdapter' '$NewName [switch]$Passthru'
+Fog-StubPiped 'Set-VMSwitch' 'VMSwitch' '$Notes $SwitchType [switch]$Passthru'
+Fog-StubPiped 'Rename-VMSwitch' 'VMSwitch' '$NewName [switch]$Passthru'
+Fog-StubPiped 'Remove-VMSwitch' 'VMSwitch' '[switch]$Force'
+Fog-StubPiped 'Restart-VM' 'VM' '$Name [switch]$Force [switch]$Passthru'
+Fog-StubPiped 'Get-ClusterNode' 'InputObject' '$Name'
+
+function Get-VMSwitch {
+  [CmdletBinding()]
+  param($Id, $Name)
+  Fog-StubRecord 'Get-VMSwitch' $PSBoundParameters
+  Fog-StubRows 'Get-VMSwitch'
 }

@@ -1,15 +1,14 @@
 # frozen_string_literal: true
 
-require 'open3'
 require 'tmpdir'
-require 'timeout'
+require_relative 'pwsh_transport'
 
 module TestSupport
-  # Executes composed device requests against small Hyper-V stubs. The first
+  # Runs device requests against small Hyper-V stubs. The first
   # read is empty and the proof read returns the newly added row, allowing the
   # real cluster catch and proof branches to run without a Hyper-V host.
   class ClusterMutationHarness
-    Result = Struct.new(:stdout, :stderr, :status, :calls)
+    Result = Struct.new(:answer, :calls)
 
     PRELUDE = <<~POWERSHELL
       $script:FogDriveReads = 0
@@ -64,27 +63,12 @@ module TestSupport
       }
     POWERSHELL
 
-    def initialize(pwsh)
-      @pwsh = pwsh
-    end
-
-    def render(commands, client)
-      commands.map.with_index do |(command, args), index|
-        client.send(:build_pscall, command, _to_json: index == commands.size - 1, **args)
-      end.join("\n")
-    end
-
-    def execute(script, env = {})
+    def execute(env = {})
       Dir.mktmpdir('cluster-mutation') do |dir|
-        harness = File.join(dir, 'harness.ps1')
         call_log = File.join(dir, 'calls.log')
-        File.write(harness, "#{PRELUDE}\n#{script}\n")
         File.write(call_log, '')
-        environment = env.merge('FOG_TEST_CALLLOG' => call_log)
-        stdout, stderr, status = Timeout.timeout(60) do
-          Open3.capture3(environment, @pwsh, '-NoProfile', '-File', harness)
-        end
-        return Result.new(stdout, stderr, status, File.read(call_log).lines.map(&:chomp))
+        client = PwshClient.new(PwshTransport.new(PRELUDE, env.merge('FOG_TEST_CALLLOG' => call_log)))
+        Result.new(yield(client), File.read(call_log).lines.map(&:chomp))
       end
     end
   end

@@ -309,57 +309,39 @@ class UnitRetryableRequestsTest < Minitest::Test
     refute_predicate(fields & scvmm_only, :any?, 'SCVMM-only fields must not become null direct-wire properties')
   end
 
-  def cluster_mutation_harness
-    pwsh = ENV['PWSH'] || (system('command -v pwsh > /dev/null 2>&1') ? 'pwsh' : nil)
-    require_pwsh!(pwsh)
-    TestSupport::ClusterMutationHarness.new(pwsh)
+  def execute_add(request, options, env = {})
+    require_pwsh!(TestSupport::PwshTransport.pwsh)
+    TestSupport::ClusterMutationHarness.new.execute(env) { |client| client.public_send(request, **options) }
   end
 
-  def execute_add(call, env = {})
-    @client.recorded_shells.clear
-    @client.define_singleton_method(:ps_version) { { major: 5 } }
-    call.call
-    _kind, commands, = @client.recorded_shells.first
-    harness = cluster_mutation_harness
-    harness.execute(harness.render(commands, @client), env)
-  end
+  DISK = { vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: %i[id path] }.freeze
 
   def test_add_requests_keep_projection_on_normal_and_cluster_error_paths
-    calls = [
-      [-> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: %i[id path]) }, %w[Id Path]],
-      [-> { @client.add_vm_network_adapter(vm_id: VM_ID, _return_fields: %i[id name]) }, %w[Id Name]]
-    ]
-
-    calls.each do |call, fields|
+    { add_vm_hard_disk_drive: DISK, add_vm_network_adapter: { vm_id: VM_ID, _return_fields: %i[id name] } }
+      .each do |request, options|
       [false, true].each do |clustered|
-        result = execute_add(call, 'FOG_TEST_CLUSTERED' => clustered ? '1' : '0',
-                                   'FOG_TEST_WRITE_ERROR' => clustered ? 'cluster' : '',
-                                   'FOG_TEST_PATH' => 'C:\\VMs\\vm1\\a.vhdx')
+        result = execute_add(request, options, 'FOG_TEST_CLUSTERED' => clustered ? '1' : '0',
+                                               'FOG_TEST_WRITE_ERROR' => clustered ? 'cluster' : '',
+                                               'FOG_TEST_PATH' => DISK[:path])
 
-        assert_predicate result.status, :success?, result.stderr
-
-        row = Fog::JSON.decode(result.stdout)
-
-        assert_equal fields.sort, row.keys.sort
-
+        assert_equal options[:_return_fields].sort, result.answer.keys.sort
         assert_equal clustered ? ['sync'] : [], result.calls
       end
     end
   end
 
   def test_clustered_mutation_rethrows_unrelated_errors_and_failed_proofs
-    call = -> { @client.add_vm_hard_disk_drive(vm_id: VM_ID, path: 'C:\\VMs\\vm1\\a.vhdx', _return_fields: %i[id path]) }
-    other = execute_add(call, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'other')
+    other = assert_raises(Fog::Hyperv::Errors::PSError) do
+      execute_add(:add_vm_hard_disk_drive, DISK, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'other')
+    end
 
-    refute_predicate other.status, :success?
+    assert_includes other.message, 'unrelated failure'
 
-    assert_includes other.stderr, 'unrelated failure'
+    missing = assert_raises(Fog::Hyperv::Errors::PSError) do
+      execute_add(:add_vm_hard_disk_drive, DISK, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'cluster',
+                                                 'FOG_TEST_PROOF_MISSING' => '1')
+    end
 
-    missing = execute_add(call, 'FOG_TEST_CLUSTERED' => '1', 'FOG_TEST_WRITE_ERROR' => 'cluster',
-                                'FOG_TEST_PROOF_MISSING' => '1')
-
-    refute_predicate missing.status, :success?
-
-    assert_includes missing.stderr, 'added drive not found on re-read'
+    assert_includes missing.message, 'added drive not found on re-read'
   end
 end

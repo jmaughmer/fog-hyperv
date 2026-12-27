@@ -4,7 +4,6 @@ require 'test_helper'
 require 'json'
 require 'tmpdir'
 require 'fileutils'
-require 'timeout'
 require 'fog/hyperv/compute/models/bios'
 require 'fog/hyperv/compute/models/firmware'
 require 'fog/hyperv/compute/models/network_adapter'
@@ -21,17 +20,12 @@ require 'fog/hyperv/compute/requests/remove_vm_checkpoint'
 require 'fog/hyperv/compute/requests/get_vm_display_summary'
 require 'fog/hyperv/compute/requests/get_cluster_virtual_machine_role'
 require 'fog/hyperv/compute/requests/new_vm_compound'
+require_relative '../support/pwsh_transport'
 
-# The direct-mode semantics harness EXECUTES the composed direct PowerShell
-# against stub cmdlets (test/powershell/direct_stub_prelude.ps1) that answer
-# fixture rows and record every binding — the SCVMM harness's mirror for the
-# direct surface. The client's run_cmd IS the harness: each composed script
-# runs under pwsh with the real prelude, and the request's own decoder rides
-# the real output, so Ruby composes, PowerShell behaves, and Ruby decodes —
-# the whole seam executes. Where pwsh is absent the run skips honestly.
+# Runs the direct requests whose answer comes from more than one cmdlet, under pwsh against
+# the direct stand-in cmdlets, and checks both what they call and what they decode.
 class UnitDirectPsSemanticsTest < Minitest::Test
-  PRELUDE = File.join(__dir__, 'direct_stub_prelude.ps1')
-  PWSH = ENV['PWSH'] || (system('command -v pwsh > /dev/null 2>&1') ? 'pwsh' : nil)
+  PRELUDE = File.read(File.join(__dir__, 'direct_stub_prelude.ps1')).freeze
 
   VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
   CP_ID = '9c1e4f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6'
@@ -40,52 +34,14 @@ class UnitDirectPsSemanticsTest < Minitest::Test
   # The New-VM stub's synthesized machine when no fixture row answers it.
   NEW_VM_ID = '6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e'
 
-  # The client whose run_cmd executes: the composed script rides pwsh against
-  # the stubs, the fixtures file answers the reads, and the call log records
-  # every binding. No WinRM is ever dialed — the transport seam is replaced,
-  # never mocked around.
-  class LiveExecClient < Fog::Hyperv::Compute::Real
-    attr_accessor :fixtures, :call_log, :pwsh_bin
-    attr_reader :executions, :last_stdout
-
-    def initialize(options = {})
-      @executions = 0
-      super
-    end
-
-    def run_cmd(cmd, _skip_json: false, _target_computer: nil, **_options)
-      @executions += 1
-      harness = File.join(File.dirname(@call_log), 'harness.ps1')
-      File.write(harness, "#{File.read(PRELUDE)}\n#{cmd}\n")
-      env = { 'HV_SCVMM_FIXTURES' => @fixtures, 'HV_SCVMM_CALLLOG' => @call_log }
-      stdout = nil
-      Timeout.timeout(120) do
-        stdout = IO.popen(env, [@pwsh_bin, '-NoProfile', '-File', harness], &:read)
-      end
-      @last_stdout = stdout
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(stdout, '', 0)
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-  end
-
   def setup
-    require_pwsh!(PWSH)
+    require_pwsh!(TestSupport::PwshTransport.pwsh)
     @workspace = Dir.mktmpdir('direct-ps-semantics')
     @fixtures = File.join(@workspace, 'fixtures.json')
     @call_log = File.join(@workspace, 'calls.log')
     File.write(@call_log, '')
-    @client = LiveExecClient.new(
-      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
-      hyperv_username: 'test', hyperv_password: 'test'
-    )
-    @client.fixtures = @fixtures
-    @client.call_log = @call_log
-    @client.pwsh_bin = PWSH
+    @transport = TestSupport::PwshTransport.new(PRELUDE, 'HV_SCVMM_FIXTURES' => @fixtures, 'HV_SCVMM_CALLLOG' => @call_log)
+    @client = TestSupport::PwshClient.new(@transport)
   end
 
   def teardown
@@ -103,7 +59,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
   end
 
   def stdout_lines
-    @client.last_stdout.to_s.lines.map(&:strip)
+    @transport.last_stdout.to_s.lines.map(&:strip)
   end
 
   def reset_calls!
@@ -123,7 +79,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
     rows = @client.get_vm_states
 
-    assert_equal 1, @client.executions, 'the fan-out is ONE shell'
+    assert_equal 1, @transport.scripts.size, 'the fan-out is ONE shell'
     assert_equal [{ id: VM_ID, state: :Off }, { id: NIC_ID, state: :Running }], rows
   end
 
@@ -194,7 +150,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
     reply = @client.get_vm_display_summary(vm_id: VM_ID)
 
-    assert_equal 1, @client.executions, 'the whole page is ONE shell'
+    assert_equal 1, @transport.scripts.size, 'the whole page is ONE shell'
     assert_equal 1, reply[:firmware].size
     assert_equal 'On', reply[:firmware].first[:secure_boot], 'the firmware row rides the projection'
     assert_equal 2, reply[:network_adapters].size
