@@ -132,13 +132,5 @@ class Fog::Hyperv::Compute
       merge_attributes(row) if row
       self
     end
-
-    def scvmm_destroy
-      requires :id
-      requires :vm_id
-
-      service.remove_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id)
-      true
-    end
   end
 end

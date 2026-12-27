@@ -17,23 +17,6 @@ class Fog::Hyperv::Compute
 
     public
 
-    def scvmm_start
-      service.start_scvmm_vm(id: id, scvmm_id: scvmm_id)
-      true
-    end
-
-    def scvmm_stop(turn_off:)
-      service.stop_scvmm_vm(id: id, turn_off: turn_off, scvmm_id: scvmm_id)
-      # Keep state fresh so a following #destroy does not stop it twice.
-      self.state = :Off
-      true
-    end
-
-    def scvmm_restart(graceful: false)
-      service.restart_scvmm_vm(id: id, scvmm_id: scvmm_id, **(graceful ? { graceful: true } : {}))
-      true
-    end
-
     def scvmm_destroy
       service.remove_scvmm_vm(id: id, scvmm_id: scvmm_id)
       true

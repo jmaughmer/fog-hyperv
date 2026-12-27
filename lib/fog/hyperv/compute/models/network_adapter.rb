@@ -288,8 +288,6 @@ class Fog::Hyperv::Compute
       requires :id
       requires :vm_id unless is_management_os
 
-      return scvmm_destroy if service.scvmm?
-
       service.remove_vm_network_adapter(
         computer_name: computer_name,
         vm_id: vm_id,

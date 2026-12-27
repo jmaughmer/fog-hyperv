@@ -56,6 +56,7 @@ module Fog::Hyperv
     # The request declarations ride their own file: the SCVMM management-mode
     # surface joins the same list and compute.rb sits at the per-file cap.
     require 'fog/hyperv/compute/request_declarations'
+    require 'fog/hyperv/compute/scvmm_dispatch'
 
     class Shared
       # The mode/endpoint options both clients read; the predicate below rides
@@ -69,24 +70,6 @@ module Fog::Hyperv
       end
 
       protected
-
-      # One script lists every SCVMM machine. A name or an id (of either kind) reads only that
-      # machine; a miss answers nil.
-      def scvmm_vm_list(options)
-        id = options[:id].to_s
-        name = options[:name].to_s
-        return get_scvmm_vm if id.empty? && name.empty?
-
-        row =
-          begin
-            id.empty? ? get_scvmm_vm(name: name) : get_scvmm_vm(id: id)
-          rescue Fog::Errors::NotFound
-            nil
-          end
-        return row if row && (name.empty? || row[:name].to_s.casecmp(name).zero?)
-
-        nil
-      end
 
       def requires(opts, *args)
         missing = args - opts.keys
@@ -169,6 +152,7 @@ module Fog::Hyperv
         @hyperv_management_mode = Fog::Hyperv::Utils::Scvmm.management_mode(options)
         @hyperv_scvmm_server = Fog::Hyperv::Utils::Scvmm.scvmm_server(options)
         @hyperv_scvmm_port = Fog::Hyperv::Utils::Scvmm.scvmm_port(options)
+        extend ScvmmDispatch if scvmm?
 
         # Wire-conversation tuning (shell-open wait, receive wait, retry schedule); unset leaves the winrm gem's own defaults.
         @hyperv_operation_timeout = integer_option(options, :hyperv_operation_timeout)
@@ -293,6 +277,7 @@ module Fog::Hyperv
         @hyperv_management_mode = Fog::Hyperv::Utils::Scvmm.management_mode(options)
         @hyperv_scvmm_server = Fog::Hyperv::Utils::Scvmm.scvmm_server(options)
         @hyperv_scvmm_port = Fog::Hyperv::Utils::Scvmm.scvmm_port(options)
+        extend ScvmmDispatch if scvmm?
       end
 
       # The service-lifecycle surface the plugin's model and listing layer

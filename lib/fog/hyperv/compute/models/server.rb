@@ -198,9 +198,7 @@ class Fog::Hyperv::Compute
     def start
       requires :id
 
-      return scvmm_start if service.scvmm?
-
-      service.start_vm(computer_name: computer_name, id: id)
+      service.start_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id)
       true
     end
 
@@ -208,9 +206,7 @@ class Fog::Hyperv::Compute
     def stop(turn_off: false)
       requires :id
 
-      return scvmm_stop(turn_off: turn_off) if service.scvmm?
-
-      service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
+      service.stop_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id, turn_off: turn_off)
       # Keep state fresh so a following #destroy does not stop it twice.
       self.state = :Off
       true
@@ -220,9 +216,7 @@ class Fog::Hyperv::Compute
     def restart
       requires :id
 
-      return scvmm_restart if service.scvmm?
-
-      service.restart_vm(computer_name: computer_name, id: id)
+      service.restart_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id)
       true
     end
     alias reset :restart
@@ -231,9 +225,7 @@ class Fog::Hyperv::Compute
     def reboot
       requires :id
 
-      return scvmm_restart(graceful: true) if service.scvmm?
-
-      service.restart_vm(computer_name: computer_name, id: id, type: :Reboot)
+      service.restart_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id, type: :Reboot)
       true
     end
 

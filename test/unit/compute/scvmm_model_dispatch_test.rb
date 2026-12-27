@@ -83,6 +83,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     def initialize(mode:)
       @calls = []
       @mode = mode
+      extend Fog::Hyperv::Compute::ScvmmDispatch if scvmm?
     end
 
     def scvmm?
