@@ -133,10 +133,8 @@ module Fog::Hyperv::Utils::Winrm
     end
 
     return out if skip_json
-    return nil if out.stdout.strip.empty?
 
-    json = Fog::JSON.decode(out.stdout)
-    Fog::Hyperv.uncamelize(json)
+    Fog::Hyperv.decode_json_body!(out.stdout, 'the command', blank: nil)
   end
 
   # Perform a WQL query against the Hyper-V system

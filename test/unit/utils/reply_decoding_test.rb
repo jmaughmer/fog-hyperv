@@ -76,7 +76,7 @@ class UnitReplyDecodingTest < Minitest::Test
 
   # Parsers quote what they could not read, and that can be a script's secret.
   def test_malformed_output_raises_the_sites_own_error_without_quoting_it
-    sites.except('run_cmdlist', 'boot order').each do |name, (reader, error, *)|
+    sites.each do |name, (reader, error, *)|
       raised = assert_raises(error, name) { reader.call("oops #{SECRET}") }
 
       refute_includes raised.message, 'supersecret', name

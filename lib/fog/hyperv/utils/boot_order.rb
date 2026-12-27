@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 module Fog::Hyperv
   module Utils
     # What every boot-order script shares. Set-VMFirmware replaces the whole order, so each
@@ -9,10 +7,7 @@ module Fog::Hyperv
     # when they differ. Entries are compared by device id.
     module BootOrder
       def self.decode(out)
-        body = out.stdout.to_s.strip
-        return [] if body.empty?
-
-        Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
+        Fog::Hyperv.decode_json_body!(out.stdout, 'the boot order read', blank: [])
       end
 
       class << self
