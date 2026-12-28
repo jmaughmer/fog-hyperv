@@ -249,6 +249,20 @@ class UnitDirectPsSemanticsTest < Minitest::Test
     assert_includes calls_for('New-VHD').first, 'Dynamic=True'
   end
 
+  def test_a_plain_uefi_create_turns_secure_boot_off_before_the_start
+    fixtures_for('Get-VMNetworkAdapter' => [{ 'Id' => NIC_ID }], 'Get-VMHardDiskDrive' => [])
+
+    reply = @client.new_vm_compound(name: 'vm1', path: '/tmp/vm1', generation: 2,
+                                    firmware_secure_boot: false, start: true)
+
+    assert_nil reply[:error]
+    assert_includes calls_for('Set-VMFirmware').first, 'EnableSecureBoot=Off'
+
+    order = calls.map { |line| line.split(' ', 2).first }
+
+    assert_operator order.index('Set-VMFirmware'), :<, order.index('Start-VM')
+  end
+
   def test_a_mid_script_failure_answers_the_fog_error_with_the_step_and_the_machine
     fixtures_for('New-VHD' => [{ '__throw' => 'the volume is full' }])
 

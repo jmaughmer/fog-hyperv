@@ -213,6 +213,20 @@ class UnitVmCompoundTest < Minitest::Test
     assert_includes script, 'Start-VM -VM $fogVM'
   end
 
+  # Hyper-V turns Secure Boot on for every new generation 2 machine, so off has to be written.
+  def test_secure_boot_is_written_on_off_or_not_at_all
+    script = lambda do |**attrs|
+      SUBJECT.build_create_script(SUBJECT.normalize!(name: 'vm1', path: 'p', **attrs))
+    end
+
+    assert_includes script.call(generation: 2, firmware_secure_boot: true), 'Set-VMFirmware -EnableSecureBoot On'
+    assert_includes script.call(generation: 2, firmware_secure_boot: false),
+                    '$null = $fogVM | Set-VMFirmware -EnableSecureBoot Off'
+    refute_includes script.call(generation: 2), 'Set-VMFirmware', 'nil leaves the firmware alone'
+    refute_includes script.call(generation: 1, firmware_secure_boot: false), 'Set-VMFirmware',
+                    'a generation 1 machine has no Secure Boot to turn off'
+  end
+
   def test_a_static_memory_machine_composes_the_static_switch
     script = SUBJECT.build_create_script(
       SUBJECT.normalize!(name: 'vm1', path: 'p', dynamic_memory_enabled: false, memory_startup: 1_073_741_824)

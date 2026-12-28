@@ -111,8 +111,10 @@ module Fog
           "$null = $fogVM | Set-VM #{args.join ' '}"
         end
 
+        # Hyper-V turns Secure Boot on for a new generation 2 machine, so false has to say Off.
         def firmware_line(spec)
-          return '' unless spec[:firmware_secure_boot] == true
+          return '' if spec[:firmware_secure_boot].nil? || spec[:generation] != 2
+          return '$null = $fogVM | Set-VMFirmware -EnableSecureBoot Off' unless spec[:firmware_secure_boot]
 
           template = spec[:secure_boot_template] ? " -SecureBootTemplate #{q(spec[:secure_boot_template])}" : ''
           # The OnOffState value, never a bare boolean: the parameter is the
