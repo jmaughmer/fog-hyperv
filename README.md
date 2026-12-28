@@ -4,6 +4,34 @@
 
 Manage your Hyper-V instance with the help of the Fog cloud service abstractions.
 
+## What is supported
+
+The gem runs PowerShell over WinRM, from any machine with Ruby 3.0 or newer. It manages:
+
+* **a stand-alone Hyper-V host**
+* **a failover cluster**, through any one of its nodes; see *Failover clusters*
+* **an SCVMM server** and its hosts; see *SCVMM management mode*
+
+| Area | Hyper-V host or cluster | SCVMM |
+|---|---|---|
+| Machines | Create, change, delete, start, stop, restart, power off | The same, and clone a VM template |
+| Machine settings | CPU, static and dynamic memory, BIOS and UEFI, Secure Boot, virtual TPM, integration services, COM ports | CPU, static and dynamic memory, Secure Boot, virtual TPM, high availability, preferred owners |
+| Network adapters | Add, change, remove, VLANs, and convert a legacy adapter to a synthetic one | Add, change, remove, VM networks and subnets, MAC and IP pools |
+| Disks and drives | VHDs: create, attach, resize, remove. DVD and floppy drives | Add, grow and remove disks |
+| Virtual switches | List, create, change, remove | List logical switches and VM networks |
+| Checkpoints | List and remove | List and remove |
+| Clusters | Nodes, shared volumes, machine roles, owners, automatic failback | Clouds, host groups, clusters, storage classifications |
+| Files on the host | Download over HTTP or HTTPS with a SHA-256 check, resume, remove | - |
+
+SCVMM management, the cluster models apart from `Cluster`, checkpoints, file downloads and
+adapter conversion are new in 0.3.0.
+
+Not supported: creating or restoring checkpoints, live migration, and saving or pausing a
+machine. `suspend`, `resume` and `hibernate` were removed in 0.3.0.
+
+0.3.0 also **requires an endpoint**: `Fog::Compute.new` without `hyperv_endpoint` or
+`hyperv_host` raises an error. See [CHANGELOG.md](CHANGELOG.md) for every change.
+
 ## Installation
 
 Add this line to your application's Gemfile:
