@@ -58,7 +58,9 @@ module Fog::Hyperv
 
       new data
     rescue Fog::Hyperv::Errors::PSError => e
-      raise Fog::Errors::NotFound, e if e.exitcode == 1 && e.stderr.to_s.match?(/Hyper-V was unable to find|^No .* is found/)
+      # A failed cmdlet exits 0 over the PowerShell remoting shell and 1 in a powershell.exe process.
+      missing = [0, 1].include?(e.exitcode) && e.stderr.to_s.match?(/Hyper-V was unable to find|^No .* is found/)
+      raise Fog::Errors::NotFound, e if missing
 
       raise
     end

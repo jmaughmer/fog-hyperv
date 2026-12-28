@@ -20,15 +20,17 @@ class UnitDirectAndSecurityGuardsTest < Minitest::Test
     )
   end
 
-  def test_collection_get_only_maps_exitcode_1_stderr_misses_to_not_found
-    service = Object.new
-    def service.get_vm(**_args)
-      out = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'Hyper-V was unable to find a virtual machine.', 1)
-      raise Fog::Hyperv::Errors::PSError.new(out, 'Get-VM')
-    end
+  def test_collection_get_maps_a_stderr_miss_to_not_found
+    [0, 1].each do |code|
+      service = Object.new
+      service.define_singleton_method(:get_vm) do |**_args|
+        out = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'Hyper-V was unable to find a virtual machine.', code)
+        raise Fog::Hyperv::Errors::PSError.new(out, 'Get-VM')
+      end
 
-    collection = Fog::Hyperv::Compute::Servers.new(service: service)
-    assert_raises(Fog::Errors::NotFound) { collection.get(VM_ID) }
+      collection = Fog::Hyperv::Compute::Servers.new(service: service)
+      assert_raises(Fog::Errors::NotFound, "exit code #{code}") { collection.get(VM_ID) }
+    end
   end
 
   def test_collection_get_does_not_take_normal_output_or_another_exit_code_for_a_miss
