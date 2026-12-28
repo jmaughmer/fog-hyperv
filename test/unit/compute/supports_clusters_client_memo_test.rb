@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'winrm'
 
 # the contract: Real#supports_clusters?
 # is a live root/mscluster WQL round trip. The model memos keep it off

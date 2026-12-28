@@ -104,6 +104,9 @@ require 'fog/hyperv'
 # it calls.
 require 'fog/hyperv/utils/winrm_identity'
 
+# Tests that subclass the client directly need its request methods.
+Fog::Hyperv::Compute.send(:setup_requirements)
+
 # The tests that run composed scripts need PowerShell. With REQUIRE_PWSH=1 a
 # machine without it fails them, so CI cannot skip them unnoticed.
 module PwshRequirement

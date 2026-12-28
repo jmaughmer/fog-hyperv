@@ -75,7 +75,7 @@ module Fog::Hyperv::Utils::Scvmm
         elsif intent[:hardware_profile]
           '-HardwareProfile $fogHwProfile'
         end
-      return "$fogHost = $fogCandidates | Select-Object -First 1" unless source
+      return '$fogHost = $fogCandidates | Select-Object -First 1' unless source
 
       <<~PS
         $fogHost = Get-SCVMHostRating -VMMServer $script:FogVmmServer -VMHost $fogCandidates #{source} -DiskSpaceGB #{scvmm_rating_disk_gb(intent)} -VMName #{Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)} |

@@ -39,7 +39,7 @@ module Fog
               '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop; $fogSwallowed = $false } ' \
               'catch { if (-not $fogClustered) { throw }; ' \
               "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; " \
-              "$DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1; $fogSwallowed = $true } " \
+              '$DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1; $fogSwallowed = $true } ' \
               "finally { $WarningPreference = $fogPrevWarn }\n"
           end
 

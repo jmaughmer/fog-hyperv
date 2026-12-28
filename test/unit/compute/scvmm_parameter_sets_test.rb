@@ -90,10 +90,12 @@ class UnitScvmmParameterSetsTest < Minitest::Test
   def test_create_disk_classification_rides_template_creates_only
     answer('{"vm": null, "job": null, "completed": false}')
     @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs', hard_drives: [DISK])
+
     refute_includes last_script, '-StorageClassification'
     answer('{"vm": null, "job": null, "completed": false}')
     @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
                          vm_template: 'lab-golden-template', hard_drives: [DISK])
+
     assert_includes last_script, '-StorageClassification $fogStorageClass'
   end
 
@@ -106,6 +108,7 @@ class UnitScvmmParameterSetsTest < Minitest::Test
   def test_create_without_a_path_uses_the_placement_prelude
     answer('{"vm": null, "job": null, "completed": false}')
     @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com')
+
     assert_includes create_line(last_script), '-Path $fogPath'
   end
 end
