@@ -49,9 +49,12 @@ module Fog::Hyperv::Utils::Winrm
 
   module_function :redact_script_secrets
 
+  # Reads or sends the bytes, also as JSON; -NewLocalKeyProtector carries none and stays readable.
+  KEY_PROTECTOR_BYTES = /Get-VMKeyProtector|\s-KeyProtector\b|["']KeyProtector["']/i
+
   # What a log line or an error may show of a script or of its answer.
   def loggable(text, script)
-    return '[key protector, not logged]' if script.match?(/Get-VMKeyProtector|\s-KeyProtector\b/) && !text.to_s.empty?
+    return '[key protector, not logged]' if script.match?(KEY_PROTECTOR_BYTES) && !text.to_s.empty?
 
     redact_script_secrets(text)
   end
@@ -125,7 +128,7 @@ module Fog::Hyperv::Utils::Winrm
 
           next if is_success
 
-          shown = LocalExecOutput.new(loggable(out.stdout, script), redact_script_secrets(out.stderr), out.exitcode)
+          shown = LocalExecOutput.new(loggable(out.stdout, script), loggable(out.stderr, script), out.exitcode)
           raise Fog::Hyperv::Errors::PSError.new(shown, "When executing #{loggable(script, script)}")
         end
       end

@@ -64,7 +64,8 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
   def run_logged(command, stdout: '', stderr: '', exitcode: 0, **args)
     answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(stdout, stderr, exitcode)
     client.define_singleton_method(:connection) { |_computer = nil| Object.new }
-    client.define_singleton_method(:build_pscall) { |cmd, **options| "#{cmd} #{options.except(:_to_json)}" }
+    ps_major = @ps_major || 5
+    client.define_singleton_method(:ps_version) { { major: ps_major } }
     client.define_singleton_method(:with_reusable_shell) { |_conn, **_opts, &work| work.call(->(_script) { answer }) }
     lines = []
     error = nil
@@ -94,7 +95,32 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
 
     refute_includes log, '76,114,100'
     refute_includes error.info, '76,114,100'
+  end
+
+  # The arguments ride as JSON, so the bytes follow a "KeyProtector" key and no -KeyProtector.
+  def test_key_protector_bytes_sent_as_arguments_reach_neither_the_log_nor_the_error
+    [5, 7].each do |major|
+      @ps_major = major
+      log, error = run_logged('$VM | Set-VMKeyProtector', key_protector: [76, 114, 100],
+                                                          stdout: 'got 76,114,100', exitcode: 1,
+                                                          stderr: 'Cannot convert 76,114,100 to Byte[]')
+
+      assert_includes log, 'not logged'
+      [log, error.message, error.stdout, error.stderr, error.info].each { |text| refute_includes text, '76,114,100' }
+    end
+  end
+
+  # A new local protector sends no bytes: its script and its error stay readable.
+  def test_a_call_that_creates_a_key_protector_keeps_its_error
+    log, error = run_logged('$VM | Set-VMKeyProtector', new_local_key_protector: true, stderr: 'refused', exitcode: 1)
+
+    assert_includes log, 'NewLocalKeyProtector'
     assert_equal 'refused', error.message
+
+    _, error = run_logged('$null = $fogVM | Set-VMKeyProtector -NewLocalKeyProtector', stderr: 'refused', exitcode: 1)
+
+    assert_equal 'refused', error.message
+    assert_includes error.info, '-NewLocalKeyProtector'
   end
 
   def test_inspect_shows_the_endpoint_and_no_password
