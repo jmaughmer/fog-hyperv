@@ -225,7 +225,10 @@ module Fog::Hyperv
 
       # Standing answers (namespace/class absent, WSMAN 1359 "no cluster exists here"); anything else re-asks.
       def cluster_refusal_permanent?(error)
-        error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010|WSMAN ERROR CODE: 1359|0x8007054f/i)
+        # CIM status 3 and 5: the namespace, or the class, is not there. The text depends on the Windows language.
+        error.message.to_s.match?(
+          /invalid namespace|not found|0x8004100e|0x80041010|WSMAN ERROR CODE: 1359|0x8007054f|<p:CIMStatusCode[^>]*>[35]</i
+        )
       end
 
       # Coerce an option to a positive Integer, naming the bad option rather

@@ -1,5 +1,6 @@
 ## v0.3.0
 
+- Answer `false` from `supports_clusters?` for a host without the clustering feature. It answered `nil`, "could not tell", so each request asked again
 - Raise `Errors::ServiceError` when a command prints something that is not JSON. `run_cmdlist` and the boot order read raised the error of the JSON parser. The message does not quote the output
 - Leave the memory limits alone in `finish_scvmm_vm` when dynamic memory is off, instead of reporting them as a difference
 - Refuse a memory limit that is not a whole number in `set_scvmm_vm`, also when dynamic memory is off
