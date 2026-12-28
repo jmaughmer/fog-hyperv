@@ -789,6 +789,47 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                  'the pick rides the pool range')
   end
 
+  # The adapters of a template sit before the requested one, and nobody names their ids.
+  def finish_beside_a_template_adapter(row)
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, default_mac_pool: 'lab-pool', avoid_macs: ['00:15:5d:00:01:05'],
+                              network_adapters: [row])
+    end
+    answer(execute(script,
+                   'Get-SCVirtualMachine' => [vm_row],
+                   'Get-SCVirtualNetworkAdapter' => [
+                     finish_adapter('Dynamic', '00-00-00-00-00-00', 'Id' => TEMPLATE_ADAPTER_ID, 'Name' => 'template-nic'),
+                     finish_adapter('Static', '00-15-5D-0A-0B-0C')
+                   ],
+                   'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'lab-pool',
+                                                'MACAddressRangeStart' => '00:15:5D:00:01:05',
+                                                'MACAddressRangeEnd' => '00:15:5D:00:01:06' }],
+                   'Get-SCMACAddress' => []))
+  end
+
+  def test_an_adapter_of_the_template_becomes_static_when_every_row_has_a_mac
+    steps = finish_beside_a_template_adapter(mac_address: '00:15:5d:0a:0b:0c')[:steps].to_h { |step| step.values_at(:name, :result) }
+
+    assert_equal 'done', steps['pair_adapters']
+    assert_equal 'done', steps['pin_template_adapters']
+    writes = calls_for('Set-SCVirtualNetworkAdapter')
+
+    assert_equal 1, writes.size, 'the requested adapter is right already'
+    assert_match(/MACAddress=00:15:5d:00:01:06/, writes.first, 'an address that Foreman knows is not taken')
+    assert_match(/MACAddressType=Static/, writes.first)
+    assert_match(/VirtualNetworkAdapter=#{TEMPLATE_ADAPTER_ID}/, calls_for('Grant-SCMACAddress').first)
+  end
+
+  def test_a_row_without_a_mac_is_not_guessed_among_more_adapters
+    reply = finish_beside_a_template_adapter(vlan_id: 100)
+    pair = reply[:steps].first
+
+    refute reply[:completed]
+    assert_equal %w[pair_adapters failed], pair.values_at(:name, :result)
+    assert_match(/\(1\) do not match the unclaimed live adapters \(2\)/, pair[:message])
+    assert_empty calls_for('Set-SCVirtualNetworkAdapter')
+  end
+
   def test_the_finisher_never_picks_an_address_the_pool_already_granted
     script = compose_script do
       @client.finish_scvmm_vm(id: SCVMM_ID, default_mac_pool: 'lab-pool', existing_adapter_ids: [ADAPTER_ID])

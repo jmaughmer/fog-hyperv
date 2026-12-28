@@ -30,7 +30,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
           $fogRemain = @($fogAdapters | Where-Object {
             -not $fogPairedIds.ContainsKey([string]$_.Id) -and $fogExistingIds -notcontains [string]$_.Id
           })
-          if ($fogFallbackRows.Count -ne $fogRemain.Count) {
+          if ($fogFallbackRows.Count -gt 0 -and $fogFallbackRows.Count -ne $fogRemain.Count) {
             throw "the remaining requested adapters ($($fogFallbackRows.Count)) do not match the unclaimed live adapters ($($fogRemain.Count))"
           }
           for ($fogI = 0; $fogI -lt $fogFallbackRows.Count; $fogI++) {
