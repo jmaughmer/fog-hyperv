@@ -53,14 +53,10 @@ module Fog::Hyperv
     collection :vhds
 
     request_path 'fog/hyperv/compute/requests'
-    # The request declarations ride their own file: the SCVMM management-mode
-    # surface joins the same list and compute.rb sits at the per-file cap.
     require 'fog/hyperv/compute/request_declarations'
     require 'fog/hyperv/compute/scvmm_dispatch'
 
     class Shared
-      # The mode/endpoint options both clients read; the predicate below rides
-      # the same bag on Real and Mock alike.
       attr_reader :hyperv_management_mode, :hyperv_scvmm_server, :hyperv_scvmm_port
 
       # The SCVMM management-mode predicate Real and Mock both answer; a blank

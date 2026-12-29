@@ -112,7 +112,7 @@ class Fog::Hyperv::Compute
     #   @return [String,nil] the failover cluster hosting the machine
     attribute :host_cluster_name
     # @!attribute [r] scvmm_job_id
-    #   @return [String,nil] the SCVMM job the machine's create or move rides
+    #   @return [String,nil] the SCVMM job of the machine's create or move
     attribute :scvmm_job_id
     # @!attribute [r] scvmm_status
     #   @return [String,nil] the SCVMM status of the machine's last job
@@ -349,8 +349,7 @@ class Fog::Hyperv::Compute
 
     private
 
-    # The attributes the New-VM call cannot carry: processor count, notes,
-    # and the dynamic-memory trio ride the post-create save instead.
+    # The attributes that New-VM does not accept. They are saved after the create.
     def create_post_attributes
       post = {
         processor_count: processor_count > 1 ? processor_count : nil,

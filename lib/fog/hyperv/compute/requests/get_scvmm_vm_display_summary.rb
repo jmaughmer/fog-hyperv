@@ -38,8 +38,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same compound shape with the mapped VM row —
-    # the show page reads it with no machine behind the client.
     def get_scvmm_vm_display_summary(**args)
       requires args, :id
 

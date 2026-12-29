@@ -10,8 +10,7 @@ module Fog::Hyperv::Utils::Scvmm
       'paused' => :Paused, 'saved' => :Saved
     }.freeze
 
-    # A clone's generation comes from its template/source on the wire (1/2);
-    # the model carries the enum symbols its own reads answer.
+    # SCVMM answers the generation as 1 or 2, the model uses names.
     VM_GENERATION_MAP = { 1 => :BIOS, 2 => :UEFI, '1' => :BIOS, '2' => :UEFI }.freeze
 
     def vm_state(status)

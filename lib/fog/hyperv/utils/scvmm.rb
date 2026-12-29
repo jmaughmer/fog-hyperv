@@ -8,8 +8,8 @@ require 'fog/hyperv/utils/ps_quote'
 # lookup by either id. The url of the resource is the VMM server, so every script runs on its
 # own shell. scvmm_lookup.rb, scvmm_create.rb and scvmm_rows.rb hold the rest of this module.
 module Fog::Hyperv::Utils::Scvmm
-  # The contract's fabric sections, in contract order. csvs rides the clusters'
-  # SharedVolumes — ONE Get-SCVMHostCluster read feeds both sections.
+  # The fabric sections in the order of the contract. One Get-SCVMHostCluster read answers
+  # clusters and csvs.
   SECTIONS = %i[
     server clusters hosts host_groups clouds storage_classifications csvs
     vm_networks vm_subnets logical_switches port_classifications
@@ -254,8 +254,7 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # Strict booleans only — a truthy string or injection payload is refused
-    # naming the option; the flag rides as the literal $true/$false or nothing.
+    # Accepts only true and false, and names the option otherwise.
     def strict_bool(value, option)
       return true if value == true
       return false if value == false
@@ -299,8 +298,7 @@ module Fog::Hyperv::Utils::Scvmm
       reply
     end
 
-    # One margin's worth of re-indentation for a fragment riding the envelope;
-    # blank lines pass through untouched.
+    # Indents a part of a script. Blank lines stay blank.
     def indent(fragment, margin = '    ')
       fragment.lines.map { |line| line.strip.empty? ? line : margin + line }.join
     end

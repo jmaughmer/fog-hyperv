@@ -14,8 +14,7 @@ class Fog::Hyperv::Compute
 
     private
 
-    # The batch decode + the enum map; the Mock mirrors this mapping exactly
-    # (the mock side cannot ride the private method — it is not a Real).
+    # The Mock maps the states the same way; it cannot call this private method.
     def state_rows(stdout)
       rows = Fog::Hyperv.wrap_rows(Fog::Hyperv.decode_json_body!(stdout, 'the states read'))
       names = Fog::Hyperv::Compute::Server::VM_STATE_ENUM_VALUES.invert
@@ -24,7 +23,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The routing key rides the real seam only — a mock answers one endpoint.
     def get_vm_states(**_args)
       names = Fog::Hyperv::Compute::Server::VM_STATE_ENUM_VALUES.invert
       handle_mock_response(_method: 'get_vm_states').map do |row|

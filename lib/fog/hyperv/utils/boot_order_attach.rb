@@ -8,8 +8,7 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # The attach compound of BootOrder; the halves it shares with the reorder
-      # stay single-copied in boot_order.rb under this same module name.
+      # The script of attach_vm_boot_dvd. Its parts for the boot order are in boot_order.rb.
       module BootOrder
         class << self
           # One script: the optional Secure Boot template switch (generation 2 only),
@@ -36,7 +35,6 @@ module Fog
               } else {
               #{indent("#{attach_uefi_half}#{verify_half('attach_vm_boot_dvd')}")}
               }
-              # The sync rides the END: every write above must land before the cluster config refreshes.
               #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT
           end

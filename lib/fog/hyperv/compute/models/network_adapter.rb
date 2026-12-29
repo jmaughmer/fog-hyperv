@@ -4,10 +4,7 @@ class Fog::Hyperv::Compute
   # rubocop:disable Metrics/ClassLength
 
   class NetworkAdapter < Fog::Hyperv::Model
-    # The convert compound and the SCVMM fabric schema/dispatch ride their
-    # own files (required from the class body so the constants exist before
-    # the declarations that read them); the include installs the SCVMM CRUD
-    # dispatch the branches below call.
+    # Required here because the declarations below use their constants.
     require 'fog/hyperv/compute/models/network_adapter_convert'
     require 'fog/hyperv/compute/models/network_adapter_scvmm'
 
@@ -320,8 +317,6 @@ class Fog::Hyperv::Compute
     protected
 
     def merge_attributes(new_attributes = {})
-      # The caller's hash is the caller's: normalize nil and dup before any
-      # in-place edit below.
       new_attributes = (new_attributes || {}).dup
 
       new_attributes[:ip_addresses] = [] if new_attributes[:ip_addresses] == ''

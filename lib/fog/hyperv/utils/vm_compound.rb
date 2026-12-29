@@ -79,16 +79,14 @@ module Fog
           PS
         end
 
-        # The batch decode: the success answer or the structured FOG_ERROR —
-        # both ride, the caller reads the error key and rolls back by vm_id.
+        # The answer, or the structured FOG_ERROR, whose vm_id the caller uses for the rollback.
         def parse_answer(stdout)
           Fog::Hyperv.decode_json_body!(stdout, 'the compound create', shape: :object)
         end
 
         # --- the legs -----------------------------------------------------------
 
-        # A leg answers a String or an Array of lines; interpolation needs ONE
-        # text (an Array interpolated rides its inspect form).
+        # One text of a part of the script, which is a String or an Array of lines.
         def leg(value)
           Array(value).join("\n")
         end
@@ -145,9 +143,7 @@ module Fog
             args = []
             args << "-Name #{q(nic[:name])}" if nic[:name]
             args << "-SwitchName #{q(nic[:switch_name])}" if nic[:switch_name]
-            # -IsLegacy is the cmdlet's Boolean VALUE parameter (the docs'
-            # example rides -IsLegacy $true); the bare form is a missing
-            # argument to its binder.
+            # -IsLegacy is a Boolean parameter, not a switch.
             args << '-IsLegacy $true' if nic[:is_legacy]
             args << "-StaticMacAddress #{q(nic[:static_mac_address])}" if nic[:static_mac_address]
             # The bare switch, never the value form: a piped command whose
@@ -179,9 +175,7 @@ module Fog
           end.flatten
         end
 
-        # The add is proven by its re-read, never by its exception: the group
-        # must answer VirtualMachine after the add (the failback write rides
-        # the group object, the shape the cluster-role failback verb rides).
+        # The add is proven by reading the group back, not by the absence of an error.
         def role_lines(spec)
           return '' unless spec[:cluster_role]
 

@@ -24,8 +24,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same mapped-row shape — the refresh path reads
-    # it with no machine behind the client.
     def refresh_scvmm_vm(**args)
       requires args, :id
 

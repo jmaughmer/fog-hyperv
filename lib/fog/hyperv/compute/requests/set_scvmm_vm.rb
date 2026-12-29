@@ -35,9 +35,7 @@ class Fog::Hyperv::Compute
 
     private
 
-    # The VM-off settings refuse while the machine is not Off — a stop to
-    # satisfy the edit is a power event the caller did not ask for. The
-    # status rides its string form, the remove verb's idiom.
+    # Refuses settings that need the machine off while it is not. The caller decides about a stop.
     def scvmm_vm_off_guard(changes)
       return '' unless changes.any? { |change| change.match?(/DynamicMemory|HighlyAvailable|ClusterPreferredOwner|TPMEnabled/) }
 
@@ -84,8 +82,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same mapped-row shape — the edit path reads it
-    # with no machine behind the client.
     def set_scvmm_vm(**args)
       requires args, :id
 

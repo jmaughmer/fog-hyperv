@@ -5,8 +5,7 @@ class Fog::Hyperv::Compute
     require 'fog/hyperv/utils/destructive_path'
 
     # Delete one exact file or folder via -LiteralPath, so names like web[12] are not
-    # read as wildcards. recurse: is the only caller dial; -Force and the validated
-    # path ride last, fixed.
+    # read as wildcards. The caller can set only recurse:.
     #   remove_item(path: 'C:\VMs\web1\web1.vhdx', computer_name: 'node2', recurse: true)
     def remove_item(path:, computer_name: nil, **options)
       literal = Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, __method__)

@@ -5,10 +5,8 @@ require 'monitor'
 module Fog
   module Hyperv
     module Utils
-      # Building and handing out the WinRM connections: the admission-aware
-      # connection lookup, the endpoint another machine answers on, the
-      # connection options, and the wider-window variant one long operation
-      # rides.
+      # Builds the WinRM connections and hands them out: one per machine, and one with a longer
+      # timeout for a long operation.
       module WinrmConnection
         # The connection a call to +host+ uses; a host that does not belong to the endpoint is refused.
         # @param operation_timeout [Integer,nil] seconds one operation may take, when not the default
@@ -176,10 +174,8 @@ module Fog
           end
         end
 
-        # Drop every long-operation variant the client built (client teardown). winrm 2.x's
-        # Connection owns no closeable resource of its own: its shells ride the shell
-        # registry (closed by the sweep in close), its transport is lazy — dropping the
-        # map IS the clean close.
+        # Forgets the connections with a longer timeout. They hold no resource: WinrmExecution closes
+        # their shells.
         def close_long_operation_connections
           connection_registry_mutex.synchronize { @long_operation_connections = nil }
           nil

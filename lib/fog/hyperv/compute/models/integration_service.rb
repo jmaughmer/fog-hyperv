@@ -70,8 +70,6 @@ class Fog::Hyperv::Compute
     protected
 
     def merge_attributes(new_attributes = {})
-      # The caller's hash is the caller's: normalize nil and dup before any
-      # in-place edit below.
       new_attributes = (new_attributes || {}).dup
 
       new_attributes[:operational_status] = [] if new_attributes[:operational_status] == ''

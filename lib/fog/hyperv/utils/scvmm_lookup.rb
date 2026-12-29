@@ -13,8 +13,6 @@ module Fog::Hyperv::Utils::Scvmm
 
       quoted_hint = Fog::Hyperv::Utils::PsQuote.quote(hint)
       if id.to_s.strip.empty?
-        # The hint IS the ref: the indexed lookup answers it (a miss answers
-        # in 0.06 s — the fallback exists for a stale hint, not a slow miss).
         <<~PS
           $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID #{quoted_hint} -ErrorAction Stop } catch { $null }
         PS
@@ -40,8 +38,8 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The miss sentinel as ONE single-quoted literal: composed in Ruby, PsQuote-quoted
-    # whole — a hostile id/name never rides a subexpression (a double-quoted message would).
+    # Reports a missing object. The message is one single-quoted text, so PowerShell expands nothing
+    # in a name.
     def not_found_sentinel(label, ref)
       "Fog-ScvmmSentinel '#{NOT_FOUND}' #{Fog::Hyperv::Utils::PsQuote.quote("no #{label} matches #{ref}")}"
     end

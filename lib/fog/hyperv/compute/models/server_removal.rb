@@ -82,8 +82,7 @@ module Fog
           end
           lines += [
             "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
-            # A Saved machine holds its state in the file: discard it first;
-            # only another state rides the hard stop.
+            # A saved machine has no process to stop: its state file is removed instead.
             "if ($fogVm.State -eq 'Saved' -or $fogVm.State -eq 'SavedCritical') {",
             '  $null = Remove-VMSavedState -VM $fogVm',
             '} elseif ($fogVm.State -ne \'Off\') {',

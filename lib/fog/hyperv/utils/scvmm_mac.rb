@@ -4,8 +4,7 @@ require 'fog/hyperv/utils/ps_quote'
 
 # SCVMM static-MAC normalization, VLAN validation and pool-range picker.
 module Fog::Hyperv::Utils::ScvmmMac
-  # The 802.1Q VLAN id range — 0 is priority-tagging and 4095 reserved, so
-  # both refuse pre-wire rather than ride the wire's own refusal.
+  # The VLAN ids of 802.1Q. 0 is used for priority tags and 4095 is reserved.
   VLAN_RANGE = (1..4094)
   # The single-adapter write takes 0 as well: it is how the VLAN is turned off.
   SINGLE_NIC_VLAN_RANGE = (0..4094)
@@ -44,8 +43,7 @@ module Fog::Hyperv::Utils::ScvmmMac
       end
       args[:MACAddressType] = "'Static'" if args[:MACAddress]
       unless nic[:vlan_id].nil?
-        # @note VLanEnabled is Nullable[bool] — it rides the value
-        # form, never the bare switch.
+        # -VLanEnabled needs a value, because it is a Nullable[bool].
         args[:VLanEnabled] = '$true'
         args[:VLanID] = nic[:vlan_id]
       end

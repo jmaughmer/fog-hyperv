@@ -47,9 +47,7 @@ class Fog::Hyperv::Compute
 
     private
 
-    # Fail-closed validation, every MAC/VLAN/setting refused pre-wire (the
-    # refuse-don't-repair shape the create rides): both references blank is a
-    # caller bug, so it is named before any wire traffic.
+    # Refuses a wrong MAC address, VLAN or setting, and a missing machine id, before any call.
     def finish_scvmm_intent(**intent)
       scvmm = Fog::Hyperv::Utils::Scvmm
       macmac = Fog::Hyperv::Utils::ScvmmMac
@@ -93,9 +91,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same {vm, network_adapters, steps, completed}
-    # shape with mapped rows — the finish path reads it with no machine behind
-    # the client.
     def finish_scvmm_vm(**args)
       requires args, :id
 

@@ -20,7 +20,7 @@ class Fog::Hyperv::Compute
 
     # The body: the indexed job read, then the error-detail extraction — the
     # measured ErrorInfo shape first, the flat fallbacks second, each field in
-    # its own try/catch. The status rides the enum NAME (enums serialize as ints).
+    # its own try/catch. The status is read as text, because ConvertTo-Json writes an enum as a number.
     def scvmm_job_body(scvmm, quoted, id)
       <<~PS
         $fogJob = @(Get-SCJob -Id #{quoted} -VMMServer $script:FogVmmServer -ErrorAction SilentlyContinue) | Select-Object -First 1

@@ -39,8 +39,7 @@ module Fog::Hyperv::Utils::Winrm
   # Matches a verb-noun cmdlet or a single-variable pipe, so the redirect binds to the last command.
   CMDLET_SOURCE = /\A(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
 
-  # Bootdisk pull URLs carry a per-pull nonce; the script text that rides
-  # debug logs and error payloads never carries it whole.
+  # The nonce of a boot disk address and the password of a URL never reach a log or an error.
   def redact_script_secrets(text)
     text.to_s
         .gsub(%r{/bootdisk-pull/[0-9a-f]{32}\.iso}i, '/bootdisk-pull/[REDACTED].iso')
@@ -85,11 +84,8 @@ module Fog::Hyperv::Utils::Winrm
   # @param operation_timeout [Integer,nil] a per-call operation window routed onto a long_operation_connection
   # @param retryable [Boolean] may a lost response retry the call (false for mutating calls)
   # @param options [Hash] additional options for the call
-  # The whole list is ONE joined script on the reused shell — `runs` counts
-  # returned round trips, so a lost response re-runs the joined script.
-  # One call addresses one machine: several target_computers used to answer
-  # with only the LAST machine's output, decoded once — fan out over the
-  # targets yourself, one call each.
+  # The whole list is one script, so a lost response runs all of it again.
+  # One call addresses one machine. For several machines, make one call each.
   def run_cmdlist(commands, skip_json: false, target_computer: nil, # rubocop:disable Metrics/ParameterLists
                   operation_timeout: nil, retryable: true, **options)
     raise ArgumentError, 'run_cmdlist needs at least one command' if commands.empty?
@@ -142,7 +138,6 @@ module Fog::Hyperv::Utils::Winrm
   # Perform a WQL query against the Hyper-V system
   # @param query [String] a complete WQL query to perform
   # @param _namespace [String] the namespace to perform the call in
-  # @param where [Hash] rejected: WHERE arguments are no longer supported
   # @return [Hash] the return hash from the WQL query
   def run_wql(query, _namespace: 'root/virtualization/v2', **where)
     raise ArgumentError, 'run_wql takes a complete query; WHERE arguments are not supported' if where.any?
@@ -166,14 +161,12 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   def build_pscall(command, _by_id: nil, _return_fields: nil, _always_include: [], **options)
-    # build_call ignores the version when the args are empty (the bare cmdlet
-    # rides) — no discovery RTT for a version a bare call never uses.
+    # build_call needs no version without arguments, so no discovery runs for it.
     _ps_version = options.delete(:_ps_version) { options.empty? ? 5 : ps_version[:major] }
     _to_json = options.delete(:_to_json) { true }
 
     pipeline = []
     pipeline << "Where-Object {$_.id -eq '#{Fog::Hyperv::Utils::PsQuote.escape(_by_id.to_s)}'}" if _by_id
-    # Fields ride single-quoted literals through PsQuote.
     if _return_fields
       fields = Fog::Hyperv.camelize([_return_fields].flatten)
                           .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }
@@ -189,14 +182,11 @@ module Fog::Hyperv::Utils::Winrm
     options.reject! do |k, v|
       !_always_include.include?(k) && (v.nil? || v.is_a?(FalseClass) || (v.is_a?(String) && v.empty?))
     end
-    # Unclaimed nils/false are dropped above; claimed nils ride the JSON
-    # round-trip to bind as $null.
-    # @note The options ride uncamelized: build_optmap camelizes exactly once
-    # — a second pass here would collapse internal capitals (LiteralPath →
-    # Literalpath) before the map ever builds.
+    # The names stay as they are: build_optmap camelizes them, and a second pass would turn
+    # LiteralPath into Literalpath.
 
     command += ' @Args' unless command.include? '@Args'
-    # Redirect + router ride the cmdlet call; advisory extraction precedes the pipeline.
+    # Warnings leave the output before the rest of the pipeline sees them.
     if CMDLET_SOURCE.match?(command.sub(/ @Args\z/, ''))
       command += STREAM_REDIRECTS
       pipeline.unshift(ADVISORY_ROUTER)

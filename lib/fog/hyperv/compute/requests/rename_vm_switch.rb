@@ -2,10 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # -Name is mandatory in every parameter set and none of the switch writes
-    # accepts -Id: the target rides as the piped object — Get-VMSwitch filtered
-    # by Id, then $Switch | the write — the shape the NIC family always rode.
-    # A bare `Rename-VMSwitch @Args` fails parameter binding on every real host.
+    # Rename-VMSwitch accepts no -Id, so the switch is looked up and piped.
     def rename_vm_switch(id:, new_name:, computer_name: nil, **options)
       run_cmdlist(
         [

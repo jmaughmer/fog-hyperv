@@ -129,8 +129,7 @@ module Fog::Hyperv
       service.logger
     end
 
-    # A snapshot's mutable values are the snapshot's own: Hash/Array/String
-    # values are copied, immutable scalars ride as-is.
+    # Copies the values that can be changed in place.
     def deep_dup_attribute_value(value)
       case value
       when Hash then value.transform_values { |v| deep_dup_attribute_value(v) }
@@ -174,9 +173,7 @@ module Fog::Hyperv
     include Fog::Hyperv::ModelIncludes
 
     def initialize(attributes = {})
-      # The associations are deleted here and kept as ivars — ModelIncludes'
-      # readers (vm/computer/cluster) answer them; no model declares them as
-      # attributes, so nothing rides the attributes hash.
+      # The associations are no attributes; the readers of ModelIncludes answer them.
       @vm = attributes.delete :vm
       @computer = attributes.delete :computer
       @cluster = attributes.delete :cluster

@@ -117,9 +117,7 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same filter contract the real read honours:
-    # only the named sections answer, and an omitted section decodes to its
-    # empty shape.
+    # Only the named sections answer. An omitted section is empty.
     def get_scvmm_fabric(sections: nil)
       names = Fog::Hyperv::Utils::Scvmm.section_names(sections)
       data = handle_mock_response(_method: 'get_scvmm_fabric')

@@ -6,9 +6,8 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # One script answering the display page's firmware, adapters, drives,
-      # Get-VHD, per-adapter VLAN and (Gen 2) security legs in a single shell;
-      # a failed section rides as nil so the lazy per-attribute path serves it.
+      # One script that reads the firmware, adapters, drives, disks, VLANs and security settings of
+      # the display page. A failed section is nil, and the models then read it themselves.
       module DisplaySummary
         # One template, eight independent legs — collapsing them into one bag
         # would hide which section each key feeds.
@@ -72,7 +71,6 @@ module Fog
           reply
         end
 
-        # Field projections ride single-quoted literals, comma-joined.
         def self.fields(list)
           Fog::Hyperv.camelize([list].flatten)
                      .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }

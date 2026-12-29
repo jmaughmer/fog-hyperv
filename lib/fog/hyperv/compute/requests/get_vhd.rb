@@ -5,10 +5,7 @@ class Fog::Hyperv::Compute
     def get_vhd(computer_name: nil, **options)
       disk_identifier = options.delete :disk_identifier
       if disk_identifier
-        # Get-VHD has no -DiskIdentifier parameter set (and no parameterless
-        # set either): a GUID lookup rides -VMId and filters client-side, or
-        # refuses when no VM was named. The identifier is never a parameter,
-        # and the collection's nil path placeholder is not one either.
+        # Get-VHD cannot look up a disk identifier, so the disks of the machine are read and filtered.
         vm_id = options.delete :vm_id
         options.delete :path
         if vm_id.nil? || vm_id.to_s.empty?

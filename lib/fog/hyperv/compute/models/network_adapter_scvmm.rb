@@ -14,7 +14,7 @@ class Fog::Hyperv::Compute
     #   @return [String,nil] the VM Network's isolation type (a fabric fact)
     attribute :vm_network_isolation_type
     # @!attribute vm_subnet_id
-    #   @return [String,nil] the SCVMM VM Subnet the adapter rides
+    #   @return [String,nil] the SCVMM VM subnet of the adapter
     attribute :vm_subnet_id
     # @!attribute vm_subnet_name
     #   @return [String,nil] the VM Subnet's name
@@ -63,10 +63,8 @@ class Fog::Hyperv::Compute
     attribute :vlan_id, type: :integer
   end
 
-  # The SCVMM CRUD dispatch: the adapter's create/update/destroy route through
-  # the contract's SCVMM NIC requests when the service is an SCVMM client, and
-  # the direct path stays byte-identical. The pool grants are the POST-create
-  # coupling the plugin's interface gates own — the dispatch never hides them.
+  # Creates, updates and reloads an adapter through SCVMM. An address from a pool is not granted
+  # here; finish_scvmm_vm and edit_scvmm_vm_devices do that.
   module NetworkAdapterScvmm
     def scvmm_create
       requires :vm_id
@@ -96,9 +94,8 @@ class Fog::Hyperv::Compute
       merge_attributes(row)
     end
 
-    # Only the attributes changed since the last read ride the wire — a
-    # full-shape resend rewrites fabric refs the caller never touched, and
-    # the all-zeros placeholder MAC is not a MAC worth writing.
+    # Only the attributes that changed since the last read. The all-zero MAC address is a
+    # placeholder, so it is never written.
     def scvmm_dirty_changes
       changes = {}
       changes[:vm_network] = vm_network_id if changed?(:vm_network_id)
@@ -111,10 +108,8 @@ class Fog::Hyperv::Compute
       changes
     end
 
-    # The SCVMM reload: the machine's display-summary adapter
-    # section answers the row; the direct WMI read is not admitted to an
-    # SCVMM client, and an unanswered read fails open to the model itself —
-    # a page must never die on a reload.
+    # Reads the adapter from the display summary of the machine. A failed read keeps the model as
+    # it is, so that a page still renders.
     def scvmm_reload
       requires :id
       return self if vm_id.to_s.strip.empty?

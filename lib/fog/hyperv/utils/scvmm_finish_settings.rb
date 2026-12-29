@@ -60,7 +60,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     # Step 9 — the re-read and verification: the machine re-answers by its ID
     # (the ID set, measured), the adapters re-read whole; every paired adapter
     # must be Static with its expected MAC, no adapter may stay Dynamic, and a
-    # requested cloud must have landed. The answer rides these re-read rows.
+    # requested cloud must have landed. The answer holds the rows of this read.
     def scvmm_finish_step_verify
       <<~PS
         Fog-Step 'verify_machine' 'machine and adapters' { $true } {
@@ -105,8 +105,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # One setting's differ-and-collect: the wished value (a PS literal) rides
-    # the splat only when the machine's current value differs.
+    # Adds one setting to the write when the machine has another value.
     def scvmm_finish_setting_diff(param, current_prop, value, bool: false)
       return '' if value.nil?
 

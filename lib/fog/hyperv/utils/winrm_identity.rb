@@ -103,7 +103,7 @@ module Fog
         # The cache identity of THIS client: scheme://host:port plus a digest
         # of every auth/transport ivar the connection is built from. Two
         # clients that would open different connections must never share one
-        # entry; the material is digested so no secret rides a cache key.
+        # entry. The digest keeps secrets out of the key.
         def endpoint_cache_key
           return nil if @hyperv_endpoint.to_s.strip.empty?
 

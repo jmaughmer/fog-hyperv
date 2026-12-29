@@ -31,8 +31,7 @@ module Fog
 
         # Build the preferred-owners-write shell: Set-ClusterOwnerNode after triple identification,
         # proved by re-reading Get-ClusterOwnerNode. The set comparison stays inside the if parens.
-        # Every name rides PsQuote as a whole single-quoted literal — the gate's host-shape
-        # validation is the first line, the quoting is the line that cannot be bypassed.
+        # The order of the owners is the failover priority, so it is compared unsorted.
         def build_owner_nodes_script(id:, owner_nodes:)
           id = Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
           names = validate_owner_nodes!(owner_nodes, __method__)
@@ -54,8 +53,6 @@ module Fog
                   Set-ClusterOwnerNode -Group $group -Owners #{owners_literal}
                   $readback = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
                   $answer['actual'] = $readback
-                  # Failover priority IS the list's order: a sorted comparison
-                  # would call a reordered list agreement, the defect this replaces.
                   $fogGot = (@($readback | ForEach-Object { $_.ToLowerInvariant() }) -join '|')
                   $fogWant = (@($wanted | ForEach-Object { $_.ToLowerInvariant() }) -join '|')
                   $answer['result'] = if ($fogGot -eq $fogWant) { 'applied' } else { 'refused' }

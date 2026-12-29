@@ -6,7 +6,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     # Step 1 — pairing: rows to live adapters by normalized MAC; rows
     # without a MAC pair with the unclaimed remainder by order (existing ids
     # filtered out). Any unmatched row fails the run; the
-    # unpaired live adapters ride as Extras for step 4.
+    # unpaired live adapters are the extras of step 4.
     def scvmm_finish_step_pair(intent)
       <<~PS
         Fog-Step 'pair_adapters' '#{intent[:network_adapters].size} requested adapter(s)' { $true } {
@@ -21,8 +21,6 @@ module Fog::Hyperv::Utils::ScvmmFinish
             })
             if ($fogHits.Count -eq 0) { throw "no live adapter carries the requested MAC $($fogRow.mac_address)" }
             $fogPairedIds[[string]$fogHits[0].Id] = $true
-            # The paired mark rides Add-Member: a PSCustomObject literal
-            # refuses a direct new-property assignment.
             $null = $fogRow | Add-Member -NotePropertyName 'paired' -NotePropertyValue $true
             $fogState.Pairs += [PSCustomObject]@{ row = $fogRow; adapter = $fogHits[0] }
           }
@@ -46,8 +44,8 @@ module Fog::Hyperv::Utils::ScvmmFinish
     end
 
     # Step 2 — static MACs: every paired adapter Static with its expected MAC
-    # (a row without one carries the live address in canonical form). A write
-    # rides only when the type or the address differs.
+    # (a row without one keeps the address it has). Writes only a type or an address that
+    # differs.
     def scvmm_finish_step_macs(intent)
       <<~PS
         Fog-Step 'set_static_macs' '#{intent[:network_adapters].size} adapter(s)' { $fogState.Pairs.Count -gt 0 } {
@@ -100,8 +98,8 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # Step 4 — pin the extras: any unpaired live adapter still Dynamic rides
-    # the MAC picker (the default pool, the taken set, the deterministic walk).
+    # Step 4 — pin the extras: any unpaired live adapter that is still Dynamic gets a free address
+    # of the default pool.
     # No pool named while an extra needs pinning fails the step.
     def scvmm_finish_step_pin
       walk = Fog::Hyperv::Utils::ScvmmMac.scvmm_mac_walk_block(
@@ -127,8 +125,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
     end
 
     # Step 5 — VLANs: the requested id only when it differs (the create-time
-    # VLAN as fallback). VLanEnabled is Nullable[bool]: it
-    # rides the value form, never the bare switch.
+    # VLAN as fallback). -VLanEnabled needs a value, because it is a Nullable[bool].
     def scvmm_finish_step_vlans(intent)
       count = intent[:network_adapters].count { |nic| !nic[:vlan_id].nil? }
       <<~PS

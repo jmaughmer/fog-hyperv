@@ -4,7 +4,7 @@ class Fog::Hyperv::Compute
   class Real
     # Take the media out of one DVD drive, addressed by its Id:
     #   eject_vm_dvd_drive(vm_id: '1c51c4ee-...', id: 'Microsoft:416E49FD-...\\0\\1\\D')
-    # The null write rides the cluster media dance; the closing re-read proves it.
+    # Writes an empty path the way DvdMedia writes one on a clustered machine, and reads it back.
     # Answers a re-read of the drive.
     def eject_vm_dvd_drive(id:, vm_id:, computer_name: nil, **_options)
       run_vm_cmdlist(

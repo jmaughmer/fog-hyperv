@@ -6,9 +6,8 @@ class Fog::Hyperv::Compute
 
     #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'node2')
     # Reads firmware, network adapters, hard drives, their VHDs, each adapter's
-    # VLAN setting, and the Gen 2 security row in one shell; a failed section
-    # rides as nil, a missing machine raises. No Mock: the display page falls
-    # back to the lazy reads.
+    # VLAN setting, and the Gen 2 security row in one shell. A failed section is nil, a missing
+    # machine raises. No Mock: the display page falls back to the lazy reads.
     def get_vm_display_summary(vm_id:, bios: false, computer_name: nil)
       vm_id = vm_id.to_s
       raise ArgumentError, 'vm_id must be a GUID' unless vm_id.match?(Fog::Hyperv::GUID_SHAPE)

@@ -51,9 +51,7 @@ class Fog::Hyperv::Compute
           net_adapter_interface_description: net_adapter_interface_description,
           net_adapter_name: net_adapter_name,
           notes: notes,
-          # An adapter-bound switch takes its type from the adapter parameter
-          # (the binding refuses -SwitchType beside either adapter); -SwitchType
-          # only rides the adapterless Private create.
+          # New-VMSwitch refuses -SwitchType together with an adapter.
           switch_type: !net_adapter_interface_description && !net_adapter_name && switch_type,
 
           _return_fields: self.class.attributes

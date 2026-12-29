@@ -6,8 +6,7 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog::Hyperv::Utils::Scvmm
   class << self
     # Picks a host when none is named: finds the hosts of the cloud or host group and lets
-    # Get-SCVMHostRating rank them. The rating needs a template or a hardware profile, so a
-    # create naming neither is refused.
+    # Get-SCVMHostRating rank them.
     def scvmm_create_rating_prelude(intent)
       return '' unless scvmm_create_rating?(intent)
 
@@ -119,9 +118,7 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The guest OS profile resolves to its live object before the create
-    # composes (the template set carries both parameters, measured); the
-    # computer name rides as a quoted literal beside it.
+    # Finds the guest OS profile, which the create needs as an object.
     def scvmm_guest_os_profile_resolution(intent)
       return '' if intent[:guest_os_profile].to_s.strip.empty?
 
@@ -264,8 +261,6 @@ module Fog::Hyperv::Utils::Scvmm
       name = file_name.to_s.strip
       raise ArgumentError, 'file_name is required for a new disk' if name.empty?
 
-      # A name without a disk extension rides the .vhdx append (the contract's
-      # derive rule); an existing .vhdx/.vhd extension rides verbatim.
       name.match?(/\.(vhdx|vhd)\z/i) ? name : "#{name}.vhdx"
     end
   end

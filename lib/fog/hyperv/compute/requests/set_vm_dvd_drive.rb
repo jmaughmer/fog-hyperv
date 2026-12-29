@@ -5,8 +5,8 @@ class Fog::Hyperv::Compute
     require 'fog/hyperv/utils/dvd_media'
     require 'fog/hyperv/utils/ps_quote'
 
-    # The write and its fresh re-read ride one shell; -Passthru answers the drive as it
-    # was BEFORE the change, so it is dropped and the list closes with the read returned.
+    # Writes and reads back in one shell. -Passthru is not used, because it answers the drive as it
+    # was before the change.
     def set_vm_dvd_drive(id:, vm_id:, computer_name: nil, **options)
       options.delete(:passthru)
       return_fields = options.delete(:_return_fields)

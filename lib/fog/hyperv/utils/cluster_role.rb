@@ -187,8 +187,7 @@ module Fog
           if filter
             preamble = VM_ID_HELPER
             id_source = '$vmIdText = Get-FogHypervGroupVmId $group'
-            # The trim would hide a non-VM group from the row check that names
-            # it: it rides the unfiltered read only.
+            # A filtered read keeps other groups, so that the row check can name them.
             group_filter = ''
           else
             filter = '@(Get-ClusterGroup)'
@@ -276,8 +275,6 @@ module Fog
             }
             if ($miss -ne 'PSArgument') {
               #{Fog::Hyperv::Utils::ClusterAnswer.one_role_checks('$vmid', purpose: 'remove a role', verb: 'remove')}
-              # -InputObject rides the resolved group: -Name would bind the
-              # name as a wildcard, and a bracketed name matches nothing.
               $null = Remove-ClusterGroup -InputObject $group -Force -RemoveResources
               try {
                 $left = @(Get-ClusterGroup -VMId ([guid]$vmid))

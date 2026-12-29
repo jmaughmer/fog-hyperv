@@ -9,7 +9,6 @@ class Fog::Hyperv::Compute
       management_os = options.delete :management_os
       vm_id = options.delete :vm_id
 
-      # Management routes first, through the shared routing decision.
       if nic_management_route?(vm_id: vm_id, management_os: management_os)
         run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, management_os: true, **options
       elsif vm_id

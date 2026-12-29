@@ -177,10 +177,9 @@ module Fog
     autoload :ModelExtends, File.expand_path('hyperv/model', __dir__)
     autoload :ModelIncludes, File.expand_path('hyperv/model', __dir__)
 
-    # SCVMM-mode fields that exist on no direct WMI surface: never ride a
-    # direct Hyper-V Select projection, where every name asks the host for a
-    # property it does not have. A model whose SCVMM-only names collide with
-    # another model's wire names declares its own SCVMM_ONLY_ATTRIBUTES.
+    # Fields of SCVMM mode that Hyper-V does not have, so a direct read never asks for them. A
+    # model whose SCVMM-only names are Hyper-V names in another model declares its own
+    # SCVMM_ONLY_ATTRIBUTES.
     NON_WIRE_ATTRIBUTES = %i[
       placement_path allow_unverified_paths basename disk_type
       scvmm_id cloud_id cloud_name host_group_id host_cluster_name

@@ -18,9 +18,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same {vm, network_adapters, hard_drives,
-    # role_added} shape with mapped rows — the compound path reads it with no
-    # machine behind the client.
     def new_vm_compound(**_args)
       handle_mock_response(_method: 'new_vm_compound')
     end

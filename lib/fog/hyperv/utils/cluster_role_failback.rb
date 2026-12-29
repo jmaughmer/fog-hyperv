@@ -5,10 +5,7 @@ require 'fog/json'
 module Fog
   module Hyperv
     module Utils
-      # The automatic-failback WRITE surface: the exact-Boolean gate, the
-      # one-script write that proves itself by read-back, and the verdict
-      # reader. The triple identification and the group-vm-id helper are the
-      # role read's own — ClusterRole owns them, this rides them.
+      # Turns the automatic failback of a role on or off, and reads it back to prove the write.
       module ClusterRoleFailback
         module_function
 
@@ -38,7 +35,6 @@ module Fog
                 #{Fog::Hyperv::Utils::ClusterAnswer.one_role_checks("'#{id}'", purpose: 'set its failback', verb: 'configure')}
                 try {
                   $group.AutoFailbackType = #{wanted}
-                  # The re-read rides the machine id, never the name: -Name binds a bracketed name as a wildcard.
                   $recheck = @(Get-ClusterGroup -VMId ([guid]'#{id}')) | Select-Object -First 1
                   $answer['actual'] = $recheck.AutoFailbackType
                   $answer['result'] = if ($null -ne $answer['actual'] -and $answer['actual'] -eq #{wanted}) { 'applied' } else { 'refused' }

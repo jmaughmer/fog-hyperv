@@ -52,9 +52,8 @@ class Fog::Hyperv::Compute
       end
     end
 
-    # The lazy collection read: ONE display-summary read per model state —
-    # the first access hydrates, the rest ride the answer; a failed read
-    # answers the empty section (fail open), and the reload resets the memo.
+    # The first access reads the display summary once for all sections, until a reload. A failed
+    # read answers an empty section.
     def scvmm_summary_rows(section)
       scvmm_load_display_summary! unless display_summary_loaded?
 

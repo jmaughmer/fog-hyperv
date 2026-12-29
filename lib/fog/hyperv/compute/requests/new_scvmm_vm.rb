@@ -4,8 +4,7 @@ class Fog::Hyperv::Compute
   class Real
     # Creates a machine from a template or blank. Its adapters and disks belong to one
     # -JobGroup. The create runs asynchronously and answers at once; the caller waits for the
-    # job.
-    # @note A measured in-window job-status read kills the process — the immediate answer is the fix; an in-script poll must not return.
+    # job. The script must not read the job itself: that ends the PowerShell process.
     # @return [Hash] vm (mapped row; :id falls back to the SCVMM ID while unplaced), job (Id alone or nil), completed (always false)
     # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
@@ -35,10 +34,8 @@ class Fog::Hyperv::Compute
 
     private
 
-    # Fail-closed branching: the missing parameter is named before any wire
-    # traffic (refuse-don't-repair). The template source wins; everything else is the blank create.
-    # Every MAC the create carries validates here — the avoid list and each
-    # adapter's explicit address ride the one normalization (refuse-don't-repair).
+    # Refuses missing or wrong values before any call. A template decides the kind of create;
+    # without one the machine is blank.
     def scvmm_create_intent(**intent)
       raise ArgumentError, 'new_scvmm_vm requires a name' if intent[:name].to_s.strip.empty?
 
@@ -110,10 +107,8 @@ class Fog::Hyperv::Compute
       intent[:tpm_enabled] || (intent[:tpm_enabled] == false && !intent[:vm_template].to_s.strip.empty?)
     end
 
-    # Every child rides the JobGroup composition set WITHOUT -VMHost, prefixed
-    # $null = (a child writing to stdout corrupts the JSON answer). The NIC
-    # child's fabric refs resolve to typed objects ahead of it; the disk child
-    # rides the shared new-disk args.
+    # The adapters and disks of the -JobGroup. Each call starts with $null = because any output
+    # would break the JSON answer.
     def scvmm_create_children(intent)
       lines = []
       resolved_refs = {}
@@ -141,8 +136,7 @@ class Fog::Hyperv::Compute
       lines.concat(scvmm_scsi_adapter_lines(intent))
       storage_class = nil
       intent[:hard_drives].each do |disk|
-        # -StorageClassification rides template creates only: on a blank
-        # create SCVMM reads it as a classification change and rejects it.
+        # SCVMM accepts -StorageClassification only for a create from a template.
         classification = intent[:set] == :new_vm_from_template ? disk[:storage_classification] : nil
         if classification && classification != storage_class
           storage_class = classification
@@ -226,9 +220,6 @@ class Fog::Hyperv::Compute
   end
 
   class Mock
-    # The fixture answers the same {vm, job, completed, chosen_macs,
-    # placement_path} shape with the mapped VM row — the create path reads it
-    # with no machine behind the client.
     def new_scvmm_vm(**args)
       requires args, :name
 
