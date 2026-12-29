@@ -91,7 +91,8 @@ module Fog::Hyperv::Utils::Winrm
     Fog::Logger.debug "run_cmdlist given unknown meta-arguments: #{options.keys.join ', '}" if options.any?
 
     conn = winrm_connection(computer, operation_timeout: operation_timeout)
-    # Built before the shell is claimed: the version probe uses the same shell and would deadlock.
+    # Built before the shell is claimed: the version probe uses the same shell, and a call inside
+    # another one raises an error.
     script = commands.map.with_index do |(command, args), idx|
       build_pscall(command, _to_json: idx == commands.size - 1 && !skip_json, **args)
     end.join("\n")

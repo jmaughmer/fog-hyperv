@@ -135,79 +135,33 @@ class UnitWinrmSetupTest < Minitest::Test
            'a fresh runspace gets the settings prefixed again'
   end
 
-  def test_nested_guards_share_one_runspace_without_recursive_locking
-    shell = RecordingShell.new
-    connection = RecordingConnection.new(shell)
-    client = OfflineClient.new(
-      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
-      hyperv_username: 'test', hyperv_password: 'test'
-    )
+  def test_a_call_inside_another_call_on_the_same_connection_raises
+    connection = RecordingConnection.new(RecordingShell.new)
+    client = build_offline_client
 
     client.with_reusable_shell(connection) do
-      client.with_reusable_shell(connection) { |run| run.call('Get-VM') }
-      client.with_reusable_shell(connection) { |run| run.call('Stop-VM') }
+      assert_raises(ThreadError) { client.with_reusable_shell(connection) { |run| run.call('Get-VM') } }
     end
-
-    assert_equal 2, shell.calls.size
-    assert_includes shell.calls.first, 'Get-VM'
-    assert_includes shell.calls.last, 'Stop-VM'
   end
 
-  def test_an_outer_retryable_guard_does_not_replay_an_inner_unretryable_mutation
-    shell = ScriptedShell.new([Errno::ECONNRESET])
-    connection = RecordingConnection.new(shell)
-    client = OfflineClient.new(
-      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
-      hyperv_username: 'test', hyperv_password: 'test'
-    )
+  # A script that reports an error has run, so the shell still works. A timeout says nothing about it.
+  def test_a_script_error_keeps_the_client_reusable_and_a_timeout_does_not
+    connection = RecordingConnection.new(ScriptedShell.new)
+    client = build_offline_client
+    failed = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'boom', 1)
 
-    assert_raises(Errno::ECONNRESET) do
-      client.with_reusable_shell(connection, retryable: true) do
-        client.with_reusable_shell(connection, retryable: false) { |run| run.call('mutation') }
+    assert_raises(Fog::Hyperv::Errors::PSError) do
+      client.with_reusable_shell(connection) { raise Fog::Hyperv::Errors::PSError.new(failed, 'boom') }
+    end
+    assert_predicate client, :reusable?
+
+    assert_raises(Timeout::Error) do
+      client.with_reusable_shell(connection) do |run|
+        run.call('Get-VM')
+        raise Timeout::Error
       end
     end
-
-    assert_equal 1, shell.calls.size, 'the inner mutation was attempted once, not replayed by the outer guard'
-  end
-
-  def test_an_outer_guard_does_not_replay_a_nested_mutation_on_another_connection
-    outer_shell = ScriptedShell.new([Errno::ECONNRESET])
-    inner_shell = ScriptedShell.new
-    outer_connection = RecordingConnection.new(outer_shell)
-    inner_connection = RecordingConnection.new(inner_shell)
-    client = OfflineClient.new(
-      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
-      hyperv_username: 'test', hyperv_password: 'test'
-    )
-    mutations = 0
-
-    assert_raises(Errno::ECONNRESET) do
-      client.with_reusable_shell(outer_connection, retryable: true) do |outer_run|
-        client.with_reusable_shell(inner_connection, retryable: false) { |run| run.call('mutation') }
-        mutations += 1
-        outer_run.call('outer')
-      end
-    end
-
-    assert_equal 1, mutations
-    assert_equal 1, inner_shell.calls.size
-  end
-
-  def test_nested_guards_keep_the_outer_call_in_flight
-    shell = RecordingShell.new
-    connection = RecordingConnection.new(shell)
-    client = OfflineClient.new(
-      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
-      hyperv_username: 'test', hyperv_password: 'test'
-    )
-
-    client.with_reusable_shell(connection) do
-      client.with_reusable_shell(connection) { |_run| nil }
-
-      refute_predicate client, :reusable?, 'the inner guard must not clear the outer call’s in-flight state'
-    end
-
-    assert_predicate client, :reusable?, 'the outer guard clears the state when it returns'
+    refute_predicate client, :reusable?
   end
 
   def test_in_flight_state_last_through_shell_close
@@ -236,8 +190,8 @@ class UnitWinrmSetupTest < Minitest::Test
     refute_predicate thread, :alive?
   end
 
-  def test_a_waiting_guard_does_not_use_stale_nested_state
-    shell = ScriptedShell.new([:ok, Errno::ECONNRESET, :ok, :ok])
+  def test_a_second_thread_waits_and_its_error_is_its_own
+    shell = ScriptedShell.new([:ok, Errno::ECONNRESET])
     connection = RecordingConnection.new(shell)
     client = build_offline_client
     a_inside = Queue.new
@@ -250,63 +204,33 @@ class UnitWinrmSetupTest < Minitest::Test
     end
     a_inside.pop
 
-    refute_predicate client, :reusable?, 'the first guard is still in flight'
+    refute_predicate client, :reusable?, 'the first call is still in flight'
 
     b_started = Queue.new
-    mutations = 0
     error = nil
     thread_b = Thread.new do
       b_started << true
-      client.with_reusable_shell(connection, retryable: true) do |outer_run|
-        client.with_reusable_shell(connection, retryable: false) { |run| run.call('mutation') }
-        mutations += 1
-        outer_run.call('outer')
+      client.with_reusable_shell(connection, retryable: true) do |run|
+        run.call('mutation')
+        run.call('second')
       end
     rescue Errno::ECONNRESET => e
       error = e
     end
     Timeout.timeout(5) { b_started.pop }
 
-    assert_nil thread_b.join(0.25), 'the second guard waits while the first holds the connection'
+    assert_nil thread_b.join(0.25), 'the second call waits while the first holds the connection'
     a_release << true
     thread_a.join(5)
     thread_b.join(5)
 
     assert_instance_of Errno::ECONNRESET, error
-    assert_equal 1, mutations
-    assert_equal 2, shell.calls.size
-    refute_predicate client, :reusable?, 'the escaping transport error is still visible'
+    assert_equal 2, shell.calls.size, 'the finished script is not run again'
+    refute_predicate client, :reusable?, 'the transport error is still visible'
   ensure
     a_release << true if a_release
     thread_a&.join(5)
     thread_b&.join(5)
-  end
-
-  # A recovered inner error is absorbed by the inner guard and does not poison
-  # the outer frame. The inner failure happens while opening a runspace and its
-  # block performs no run, isolating nested_error from nested_activity.
-  def test_an_inner_guard_retry_does_not_poison_the_outer_frame_or_client
-    outer_shell = ScriptedShell.new
-    replay_shell = ScriptedShell.new
-    outer_conn = QueueConnection.new([outer_shell, replay_shell])
-    inner_conn = RecoveringOpenConnection.new(ScriptedShell.new)
-    client = build_offline_client
-
-    client.with_reusable_shell(outer_conn, retryable: true) do |outer_run|
-      client.with_reusable_shell(inner_conn, retryable: true) { |_run| nil }
-
-      # The inner guard recovered without running a statement, so the outer
-      # frame still has its own pre-run retry available.
-      outer_shell.queue(Errno::ECONNRESET)
-      outer_run.call('outer')
-    end
-
-    assert_equal 2, outer_conn.handed_out.size
-    assert_predicate outer_shell, :closed?
-    assert_equal 2, inner_conn.opens
-    assert_equal 1, replay_shell.calls.size
-    assert_includes replay_shell.calls.last, 'outer'
-    assert_predicate client, :reusable?
   end
 
   # ------------------------------------------------ the reopen-and-replay guard
@@ -392,23 +316,6 @@ class UnitWinrmSetupTest < Minitest::Test
 
       @handed_out << shell
       shell
-    end
-  end
-
-  # Loses the first shell opening, then answers like a healthy connection.
-  class RecoveringOpenConnection
-    attr_reader :opens
-
-    def initialize(shell)
-      @shell = shell
-      @opens = 0
-    end
-
-    def shell(_session)
-      @opens += 1
-      raise Errno::ECONNRESET if @opens == 1
-
-      @shell
     end
   end
 

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'monitor'
-
 module Fog
   module Hyperv
     module Utils
@@ -21,7 +19,6 @@ module Fog
           @shells = {}.compare_by_identity
           @shell_mutexes = {}.compare_by_identity
           @shell_settings_applied = {}.compare_by_identity
-          @guard_frames = []
           @in_flight_script_count = 0
           @transport_error_seen = false
           @closed = false
@@ -52,87 +49,48 @@ module Fog
           end
         end
 
+        # Opens a shell or uses the open one. A call made inside the block on the same connection
+        # raises ThreadError.
         def with_reusable_shell(conn, retryable: true, &block)
-          mutex = @registry_mutex.synchronize { @shell_mutexes[conn] ||= Monitor.new }
+          mutex = @registry_mutex.synchronize { @shell_mutexes[conn] ||= Mutex.new }
           mutex.synchronize do
-            frame = enter_guard
+            @registry_mutex.synchronize { @in_flight_script_count += 1 }
             begin
-              run_guarded_shell(conn, retryable: retryable, frame: frame) { |run| block.call(run) }
+              run_guarded_shell(conn, retryable: retryable, &block)
             ensure
-              leave_guard(frame)
+              @registry_mutex.synchronize { @in_flight_script_count -= 1 }
             end
           end
         end
 
         private
 
-        def run_guarded_shell(conn, retryable:, frame:)
-          @registry_mutex.synchronize { frame[:runs] = 0 }
-          shell = cached_or_open_shell(conn)
-          run = lambda do |script|
-            payload = shell_settings_applied?(conn) ? script : "#{SHELL_SETTINGS}\n#{script}"
-            result = shell.run(payload)
-            @registry_mutex.synchronize do
-              @shell_settings_applied[conn] = true
-              frame[:runs] += 1
+        # A lost shell is opened again once, and only when no script has finished in it.
+        def run_guarded_shell(conn, retryable:)
+          runs = 0
+          reopened = false
+          begin
+            shell = cached_or_open_shell(conn)
+            run = lambda do |script|
+              result = shell.run(shell_settings_applied?(conn) ? script : "#{SHELL_SETTINGS}\n#{script}")
+              @registry_mutex.synchronize { @shell_settings_applied[conn] = true }
+              runs += 1
+              result
             end
-            mark_guard_ancestors(frame, :nested_activity)
+            result = yield run
+            @registry_mutex.synchronize { @transport_error_seen = false }
             result
-          end
-          result = yield run
-          @registry_mutex.synchronize { @transport_error_seen = false }
-          result
-        rescue StandardError => e
-          raise unless retry_guard?(conn, e, retryable: retryable, frame: frame)
-
-          retry
-        end
-
-        def enter_guard
-          @registry_mutex.synchronize do
-            thread_id = Thread.current.object_id
-            parent = @guard_frames.reverse.find { |candidate| candidate[:thread_id] == thread_id }
-            frame = { thread_id: thread_id, parent: parent, runs: 0, reopened: false,
-                      nested_activity: false, nested_error: false }
-            @guard_frames << frame
-            @in_flight_script_count += 1
-            frame
-          end
-        end
-
-        def leave_guard(frame)
-          @registry_mutex.synchronize do
-            @guard_frames.delete_if { |candidate| candidate.equal?(frame) }
-            @in_flight_script_count -= 1
-          end
-        end
-
-        def mark_guard_ancestors(frame, field)
-          @registry_mutex.synchronize do
-            ancestor = frame[:parent]
-            while ancestor
-              ancestor[field] = true
-              ancestor = ancestor[:parent]
+          rescue StandardError => e
+            lost = shell_lost?(e)
+            close_cached_shell_unlocked(conn) if lost
+            if lost && retryable && runs.zero? && !reopened
+              reopened = true
+              retry
             end
+            # After a PSError the script has run and the shell still works.
+            @registry_mutex.synchronize { @transport_error_seen = true } unless e.is_a?(Fog::Hyperv::Errors::PSError)
+            raise
           end
-        end
-
-        def retry_guard?(conn, error, retryable:, frame:)
-          lost = shell_lost?(error)
-          close_cached_shell_unlocked(conn) if lost
-          allowed = @registry_mutex.synchronize do
-            retryable && frame[:runs].zero? && !frame[:reopened] && lost &&
-              !frame[:nested_activity] && !frame[:nested_error]
-          end
-          if allowed
-            @registry_mutex.synchronize { frame[:reopened] = true }
-          else
-            # Only an error that escapes without recovering poisons the outer
-            # frames: a transient error the retry absorbed is invisible to them.
-            mark_guard_ancestors(frame, :nested_error)
-            @registry_mutex.synchronize { @transport_error_seen = true }
-          end
-          allowed
         end
 
         def cached_or_open_shell(conn)
