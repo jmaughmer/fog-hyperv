@@ -83,23 +83,6 @@ module Fog
           path
         end
 
-        # One script: absent answers REMOVED=false, a folder is refused, a file goes.
-        def build_file_removal_script(path)
-          quoted = Fog::Hyperv::Utils::PsQuote.quote(validate_contained_path!(path, 'the file cleanup'))
-
-          <<~SCRIPT
-            $fogPath = #{quoted}
-            if (-not (Test-Path -LiteralPath $fogPath)) {
-              'REMOVED=false'
-            } elseif ((Get-Item -LiteralPath $fogPath -Force).PSIsContainer) {
-              throw ('remove_file removes one file, not a folder: a folder''s contents are a scope decision it will not take')
-            } else {
-              Remove-Item -LiteralPath $fogPath -Force
-              'REMOVED=true'
-            }
-          SCRIPT
-        end
-
         # One script answering per file; absence answers removed=false, so retry is safe.
         def build_files_removal_script(paths)
           quoted = paths.map do |path|

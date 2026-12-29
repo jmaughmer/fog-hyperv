@@ -2,7 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter
+    # rubocop:disable Metrics/ParameterLists -- one per setting
     # Updates an SCVMM virtual network adapter and returns the re-read row.
     # Logical switch is create-time only and is not accepted on edit.
     # @param id [String] the VMId or SCVMM ID of the machine

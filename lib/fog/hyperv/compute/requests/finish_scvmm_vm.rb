@@ -22,7 +22,7 @@ class Fog::Hyperv::Compute
     # @param highly_available [Boolean, nil] the HA setting
     # @param start [Boolean] power the machine on once nothing failed
     # @return [Hash] vm (mapped row), network_adapters (mapped rows), steps (ledger), completed
-    # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
+    # rubocop:disable-next Metrics/ParameterLists -- one per setting
     def finish_scvmm_vm(id:, scvmm_id: nil, network_adapters: [], avoid_macs: [],
                         default_mac_pool: nil, host_group: nil, existing_adapter_ids: [],
                         cloud: nil, preferred_owners: nil, tpm_enabled: nil,

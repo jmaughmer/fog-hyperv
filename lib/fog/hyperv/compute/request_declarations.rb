@@ -57,8 +57,6 @@ class Fog::Hyperv::Compute
     new_vm_compound
     new_vm_switch
     refresh_scvmm_vm
-    remove_cluster_virtual_machine_role
-    remove_file
     remove_files
     remove_item
     remove_scvmm_vm

@@ -27,7 +27,7 @@ class UnitClusterAnswerTest < Minitest::Test
     utils = Fog::Hyperv::Utils
     { utils::ClusterRoleFailback.build_failback_script(id: id, enabled: true) => '$group.AutoFailbackType =',
       utils::ClusterRoleOwners.build_owner_nodes_script(id: id, owner_nodes: ['node1']) => 'Set-ClusterOwnerNode',
-      utils::ClusterRole.build_removal_script(id) => 'Remove-ClusterGroup' }.each do |script, change|
+      utils::ClusterRole.build_role_removal_body(id) => 'Remove-ClusterGroup' }.each do |script, change|
       ['$groups.Count -ne 1', "GroupType -ne 'VirtualMachine'", "$resolvedId -eq ''", '$resolvedId -ine '].each do |check|
         assert_operator script.index(check), :<, script.index(change), "#{check} before #{change}"
       end

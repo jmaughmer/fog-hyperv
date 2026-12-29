@@ -114,7 +114,7 @@ class UnitWinrmSetupTest < Minitest::Test
     @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
 
     assert_equal 1, first.calls.size, 'one run carries the settings and the command together'
-    assert first.calls.first.start_with?(Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS),
+    assert first.calls.first.start_with?(Fog::Hyperv::Utils::WinrmExecution::SHELL_SETTINGS),
            'the opening script begins with the session settings'
     assert_includes first.calls.first, 'Get-VM'
 
@@ -131,7 +131,7 @@ class UnitWinrmSetupTest < Minitest::Test
     @client.define_singleton_method(:connection) { |_computer| QueueConnection.new([reopened]) }
     @client.with_reusable_shell(QueueConnection.new([reopened])) { |run| run.call('Get-VM') }
 
-    assert reopened.calls.first.start_with?(Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS),
+    assert reopened.calls.first.start_with?(Fog::Hyperv::Utils::WinrmExecution::SHELL_SETTINGS),
            'a fresh runspace gets the settings prefixed again'
   end
 

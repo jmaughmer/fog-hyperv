@@ -11,12 +11,12 @@
 - Accept host and node names with an underscore, which Windows allows
 - Check the host name, dates and chain of the server certificate when `ca_thumbprint` names a CA. Any certificate of that CA was accepted for any host
 - Keep boot disk pull addresses and key protectors out of the debug log and of `PSError`, and the password out of `Compute#inspect`
-- Add failover cluster support: `Cluster`, `ClusterNode`, `ClusterSharedVolume`, and `ClusterVirtualMachineRole` models with capacity reads, role creation and removal (optional node-identity guard), owner-node writes, and auto-failback configuration
+- Add failover cluster support: `Cluster`, `ClusterNode`, `ClusterSharedVolume`, and `ClusterVirtualMachineRole` models with capacity reads, role creation, owner-node writes, and auto-failback configuration
 - Add `attach_vm_boot_dvd` compound request with Gen-1 BIOS and Gen-2 UEFI/Secure Boot template support
 - Add `convert_vm_network_adapter` compound request: take a legacy NIC off a machine and add a synthetic one in its place in one shell, carrying a materialized MAC and the switch across, with read-back verification and a best-effort legacy restore on disagreement
 - Add `eject_vm_dvd_drive` and DVD drive management: add, attach, read, set, and remove a drive under the mock as well
 - Add `fetch_url_to_path`: a streaming, resumable, SHA-256-verified HTTP pull with constant-memory buffering and a per-call dynamic operation timeout
-- Add `remove_file` and batched `remove_files` with `ContainedPath` containment and `DestructivePath` destructive-path guards
+- Add `remove_files` with `ContainedPath` containment and `DestructivePath` destructive-path guards
 - Add `Server#teardown`: conditional stop, `Remove-VM`, differencing-parent-safe VHD removal, and fog-owned `FolderProof` directory verification that refuses junctions, symlinks, hidden entries, CSV roots, and foreign VM configs before anything mutates
 - Add `get_vm_display_summary` and `Server#load_display_summary!` for a single-shell VM summary read
 - Fix WinRM shell lifecycle and performance: lazy host and PowerShell version discovery, `SHELL_SETTINGS` inlined into the first script per shell, thread-safe `Winrm#close`, and no redundant `$?` probe once the exit code is non-zero

@@ -43,7 +43,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
       @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
     end
 
-    def run_wql(query, _namespace: 'root/virtualization/v2', **_where)
+    def run_wql(query, _namespace: 'root/virtualization/v2')
       @wql_calls << [query, _namespace]
       case @wql_answer
       when :rows then { name: 'Cluster Group' }

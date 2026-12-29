@@ -273,13 +273,11 @@ class UnitHostInputHardeningTest < Minitest::Test
   # Windows computer names may have an underscore.
   def test_an_underscore_is_a_legal_part_of_a_host_name
     assert_equal ['http://hv_01.example.com:5985/wsman'], build(hyperv_host: 'hv_01.example.com').dialed
-    assert_includes Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard('HV_01'), "'hv_01'"
     refute Fog::Hyperv::Utils::HostInput.valid_host_input?('_hv')
     refute Fog::Hyperv::Utils::HostInput.valid_host_input?('hv_')
   end
 
-  # The IP-literal predicate the endpoint's domain logic and the cluster-node
-  # guard share: dotted-quad IPv4 and bracketed IPv6 are addresses — they
+  # The IP-literal predicate of the endpoint's domain logic: dotted-quad IPv4 and bracketed IPv6 are addresses — they
   # carry no domain suffix and answer for no short name.
   def test_the_ip_literal_predicate_knows_addresses_from_names
     host_input = Fog::Hyperv::Utils::HostInput

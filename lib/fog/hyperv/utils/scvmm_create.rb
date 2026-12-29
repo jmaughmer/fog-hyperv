@@ -26,7 +26,7 @@ module Fog::Hyperv::Utils::Scvmm
     end
 
     def scvmm_create_rating?(intent)
-      HOST_DEPLOYED_SETS.include?(intent[:set]) && intent[:vm_host].to_s.strip.empty?
+      intent[:vm_host].to_s.strip.empty?
     end
 
     def scvmm_cloud_scope(cloud)
@@ -40,7 +40,7 @@ module Fog::Hyperv::Utils::Scvmm
         }
         $fogCloudGroupIds = @($fogCloud.HostGroup | Where-Object { $null -ne $_ } | ForEach-Object { $_.Id })
         $fogCandidates = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
-          Where-Object { $null -ne $fogCloud -and $null -ne $_.Data -and $fogCloudGroupIds -contains $_.Data.HostGroupID })
+          Where-Object { $null -ne $_.Data -and $fogCloudGroupIds -contains $_.Data.HostGroupID })
       PS
     end
 
@@ -206,7 +206,7 @@ module Fog::Hyperv::Utils::Scvmm
     # The shared new-disk composition. Every new-disk parameter set REQUIRES
     # bus, lun, the controller switch, the disk-type switch, and the size in
     # MB. The controller defaults to SCSI and the disk type to -Dynamic.
-    # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
+    # rubocop:disable-next Metrics/ParameterLists -- one per setting
     def scvmm_disk_drive_args(bus:, lun:, controller_type:, path:, file_name:, size:,
                               storage_classification: nil, fallback_path: nil, disk_type: nil)
       scsi = disk_controller!(controller_type)

@@ -247,7 +247,7 @@ module Fog::Hyperv
 
       # Management routes first — the all-zero VMId is truthy and would dial Get-VM.
       def nic_management_route?(vm_id:, management_os:)
-        management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
+        management_os || vm_id.to_s.downcase == Fog::Hyperv::EMPTY_GUID
       end
 
       # Runs +commands+ in one shell with $VM bound to the machine +vm_id+ names. The other

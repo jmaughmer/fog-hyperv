@@ -75,7 +75,6 @@ module Fog
           hostname, resolved = shared_host_identity(fqdn)
           @connections[hostname] ||= @connection if hostname
           @connections[resolved] ||= @connection if resolved
-          @local_hostname = hostname
           @local_host_names = [hostname, resolved].compact.uniq.freeze
         end
 

@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/boot_order'
 require 'fog/hyperv/utils/dvd_media'
 require 'fog/hyperv/utils/ps_quote'
@@ -33,7 +32,7 @@ module Fog
               if ($VM.Generation -eq 1) {
               #{indent(attach_bios_half)}
               } else {
-              #{indent("#{attach_uefi_half}#{verify_half('attach_vm_boot_dvd')}")}
+              #{indent("#{attach_uefi_half}#{verify_half}")}
               }
               #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT

@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
 
 module Fog

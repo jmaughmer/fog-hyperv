@@ -91,8 +91,6 @@ module Fog
           end
 
           volumes = [payload[:volumes]].flatten.compact
-          return [] if volumes.empty?
-
           volumes.map { |row| validate_capacity_row!(row) }
         end
 

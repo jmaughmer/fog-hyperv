@@ -92,7 +92,7 @@ module Fog::Hyperv
         # Read the identities back — guarded, a read-back that throws after a good write
         # must still restore — and on mismatch restore best-effort and raise naming both
         # facts. The write above is deliberately unguarded: its atomicity is not assumed.
-        def verify_half(label = 'attach_vm_boot_dvd')
+        def verify_half
           <<~SCRIPT
             $fogBoot = @()
             $fogReadFail = $null
@@ -105,7 +105,7 @@ module Fog::Hyperv
                         { "the read-back order ($($fogGot -join ';')) is not what was written ($($fogWant -join ';'))" }
               $fogBack = if ($fogRestoreErr) { "RESTORING THE PREVIOUS ORDER ALSO FAILED: $fogRestoreErr" } else \
                          { 'the previous order has been restored' }
-              throw ("#{label}: $fogWhy; $fogBack")
+              throw ("attach_vm_boot_dvd: $fogWhy; $fogBack")
             }
             #{rows_render}
           SCRIPT

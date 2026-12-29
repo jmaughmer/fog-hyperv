@@ -113,14 +113,9 @@ class UnitDirectAndSecurityGuardsTest < Minitest::Test
     assert_includes redacted, 'https://[REDACTED]@foreman.example.com/bootdisk-pull/[REDACTED].iso'
   end
 
-  def test_decode_json_body_and_blank_node_helpers
+  def test_decode_json_body_refuses_silence_and_broken_json
     assert_equal({ foo_bar: 1 }, Fog::Hyperv.decode_json_body!('{"FooBar":1}', 'test read'))
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv.decode_json_body!('  ', 'test read') }
     assert_raises(Fog::Hyperv::Errors::ServiceError) { Fog::Hyperv.decode_json_body!('{bad', 'test read') }
-
-    assert Fog::Hyperv::Utils::ClusterRole.blank_node?(nil)
-    assert Fog::Hyperv::Utils::ClusterRole.blank_node?('  ')
-    assert Fog::Hyperv::Utils::ClusterRole.blank_node?([])
-    refute Fog::Hyperv::Utils::ClusterRole.blank_node?('node1')
   end
 end

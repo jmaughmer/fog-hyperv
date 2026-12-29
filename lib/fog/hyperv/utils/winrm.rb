@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
 require 'fog/hyperv/utils/shared_cache'
 require 'fog/hyperv/utils/winrm_connection'
@@ -24,17 +23,12 @@ module Fog::Hyperv::Utils::Winrm
   STREAM_REDIRECTS = ' 3>&1 4>&1 5>&1 6>&1'
 
   # Writes merged records to stderr via $Host.UI.WriteErrorLine; others pass through.
-  ADVISORY_ROUTER_HEAD = 'ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord] ' \
-                         '-or $_ -is [System.Management.Automation.VerboseRecord] ' \
-                         '-or $_ -is [System.Management.Automation.DebugRecord]'
-
-  ADVISORY_ROUTER_TAIL = ') ' \
-                         "{ $Host.UI.WriteErrorLine($_.GetType().Name.Replace('Record', '').ToUpper() + ': ' + $_.ToString()) } " \
-                         'else { $_ } }'
-
-  ADVISORY_ROUTER = "#{ADVISORY_ROUTER_HEAD} -or $_ -is " \
-                    '[System.Management.Automation.InformationRecord]' \
-                    "#{ADVISORY_ROUTER_TAIL}".freeze
+  ADVISORY_ROUTER = 'ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord] ' \
+                    '-or $_ -is [System.Management.Automation.VerboseRecord] ' \
+                    '-or $_ -is [System.Management.Automation.DebugRecord] ' \
+                    '-or $_ -is [System.Management.Automation.InformationRecord]) ' \
+                    "{ $Host.UI.WriteErrorLine($_.GetType().Name.Replace('Record', '').ToUpper() + ': ' + $_.ToString()) } " \
+                    'else { $_ } }'
 
   # Matches a verb-noun cmdlet or a single-variable pipe, so the redirect binds to the last command.
   CMDLET_SOURCE = /\A(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
@@ -93,42 +87,15 @@ module Fog::Hyperv::Utils::Winrm
     targets = [target_computer].flatten.compact
     raise ArgumentError, "run_cmdlist addresses one machine; got #{targets.size} targets" if targets.size > 1
 
-    targets << '.' if targets.empty?
-
+    computer = targets.first || '.'
     Fog::Logger.debug "run_cmdlist given unknown meta-arguments: #{options.keys.join ', '}" if options.any?
 
-    out = nil
-    targets.each do |computer|
-      conn = winrm_connection(computer, operation_timeout: operation_timeout)
-      # Build pscalls before shell claim: the version probe reuses a shell and would deadlock.
-      pscalls = commands.map.with_index do |(command, args), idx|
-        last = idx == commands.size - 1
-        build_pscall(command, _to_json: last && !skip_json, **args)
-      end
-      pscalls = [pscalls.join("\n")]
-
-      # One runspace per connection, reused.
-      with_reusable_shell(conn, retryable: retryable) do |run|
-        pscalls.each do |pscall|
-          script = Array(pscall).join("\n")
-          Fog::Logger.debug "PS; >>> \"#{loggable(script, script).split("\n").join("\n\t")}\"" if Fog::Logger[:debug]
-
-          out = run.call(script)
-          if Fog::Logger[:debug]
-            Fog::Logger.debug "PS; <<< OUT=[#{loggable(out.stdout, script).inspect}] " \
-                              "ERR=[#{loggable(out.stderr, script).inspect}] EXIT=[#{out.exitcode}]"
-          end
-
-          is_success = out.exitcode.zero? &&
-                       (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
-
-          next if is_success
-
-          shown = LocalExecOutput.new(loggable(out.stdout, script), loggable(out.stderr, script), out.exitcode)
-          raise Fog::Hyperv::Errors::PSError.new(shown, "When executing #{loggable(script, script)}")
-        end
-      end
-    end
+    conn = winrm_connection(computer, operation_timeout: operation_timeout)
+    # Built before the shell is claimed: the version probe uses the same shell and would deadlock.
+    script = commands.map.with_index do |(command, args), idx|
+      build_pscall(command, _to_json: idx == commands.size - 1 && !skip_json, **args)
+    end.join("\n")
+    out = with_reusable_shell(conn, retryable: retryable) { |run| run_script(run, script) }
 
     return out if skip_json
 
@@ -139,9 +106,7 @@ module Fog::Hyperv::Utils::Winrm
   # @param query [String] a complete WQL query to perform
   # @param _namespace [String] the namespace to perform the call in
   # @return [Hash] the return hash from the WQL query
-  def run_wql(query, _namespace: 'root/virtualization/v2', **where)
-    raise ArgumentError, 'run_wql takes a complete query; WHERE arguments are not supported' if where.any?
-
+  def run_wql(query, _namespace: 'root/virtualization/v2')
     Fog::Logger.debug "WQL; in #{_namespace} >>> #{query}"
     # A transport that answers no xml_fragment answers nil: the callers treat a
     # nil answer as an empty one (an absent row is a confident no, never a crash).
@@ -152,6 +117,24 @@ module Fog::Hyperv::Utils::Winrm
   end
 
   private
+
+  # Runs the script and answers its output, or raises what the script reported.
+  def run_script(run, script)
+    Fog::Logger.debug "PS; >>> \"#{loggable(script, script).split("\n").join("\n\t")}\"" if Fog::Logger[:debug]
+
+    out = run.call(script)
+    if Fog::Logger[:debug]
+      Fog::Logger.debug "PS; <<< OUT=[#{loggable(out.stdout, script).inspect}] " \
+                        "ERR=[#{loggable(out.stderr, script).inspect}] EXIT=[#{out.exitcode}]"
+    end
+
+    is_success = out.exitcode.zero? &&
+                 (!out.stderr.include?('FullyQualifiedErrorId') || run.call('$?').stdout.strip.downcase == 'true')
+    return out if is_success
+
+    shown = LocalExecOutput.new(loggable(out.stdout, script), loggable(out.stderr, script), out.exitcode)
+    raise Fog::Hyperv::Errors::PSError.new(shown, "When executing #{loggable(script, script)}")
+  end
 
   def ps_version
     return @ps_version if @ps_version

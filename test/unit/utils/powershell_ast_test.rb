@@ -136,20 +136,16 @@ class UnitPowershellAstTest < Minitest::Test
                       cluster_role: true, auto_failback: true, start: true
                     )
                   )
-    assert_parses 'ContainedPath.build_file_removal_script',
-                  Fog::Hyperv::Utils::ContainedPath.build_file_removal_script('C:\\VMs\\web1\\web1.vhdx')
     assert_parses 'ContainedPath.build_files_removal_script',
                   Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(
                     ['C:\\VMs\\web1\\a.iso', 'C:\\VMs\\web1\\b.iso']
                   )
-    assert_parses 'ClusterRole.build_removal_script',
-                  Fog::Hyperv::Utils::ClusterRole.build_removal_script('1c51c4ee-df90-4cee-a9f7-218888711248')
+    assert_parses 'ClusterRole.build_role_removal_body',
+                  Fog::Hyperv::Utils::ClusterRole.build_role_removal_body('1c51c4ee-df90-4cee-a9f7-218888711248')
     assert_parses 'ClusterRoleFailback.build_failback_script',
                   Fog::Hyperv::Utils::ClusterRoleFailback.build_failback_script(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', enabled: true
                   )
-    assert_parses 'ClusterRole.build_node_identity_guard',
-                  Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard('hv01.example.com')
 
     # The convert compound and the media dance in their hostile forms: the
     # quote and the $(...) inside the arguments are the point, and the

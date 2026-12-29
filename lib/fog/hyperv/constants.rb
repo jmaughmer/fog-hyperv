@@ -7,8 +7,8 @@ module Fog::Hyperv
   # Canonical whole-string GUID identity shape (anchored, version-free).
   GUID_SHAPE = /\A#{GUID}\z/
 
-  # All-zero VMId returned for management-OS adapters.
-  MANAGEMENT_OS_VM_ID = '00000000-0000-0000-0000-000000000000'
+  # The machine id of a management-OS adapter. As a filter it matches every cluster group.
+  EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
 
   # General enum for on/off toggles as used by Hyper-V
   #

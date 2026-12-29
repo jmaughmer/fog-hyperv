@@ -2,7 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter, and the changes splat mirrors the verb's
+    # rubocop:disable Metrics/ParameterLists -- one per setting
     # Updates named SCVMM VM settings in one call and returns the mapped row.
     # Dynamic memory, HA and preferred owners refuse unless the VM is Off.
     # @return [Hash] the mapped VM row after the edit

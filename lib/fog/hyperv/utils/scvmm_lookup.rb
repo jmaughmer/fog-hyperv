@@ -60,22 +60,15 @@ module Fog::Hyperv::Utils::Scvmm
     end
 
     # Resolves $fogVM or emits FOG_SCVMM_NOT_FOUND and returns.
-    def require_vm_snippet(id:, scvmm_id: nil, label: 'virtual machine')
+    def require_vm_snippet(id:, scvmm_id: nil)
       ref = id.to_s.strip.empty? ? scvmm_id : id
       <<~PS
         #{vm_lookup_snippet(id: id, scvmm_id: scvmm_id)}
         if ($null -eq $fogVM) {
-          #{not_found_sentinel(label, ref)}
+          #{not_found_sentinel('virtual machine', ref)}
           return
         }
       PS
-    end
-
-    # The adapter resolved INSIDE the already-resolved VM, with the same miss
-    # sentinel: the child's identity never dangles into a nil-dereference.
-    def require_adapter_snippet(id:, label: 'virtual network adapter')
-      require_object_snippet(cmdlet: 'Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer',
-                             var: 'fogNic', ref: id, label: label)
     end
 
     # Get-SCIPAddress takes -IPAddress or -GrantToObjectID, never both. Finds
@@ -146,21 +139,19 @@ module Fog::Hyperv::Utils::Scvmm
 
     # One resolution block per ref that is present (the template-resolution
     # pattern + the miss sentinel), composed ahead of the verb.
-    def nic_object_resolutions(refs, seen: nil)
+    def nic_object_resolutions(refs, seen:)
       refs.filter_map do |key, ref|
         spec = NIC_OBJECT_REFS[key]
         next if spec.nil? || ref.to_s.strip.empty?
 
         cmdlet, var, label = spec
         # Each distinct ref is looked up once and keeps its own variable.
-        if seen
-          pair = [cmdlet, ref.to_s]
-          next if seen.key?(pair)
+        pair = [cmdlet, ref.to_s]
+        next if seen.key?(pair)
 
-          taken = seen.keys.count { |seen_cmdlet, _ref| seen_cmdlet == cmdlet }
-          var = "#{var}#{taken + 1}" if taken.positive?
-          seen[pair] = var
-        end
+        taken = seen.keys.count { |seen_cmdlet, _ref| seen_cmdlet == cmdlet }
+        var = "#{var}#{taken + 1}" if taken.positive?
+        seen[pair] = var
         quoted = Fog::Hyperv::Utils::PsQuote.quote(ref.to_s)
         require_object_snippet(cmdlet: "#{cmdlet} -VMMServer $script:FogVmmServer",
                                var: var, ref: ref, label: label,
@@ -173,16 +164,9 @@ module Fog::Hyperv::Utils::Scvmm
       "$#{seen.fetch([NIC_OBJECT_REFS.fetch(key).first, ref.to_s])}"
     end
 
-    # Builds shared adapter parameter fragments (resolved variables for fabric refs, literals for MAC/VLAN).
-    def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_switch: nil, # rubocop:disable Metrics/ParameterLists
-                        logical_network: nil, port_classification: nil, vlans_enabled: nil, vlan_id: nil,
-                        mac_address: nil, mac_address_type: nil)
+    # The VLAN and MAC parameters of an adapter.
+    def nic_param_parts(vlans_enabled: nil, vlan_id: nil, mac_address: nil, mac_address_type: nil)
       parts = []
-      parts << '-VMNetwork $fogNicNetwork' unless vm_network.to_s.strip.empty?
-      parts << '-VMSubnet $fogNicSubnet' unless vm_subnet.to_s.strip.empty?
-      parts << '-LogicalSwitch $fogNicSwitch' unless logical_switch.to_s.strip.empty?
-      parts << '-LogicalNetwork $fogNicLnd' unless logical_network.to_s.strip.empty?
-      parts << '-PortClassification $fogNicPort' unless port_classification.to_s.strip.empty?
       unless vlans_enabled.nil?
         flag = strict_bool(vlans_enabled, 'vlans_enabled')
         parts << (flag ? '-VLanEnabled $true' : '-VLanEnabled $false')

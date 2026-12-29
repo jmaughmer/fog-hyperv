@@ -14,7 +14,7 @@ require 'fog/hyperv/compute/requests/attach_vm_boot_dvd'
 #
 #   one batched call carrying drive find/add, media set, optional Secure Boot
 #   template (guard first: a refused attach has changed nothing), and the
-#   reorder with set_vm_boot_order's read-back/restore contract;
+#   reorder, which is read back and restored when it does not match;
 #
 #   promotion by device Id on the UEFI side (entry moved when present, fresh
 #   device placed when the order lacks it) and CD-token promotion on the

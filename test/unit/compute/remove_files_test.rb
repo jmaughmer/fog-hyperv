@@ -8,8 +8,7 @@ require 'fog/hyperv/compute/requests/remove_files'
 
 # A caller sweeping the bootdisk store (a machine's teardown, then the janitor
 # over every machine's ISO) would otherwise pay one round trip per file and
-# stop at the first already-gone path. remove_files lifts remove_file's
-# contract to a batch: ONE script loops over every quoted path and prints one
+# stop at the first already-gone path. ONE script loops over every quoted path and prints one
 # JSON array of { path, removed, error } rows, so a sweep of a hundred files is
 # one round trip whose verdict is per file — removed=true deleted something,
 # removed=false with a blank error found nothing to delete, a non-blank error
@@ -170,11 +169,31 @@ class UnitRemoveFilesTest < Minitest::Test
                  'a script that died on entry seven would leave one to six already deleted'
   end
 
-  def test_a_blank_root_raises_before_any_wire_call
-    assert_raises Fog::Hyperv::Errors::InvalidDestructivePath do
-      @client.remove_files(targets: [{ path: "#{ROOT}\\a.iso", root: '' }])
+  def test_every_path_and_root_that_is_not_one_literal_location_is_refused
+    [
+      ["#{ROOT}\\a.iso", nil], ["#{ROOT}\\a.iso", ''], ["#{ROOT}\\a.iso", '   '],
+      ['C:\VMs\bootdisk\a.iso', 'bootdisk'], ['C:\VMs\bootdisk\a.iso', 'C:\VMs\*'],
+      ["#{ROOT}\\a.iso", "#{ROOT}\\.."],
+      # Starts with the text of the root, but is another folder.
+      ["#{ROOT}-old\\a.iso", ROOT],
+      ["#{ROOT}\\a?.iso", ROOT], ["#{ROOT}\\web[12].iso", ROOT],
+      *['`', ';', '|', '<', '>', '"', "\n"].map { |character| ["#{ROOT}\\a#{character}b.iso", ROOT] },
+      ['', ROOT], ['   ', ROOT], [['C:\a.iso'], ROOT], [nil, ROOT]
+    ].each do |path, root|
+      assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath, [path, root].inspect) do
+        @client.remove_files(targets: [{ path: path, root: root }])
+      end
     end
     assert_empty @client.list_calls
+  end
+
+  def test_a_volume_a_share_and_the_root_itself_are_valid_locations
+    [["#{ROOT}\\a.iso", "#{ROOT}\\"], ['C:\foreman-bootdisk\a.iso', 'C:\\'], [ROOT, ROOT],
+     ['C:\ClusterStorage\Volume1\store\a.iso', 'C:\ClusterStorage\Volume1']].each do |path, root|
+      @client.remove_files(targets: [{ path: path, root: root }])
+
+      assert_includes @client.list_calls.last.first.first.first, "'#{path}'"
+    end
   end
 
   def test_a_name_carrying_a_single_quote_is_quoted_not_refused

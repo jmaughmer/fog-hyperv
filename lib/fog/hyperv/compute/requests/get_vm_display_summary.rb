@@ -2,8 +2,6 @@
 
 class Fog::Hyperv::Compute
   class Real
-    require 'fog/hyperv/utils/cluster_capacity'
-
     #   get_vm_display_summary(vm_id: '1c51c4ee-...', computer_name: 'node2')
     # Reads firmware, network adapters, hard drives, their VHDs, each adapter's
     # VLAN setting, and the Gen 2 security row in one shell. A failed section is nil, a missing
@@ -15,23 +13,15 @@ class Fog::Hyperv::Compute
       script = Fog::Hyperv::Utils::DisplaySummary.build_script(
         vm_id: vm_id,
         firmware_command: bios ? 'Get-VMBios' : 'Get-VMFirmware',
-        firmware_fields: projection_fields(bios ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware),
-        adapter_fields: projection_fields(Fog::Hyperv::Compute::NetworkAdapter),
-        drive_fields: projection_fields(Fog::Hyperv::Compute::HardDrive),
-        vhd_fields: projection_fields(Fog::Hyperv::Compute::Vhd),
-        vlan_fields: projection_fields(Fog::Hyperv::Compute::NetworkAdapterVlan),
-        security_fields: projection_fields(Fog::Hyperv::Compute::Security)
+        firmware_fields: (bios ? Fog::Hyperv::Compute::Bios : Fog::Hyperv::Compute::Firmware).wire_attributes,
+        adapter_fields: Fog::Hyperv::Compute::NetworkAdapter.wire_attributes,
+        drive_fields: Fog::Hyperv::Compute::HardDrive.wire_attributes,
+        vhd_fields: Fog::Hyperv::Compute::Vhd.wire_attributes,
+        vlan_fields: Fog::Hyperv::Compute::NetworkAdapterVlan.wire_attributes,
+        security_fields: Fog::Hyperv::Compute::Security.wire_attributes
       )
       out = run_cmd script, _skip_json: true, _target_computer: computer_name
       Fog::Hyperv::Utils::DisplaySummary.decode(out)
-    end
-
-    private
-
-    # Field lists matching the lazy per-attribute reads, minus the non-wire
-    # knobs — a name that is not a host property must never ride a projection.
-    def projection_fields(klass)
-      klass.wire_attributes
     end
   end
 end

@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/cluster_capacity'
 require 'fog/hyperv/utils/ps_quote'
 
@@ -12,24 +11,11 @@ module Fog
       module ClusterRole
         module_function
 
-        # All-zero GUID, assembled so no source line looks like a real machine id.
-        EMPTY_GUID = ('0' * 32).insert(8, '-').insert(13, '-').insert(18, '-').insert(23, '-').freeze
-
         # Chars banned from values interpolated into a quoted PowerShell string.
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/
 
-        # Hostname shape a node-identity guard accepts; must match $env:COMPUTERNAME.
-        NODE_NAME_SHAPE = /\A[A-Za-z0-9][A-Za-z0-9._-]{0,252}\z/
-
-        # Longest NETBIOS name; a node's $env:COMPUTERNAME is its truncated form.
-        NETBIOS_MAX_LENGTH = 15
-
         # Lower-cased FullyQualifiedErrorId prefixes meaning "your filter matched nothing".
         NOT_FOUND_PREFIXES = %w[psargument clusterobjectnotfound].freeze
-
-        def blank_node?(value)
-          value.nil? || value.to_s.strip.empty? || (value.is_a?(Array) && value.empty?)
-        end
 
         # True when a FullyQualifiedErrorId names a recognised "nothing matched" state; else unknown.
         def not_found_fqe?(fully_qualified_error_id)
@@ -78,7 +64,7 @@ module Fog
                   "and got something else (#{id.length} characters)"
           end
 
-          if id.casecmp(EMPTY_GUID).zero?
+          if id.casecmp(Fog::Hyperv::EMPTY_GUID).zero?
             raise Fog::Hyperv::Errors::InvalidRoleIdentifier,
                   "#{request} refuses the all-zero GUID: PowerShell binds it as no filter at all, and " \
                   'Get-ClusterGroup -VMId then answers with every group on the cluster'
@@ -104,42 +90,6 @@ module Fog
           end
 
           name
-        end
-
-        # Node-identity guard: one line refusing to run except on the named node. Each candidate
-        # passes NODE_NAME_SHAPE and matches alongside its NETBIOS truncation.
-        def build_node_identity_guard(expected_node)
-          candidates = Array(expected_node).flat_map do |candidate|
-            name = candidate.to_s.strip
-            unless name.match?(NODE_NAME_SHAPE)
-              raise ArgumentError,
-                    "expected_node must be a hostname matching #{NODE_NAME_SHAPE.inspect}; " \
-                    "#{candidate.inspect} cannot name a cluster node"
-            end
-
-            lowered = name.downcase
-            # $env:COMPUTERNAME is never an IP: an address candidate is a wrong
-            # kind of name, not a hostname to truncate.
-            if Fog::Hyperv::Utils::HostInput.ip_literal?(lowered)
-              raise ArgumentError,
-                    "expected_node must be a hostname, not an IP address: #{candidate.inspect} " \
-                    'cannot name a cluster node ($env:COMPUTERNAME is never an IP)'
-            end
-
-            # An FQDN matches under its full form AND its short label: a node's
-            # COMPUTERNAME is the label, never the dotted form.
-            short = lowered.split('.').first
-            [lowered, short, short[0, NETBIOS_MAX_LENGTH]]
-          end
-          candidates = candidates.uniq
-
-          if candidates.empty?
-            raise ArgumentError,
-                  'expected_node is empty: the node-identity guard needs at least one hostname to accept'
-          end
-
-          quoted = candidates.map { |name| Fog::Hyperv::Utils::PsQuote.quote(name) }.join(', ')
-          "if ($env:COMPUTERNAME -notin @(#{quoted})) { throw \"fog_hyperv node identity mismatch: $env:COMPUTERNAME\" }"
         end
 
         # Resolve a group's machine id; direct VmID is NULL on real VM-role groups, so
@@ -246,21 +196,10 @@ module Fog
           SCRIPT
         end
 
-        # Build the role-removal shell: resolves the group from the GUID, asserts one VM role with
-        # matching id, removes it, and proves the removal by the read-back's miss (either spelling).
-        def build_removal_script(vm_id)
-          <<~SCRIPT
-            & {
-              $WarningPreference = 'SilentlyContinue'
-              #{VM_ID_HELPER}
-              #{build_role_removal_body(vm_id)}
-            }
-          SCRIPT
-        end
-
-        # The removal body on its own: the fused teardown interpolates it after
-        # the VM_ID_HELPER so a clustered destroy runs role removal + unregister
-        # + disks + folder in ONE shell (its guards are the request's own).
+        # Removes the role of the machine, for the teardown script, which also holds VM_ID_HELPER.
+        # Checks that one VM role has this machine id, removes it, and reads it back to prove that
+        # it is gone. -Name would read a name with brackets as a wildcard, so the group is passed
+        # itself.
         def build_role_removal_body(vm_id)
           vm_id = validate_role_identifier!(vm_id, __method__)
 

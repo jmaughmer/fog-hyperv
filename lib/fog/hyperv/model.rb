@@ -141,17 +141,12 @@ module Fog::Hyperv
 
     # Has any of the listed attributes been modified
     # @param attrs [Symbol] the attributes to check for modification
-    # @param all [Boolean] check if all listed attributes have changed, instead of any
-    # @return [Boolean] are any/all of the listed attributes modified
-    def changed?(*attrs, all: false)
+    # @return [Boolean] is any of the listed attributes modified
+    def changed?(*attrs)
       return false unless old
 
       changed = dirty
-      if all
-        attrs.all? { |attr| changed.include? attr }
-      else
-        attrs.any? { |attr| changed.include? attr }
-      end
+      attrs.any? { |attr| changed.include? attr }
     end
 
     # Return the modified value of the given attribute - if any

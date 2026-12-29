@@ -44,7 +44,6 @@ class UnitRequestRegistrationTest < Minitest::Test
     new_scvmm_vm
     new_vm_compound
     refresh_scvmm_vm
-    remove_file
     remove_files
     remove_scvmm_vm
     remove_scvmm_vm_checkpoint

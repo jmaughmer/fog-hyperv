@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 class Fog::Hyperv::Compute
   class Real
     # Removes one checkpoint by id. An unknown id answers NOT_FOUND and changes nothing. Never

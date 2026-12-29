@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 module Fog
   module Hyperv
     module Utils

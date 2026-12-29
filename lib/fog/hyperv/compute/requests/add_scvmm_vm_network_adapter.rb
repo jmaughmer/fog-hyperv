@@ -2,7 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter
+    # rubocop:disable Metrics/ParameterLists -- one per setting
     # The SCVMM NIC add: New-SCVirtualNetworkAdapter on the probe's VM set,
     # carrying only the named fabric parameters. The pool allocations are the
     # POST-create coupling — Grant-SCMACAddress / Grant-SCIPAddress target an

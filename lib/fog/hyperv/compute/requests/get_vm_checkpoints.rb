@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 class Fog::Hyperv::Compute
   class Real
     # The direct checkpoint list: one machine's snapshots in ONE shell. The

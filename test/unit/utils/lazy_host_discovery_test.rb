@@ -53,7 +53,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@probe_stdout, '', 0)
     end
 
-    def run_wql(query, _namespace: 'root/virtualization/v2', **_where)
+    def run_wql(query, _namespace: 'root/virtualization/v2')
       @cmd_calls << ["WQL:#{query}", _namespace]
       { name: 'HYPERV-HOST' }
     end

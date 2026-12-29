@@ -72,7 +72,6 @@ class UnitDirectRequestsTest < Minitest::Test
     get_vm_network_adapter: [NIC, [VM, READ_NIC]],
     get_vm_network_adapter_vlan: [NIC, [VM, READ_NIC, "Get-VMNetworkAdapterVlan #{ON_NIC}"]],
     get_vm_security: [{ vm_id: VM_ID }, [VM, "Get-VMSecurity #{ON_VM}"]],
-    remove_cluster_virtual_machine_role: [{ id: VM_ID, expected_node: 'node1' }, %w[Get-ClusterGroup Remove-ClusterGroup]],
     remove_vm: [{ id: VM_ID }, [VM, "Remove-VM Force=True #{ON_VM}"]],
     remove_vm_dvd_drive: [{ vm_id: VM_ID, id: DEVICE },
                           [VM, "Get-VMDvdDrive #{ON_VM}", "Remove-VMDvdDrive VMDvdDrive=#{DEVICE}"]],

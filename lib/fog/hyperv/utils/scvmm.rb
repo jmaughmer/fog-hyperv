@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/host_input'
 require 'fog/hyperv/utils/ps_quote'
 
@@ -21,10 +20,7 @@ module Fog::Hyperv::Utils::Scvmm
   MANAGEMENT_MODES = %i[direct scvmm].freeze
   PORT_RANGE = (1..65_535)
 
-  # The compound create's sets that place the machine on a host: the rating
-  # pre-step applies to both, and only these compose -JobGroup children. A
-  # clone's generation comes from its template — -Generation rides the blank set only.
-  HOST_DEPLOYED_SETS = %i[new_vm_from_template new_vm_from_hw_profile].freeze
+  # The creates that name a generation. A clone takes it from its template.
   GENERATION_SETS = %i[new_vm_from_hw_profile].freeze
 
   # The fields every SCVMM script reads. VMId is null until the machine is placed, so such a

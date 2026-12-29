@@ -391,7 +391,7 @@ class UnitFetchUrlToPathTest < Minitest::Test
 
   def test_paths_that_are_not_one_literal_location_are_refused_before_any_call
     # rubocop:disable Minitest/MultipleAssertions
-    # The same refusers remove_file already answers with, reused whole: one
+    # The checks of remove_files: one
     # literal absolute location, no wildcard, no traversal (InvalidDestructivePath
     # is that answer's name in this fork).
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { call_fetch(path: 'relative\\full-host.iso') }

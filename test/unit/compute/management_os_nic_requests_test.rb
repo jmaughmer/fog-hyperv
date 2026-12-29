@@ -23,7 +23,7 @@ require 'fog/hyperv/compute/requests/set_vm_network_adapter_vlan'
 # routes first, and the all-zero GUID is treated as the management marker
 # even when the flag is absent or false.
 class UnitManagementOsNicRequestsTest < Minitest::Test
-  ALL_ZERO = Fog::Hyperv::MANAGEMENT_OS_VM_ID
+  ALL_ZERO = Fog::Hyperv::EMPTY_GUID
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
   NIC_ID = 'E8D4D2A6-3E3F-4C5B-9A78-1F2E3D4C5B6A'
 

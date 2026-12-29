@@ -426,35 +426,20 @@ class UnitScvmmTest < Minitest::Test
     assert_includes snippet, "$_.ID -eq '#{GUID}'"
     assert_includes snippet, 'FOG_SCVMM_NOT_FOUND'
     assert_includes snippet, 'return'
-
-    adapter = Scvmm.require_adapter_snippet(id: 'nic-1')
-
-    assert_includes adapter, 'Get-SCVirtualNetworkAdapter -VM $fogVM'
-    assert_includes adapter, '$fogNic'
   end
 
-  def test_the_nic_parameters_carry_only_the_named_fabric_fields
-    parts = Scvmm.nic_param_parts(vm_network: 'lab-vlan-network', vlans_enabled: false, vlan_id: 100)
+  def test_the_nic_parameters_carry_only_the_named_settings
+    parts = Scvmm.nic_param_parts(vlans_enabled: false, vlan_id: 100)
 
-    # The typed-parameter family: the fabric refs ride the resolution variables.
-    assert_includes parts, '-VMNetwork $fogNicNetwork'
     assert_includes parts, '-VLanEnabled $false'
     assert_includes parts, '-VLanID 100'
-    assert_equal 3, parts.size, 'an unnamed parameter is an absent one, never a nil write'
+    assert_equal 2, parts.size, 'an unnamed parameter is an absent one, never a nil write'
 
     assert_empty Scvmm.nic_param_parts
     assert_includes Scvmm.nic_param_parts(mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static'),
                     "-MACAddress '00-16-D3-CC-00-1A'"
     assert_includes Scvmm.nic_param_parts(mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static'),
                     "-MACAddressType 'Static'"
-  end
-
-  def test_blank_fabric_refs_emit_no_wire_parameters
-    # The resolver skips blank refs; the emitter must skip them the same way —
-    # a blank ref would emit the parameter bound to an unresolved variable.
-    assert_empty Scvmm.nic_param_parts(vm_network: '', vm_subnet: '   ')
-    assert_empty Scvmm.nic_param_parts(logical_network: "\t", port_classification: ' ')
-    assert_empty Scvmm.nic_param_parts(logical_switch: ' ')
   end
 
   # A boolean flag rides as the literal $true/$false or nothing — a truthy
@@ -470,19 +455,11 @@ class UnitScvmmTest < Minitest::Test
     assert_includes Scvmm.nic_param_parts(vlans_enabled: false), '-VLanEnabled $false'
   end
 
-  def test_the_logical_switch_rides_its_own_parameter_apart_from_the_logical_network
-    parts = Scvmm.nic_param_parts(logical_switch: 'lab-switch')
-
-    assert_includes parts, '-LogicalSwitch $fogNicSwitch'
-    refute_includes parts, '-LogicalNetwork $fogNicLnd',
-                    'the logical switch and the logical network are different fabric objects'
-  end
-
   def test_the_adapter_refs_resolve_to_objects_and_a_miss_answers_the_sentinel
-    assert_empty Scvmm.nic_object_resolutions({ vm_network: nil, port_classification: '' })
+    assert_empty Scvmm.nic_object_resolutions({ vm_network: nil, port_classification: '' }, seen: {})
 
     resolutions = Scvmm.nic_object_resolutions({ vm_network: 'lab-vlan-network',
-                                                 ipv4_address_pool: 'lab-v4-pool' })
+                                                 ipv4_address_pool: 'lab-v4-pool' }, seen: {})
 
     assert_includes resolutions, '$fogNicNetwork = Get-SCVMNetwork -VMMServer $script:FogVmmServer'
     assert_includes resolutions, "$_.Id -eq 'lab-vlan-network' -or $_.Name -eq 'lab-vlan-network'"

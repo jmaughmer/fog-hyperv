@@ -7,8 +7,6 @@ module Fog
     module Utils
       # Adapts the transport to the execution collaborator.
       module WinrmShell
-        SHELL_SETTINGS = WinrmExecution::SHELL_SETTINGS
-
         def close
           @winrm_execution.close
         end

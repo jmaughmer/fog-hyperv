@@ -63,13 +63,8 @@ class UnitConnectionTest < Minitest::Test
     assert_equal ['root/mscluster'], namespaces
   end
 
-  # The WHERE-builder is gone: a caller that still hands over filter arguments
-  # gets the error rather than silently-ignored filters
   def test_run_wql_refuses_where_arguments
-    error = assert_raises(ArgumentError) do
-      @client.run_wql('SELECT * FROM Msvm_ComputerSystem', name: 'x')
-    end
-    assert_includes error.message, 'complete query'
+    assert_raises(ArgumentError) { @client.run_wql('SELECT * FROM Msvm_ComputerSystem', name: 'x') }
   end
 
   # ---------------------------------------------------------------- other machines

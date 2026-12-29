@@ -6,7 +6,7 @@ class Fog::Hyperv::Compute
     # -JobGroup. The create runs asynchronously and answers at once; the caller waits for the
     # job. The script must not read the job itself: that ends the PowerShell process.
     # @return [Hash] vm (mapped row; :id falls back to the SCVMM ID while unplaced), job (Id alone or nil), completed (always false)
-    # rubocop:disable-next Metrics/ParameterLists -- the wire contract names every parameter
+    # rubocop:disable-next Metrics/ParameterLists -- one per setting
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
                      vm_template: nil, hardware_profile: nil, guest_os_profile: nil, computer_name: nil,
                      generation: nil, secure_boot_template: nil, secure_boot_enabled: nil, tpm_enabled: nil,
