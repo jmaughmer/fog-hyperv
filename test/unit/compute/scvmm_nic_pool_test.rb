@@ -92,8 +92,24 @@ class UnitScvmmNicPoolTest < Minitest::Test
     @client.add_scvmm_vm_network_adapter(id: VM_ID, mac_address: '00-16-D3-CC-00-1A', mac_address_type: 'Static')
     script = last_script
 
-    assert_includes script, "-MACAddress '00-16-D3-CC-00-1A'"
+    assert_includes script, "-MACAddress '00:16:d3:cc:00:1a'"
     assert_includes script, "-MACAddressType 'Static'"
+  end
+
+  def test_a_plain_mac_address_is_written_static_in_colon_form
+    answer(adapter_json)
+
+    @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID, mac_address: '0016D3CC001A')
+
+    assert_includes last_script, "-MACAddress '00:16:d3:cc:00:1a' -MACAddressType 'Static'"
+  end
+
+  def test_a_malformed_mac_address_is_refused_without_a_call
+    assert_raises(ArgumentError) do
+      @client.set_scvmm_vm_network_adapter(id: VM_ID, network_adapter_id: NIC_ID, mac_address: 'xyz')
+    end
+    assert_raises(ArgumentError) { @client.add_scvmm_vm_network_adapter(id: VM_ID, mac_address: 'xyz') }
+    assert_empty @client.recorded_shells
   end
 
   def test_the_set_resolves_the_adapter_then_re_reads_the_answered_row

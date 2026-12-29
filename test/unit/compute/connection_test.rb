@@ -193,6 +193,15 @@ class UnitConnectionTest < Minitest::Test
     assert_equal 'st3ng', opts[:key_pass]
   end
 
+  def test_a_client_certificate_needs_an_https_endpoint
+    error = assert_raises(ArgumentError) do
+      opts_for 'http://hyperv.example:5985/wsman', hyperv_client_cert: '/etc/pki/foreman.crt'
+    end
+
+    assert_includes error.message, 'hyperv_client_cert'
+    assert_includes error.message, 'hyperv_endpoint'
+  end
+
   # The transports that do not speak NTLM become the default when named, which
   # is what lets a deployment stop depending on a deprecated protocol without
   # having to know the transport names to do it

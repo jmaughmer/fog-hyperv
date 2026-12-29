@@ -18,6 +18,7 @@ class Fog::Hyperv::Compute
       else
         requires_one options, :path, :disk_number unless options[:vm_id]
         options.delete :vm_id if options[:path] || options[:disk_number]
+        options[:path] = Fog::Hyperv::Utils::PsQuote.literal_path(options[:path]) if options[:path]
 
         run_cmd 'Get-VHD', _target_computer: computer_name, **options
       end

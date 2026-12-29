@@ -97,6 +97,8 @@ module Fog::Hyperv
       # rubocop:disable-next Metrics/MethodLength
       def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
         @connections = {}
+        # A Monitor, because the probe comes back to it through its own connection.
+        @host_discovery_lock = Monitor.new
         initialize_winrm_execution
         # The endpoint's self-reported names, kept from connect (see local_host_names); always a matchable list.
         @local_host_names = [].freeze
@@ -128,6 +130,11 @@ module Fog::Hyperv
         @hyperv_service = options[:hyperv_service]
         @hyperv_ca_trust_path = options[:hyperv_ca_trust_path]
         @hyperv_client_cert = options[:hyperv_client_cert]
+        # The WinRM library would drop the certificate without a word and use Negotiate.
+        if @hyperv_client_cert && !URI.parse(@hyperv_endpoint).scheme.casecmp('https').zero?
+          raise ArgumentError, 'hyperv_client_cert needs an https address in hyperv_endpoint, ' \
+                               "and got #{@hyperv_endpoint.inspect}"
+        end
         @hyperv_client_key = options[:hyperv_client_key]
         @hyperv_key_pass = options[:hyperv_key_pass]
 

@@ -90,7 +90,7 @@ below cannot be had, not as the default.
   are registered under; `hyperv_service:` overrides it for a listener published
   otherwise.
 * `hyperv_client_cert:`/`hyperv_client_key:` (with `hyperv_key_pass:` for an
-  encrypted key) authenticate by certificate over `https`, for listeners set up
+  encrypted key) authenticate by certificate over `https` (an `http` endpoint is refused), for listeners set up
   with `Negotiate`/`Client` certificate authentication. This is the NTLM-free
   option for a workgroup host with no domain to Kerberos against.
 * `hyperv_transport:` overrides the choice: `'negotiate'`, `'kerberos'` or
@@ -104,7 +104,9 @@ self-signed listener — worth knowing that an unverified `https` endpoint
 encrypts the conversation without ever saying who is at the other end, which
 over any routed path is encryption that buys nothing; the WinRM service's own
 certificate management (AD CS auto-enrolment, `winrm quickconfig` over HTTPS)
-or `ca_trust_path` are the answers to why you might want it off.
+or `ca_trust_path` are the answers to why you might want it off. Kerberos
+connections do not use `hyperv_ca_trust_path`: there the CA must be in the system's
+trust store.
 
 ```ruby
 compute = Fog::Compute.new(

@@ -18,26 +18,23 @@ class Fog::Hyperv::Compute
     public
 
     def scvmm_destroy
-      service.remove_scvmm_vm(id: id, scvmm_id: scvmm_id)
+      service.remove_scvmm_vm(id: machine_id, scvmm_id: scvmm_id)
       true
     end
 
     # The SCVMM-mode reload: merges the machine's current row over the model.
     def scvmm_reload
       reset_display_summary!
-      merge_attributes(service.get_scvmm_vm(id: id, scvmm_id: scvmm_id))
+      merge_attributes(service.get_scvmm_vm(id: machine_id, scvmm_id: scvmm_id))
       self
     end
 
     # Hydrates the VM and its collections from one display summary read (fails open).
     def scvmm_load_display_summary!
-      # The unplaced window resolves through the SCVMM ID — the stored
-      # machine's VMId is null until placement.
-      wire_id = id.to_s.strip.empty? ? scvmm_id : id
-      return false if wire_id.to_s.strip.empty?
+      return false if machine_id.to_s.strip.empty?
 
       fetch = lambda do
-        service.get_scvmm_vm_display_summary(id: wire_id, scvmm_id: scvmm_id)
+        service.get_scvmm_vm_display_summary(id: machine_id, scvmm_id: scvmm_id)
       rescue StandardError => e
         logger.debug "the SCVMM display summary read failed open: #{e.class}: #{e.message}"
         nil

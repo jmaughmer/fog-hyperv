@@ -76,8 +76,9 @@ class Fog::Hyperv::Compute
         port_classification: port_classification_id,
         vlans_enabled: vlan_enabled,
         vlan_id: vlan_id,
-        mac_address: mac_address,
-        mac_address_type: mac_address_type
+        mac_address: (mac_address unless mac_address == NetworkAdapter::NIC_FALLBACK_MAC),
+        mac_address_type: mac_address_type,
+        scvmm_id: vm_scvmm_id
       )
       merge_attributes(row)
       self
@@ -90,7 +91,7 @@ class Fog::Hyperv::Compute
       changes = scvmm_dirty_changes
       return self if changes.empty?
 
-      row = service.set_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id, **changes)
+      row = service.set_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id, scvmm_id: vm_scvmm_id, **changes)
       merge_attributes(row)
     end
 
@@ -103,7 +104,7 @@ class Fog::Hyperv::Compute
       changes[:port_classification] = port_classification_id if changed?(:port_classification_id)
       changes[:vlans_enabled] = vlan_enabled if changed?(:vlan_enabled)
       changes[:vlan_id] = vlan_id if changed?(:vlan_id)
-      changes[:mac_address] = mac_address if changed?(:mac_address) && mac_address != NIC_FALLBACK_MAC
+      changes[:mac_address] = mac_address if changed?(:mac_address) && mac_address != NetworkAdapter::NIC_FALLBACK_MAC
       changes[:mac_address_type] = mac_address_type if changed?(:mac_address_type)
       changes
     end
@@ -115,7 +116,7 @@ class Fog::Hyperv::Compute
       return self if vm_id.to_s.strip.empty?
 
       reply = begin
-        service.get_scvmm_vm_display_summary(id: vm_id)
+        service.get_scvmm_vm_display_summary(id: vm_id, scvmm_id: vm_scvmm_id)
       rescue StandardError
         nil
       end
@@ -126,6 +127,11 @@ class Fog::Hyperv::Compute
       end
       merge_attributes(row) if row
       self
+    end
+
+    # The SCVMM id of the machine, when it is known. With it SCVMM does not read every machine.
+    def vm_scvmm_id
+      @vm&.scvmm_id
     end
   end
 end

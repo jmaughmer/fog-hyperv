@@ -18,67 +18,56 @@ module Fog
 
         private
 
-        # A reentrant lock: connection() may call connect(), and discovery may
-        # re-enter this module on the same client. The registry itself is only
-        # touched inside this lock; blocking network work stays outside it.
+        # Guards the tables of connections. It is a Monitor, because connect takes it again. Nothing
+        # inside it uses the network.
         def connection_registry_mutex
           @connection_registry_mutex ||= Monitor.new
         end
 
         def connection(host)
-          # A Monitor, not a Mutex: discovery and connect() re-enter this
-          # module on the same client while the registry is being built.
-          connection_registry_mutex.synchronize { connection_unlocked(host) }
+          host = '.' if host.to_s.strip.empty?
+          known = connection_registry_mutex.synchronize { registered_connection(host) }
+          return known if known
+
+          endpoint = %w[. localhost].include?(host) ? @hyperv_endpoint : allowed_endpoint(host)
+          connection_registry_mutex.synchronize do
+            # Discovery, or another thread, can have added it in the meantime.
+            registered_connection(host) || connection_to(endpoint, host) || connect(endpoint)
+          end
         end
 
-        def connection_unlocked(host)
-          # The endpoint's lazy self-report must precede the set check.
-          ensure_host_discovered! unless host.nil? || host.to_s.strip.empty? || %w[. localhost].include?(host.to_s.strip)
-
-          if host.nil? || host.to_s.strip.empty?
-            host = '.'
-          elsif !%w[. localhost].include?(host.to_s.strip) &&
-                (!Fog::Hyperv::Utils::HostInput.valid_host_input?(host) || !endpoint_in_endpoint_set?(host))
-            refuse_unknown_host!(host)
+        def registered_connection(host)
+          wanted = host.to_s.downcase
+          found = @connections.find do |c_host, c_connection|
+            host_matches?(wanted, c_host.to_s.downcase) ||
+              host_matches?(wanted, URI(connection_endpoint(c_connection).to_s).host.to_s.downcase)
           end
+          @connections[host] ||= found.last if found
+        end
 
-          existing = @connections.find do |c_host, c_connection|
-            host_matches?(host.downcase, c_host.to_s.downcase) ||
-              host_matches?(host.downcase, URI(connection_endpoint(c_connection).to_s).host.to_s.downcase)
-          end
+        def connection_to(endpoint, host)
+          found = @connections.values.find { |candidate| connection_endpoint(candidate) == endpoint }
+          @connections[host] ||= found if found
+        end
 
-          if existing
-            @connections[host] = existing.last unless @connections.key? host
-            return existing.last
-          end
+        # The endpoint of a host that belongs to this client; any other host is refused. May ask the
+        # endpoint for its names and for the nodes of its cluster.
+        def allowed_endpoint(host)
+          ensure_host_discovered!
+          known = Fog::Hyperv::Utils::HostInput.valid_host_input?(host) && endpoint_in_endpoint_set?(host)
+          refuse_unknown_host!(host) unless known
 
-          if %w[. localhost].include? host
-            endpoint = @hyperv_endpoint
-          else
-            # The endpoint's own host rule — the same one validate_endpoint!
-            # applies: a bracketed IPv6 literal carries its own certificate identity.
-            bracketed_ip = host.start_with?('[') && host.end_with?(']')
-            unless host.include?('.') || bracketed_ip
-              scheme = @hyperv_endpoint.nil? ? 'http' : URI.parse(@hyperv_endpoint).scheme.to_s
-              if scheme.casecmp('https').zero? && @hyperv_ssl_verify
-                raise Fog::Hyperv::Errors::InvalidHostInput,
-                      "connection refuses #{host.inspect} on a TLS endpoint: an unqualified name carries no " \
-                      'certificate subject and no Kerberos service principal that means what it says'
-              end
+          # The rule of validate_endpoint!: a bracketed IPv6 address has a certificate of its own.
+          bracketed_ip = host.start_with?('[') && host.end_with?(']')
+          unless host.include?('.') || bracketed_ip
+            scheme = @hyperv_endpoint.nil? ? 'http' : URI.parse(@hyperv_endpoint).scheme.to_s
+            if scheme.casecmp('https').zero? && @hyperv_ssl_verify
+              raise Fog::Hyperv::Errors::InvalidHostInput,
+                    "connection refuses #{host.inspect} on a TLS endpoint: an unqualified name carries no " \
+                    'certificate subject and no Kerberos service principal that means what it says'
             end
-            endpoint = endpoint_for(host)
           end
-
-          existing = @connections.find do |_, c_connection|
-            connection_endpoint(c_connection) == endpoint
-          end
-
-          if existing
-            @connections[host] = existing.last unless @connections.key? host
-            return existing.last
-          end
-
-          connect(endpoint)
+          endpoint_for(host)
         end
 
         # Builds the WinRM endpoint another machine answers on.

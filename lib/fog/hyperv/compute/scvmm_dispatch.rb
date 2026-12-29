@@ -35,8 +35,8 @@ class Fog::Hyperv::Compute
       restart_scvmm_vm(id: id, scvmm_id: scvmm_id, **(type == :Reboot ? { graceful: true } : {}))
     end
 
-    def remove_vm_network_adapter(vm_id:, id:, **)
-      remove_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id)
+    def remove_vm_network_adapter(vm_id:, id:, scvmm_id: nil, **)
+      remove_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id, scvmm_id: scvmm_id)
     end
   end
 end

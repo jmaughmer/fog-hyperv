@@ -42,6 +42,13 @@ class UnitVhdsGetTest < Minitest::Test
     refute options.key?(:path), 'the nil path placeholder never reaches the wire either'
   end
 
+  # Get-VHD -Path reads [1] as a wildcard, so the path is escaped.
+  def test_a_path_with_brackets_is_read_literally
+    @client.get_vhd(path: 'C:\VMs\data[1].vhdx')
+
+    assert_equal 'C:\VMs\data`[1`].vhdx', @client.recorded_shells.first[2][:path]
+  end
+
   def test_a_standalone_guid_lookup_refuses_clearly_rather_than_searching_bare
     vhds = Fog::Hyperv::Compute::Vhds.new(service: @client)
 

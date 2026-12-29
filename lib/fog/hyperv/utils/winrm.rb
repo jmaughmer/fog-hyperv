@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'fog/hyperv/utils/ps_quote'
-require 'fog/hyperv/utils/shared_cache'
 require 'fog/hyperv/utils/winrm_connection'
 require 'fog/hyperv/utils/winrm_identity'
 require 'fog/hyperv/utils/winrm_shell'
@@ -9,7 +8,6 @@ require 'digest'
 
 # WinRM helper methods
 module Fog::Hyperv::Utils::Winrm
-  include Fog::Hyperv::Utils::SharedCache
   include Fog::Hyperv::Utils::WinrmConnection
   include Fog::Hyperv::Utils::WinrmIdentity
   include Fog::Hyperv::Utils::WinrmShell
@@ -199,7 +197,7 @@ module Fog::Hyperv::Utils::Winrm
       return true if host_matches?(wanted, endpoint_host)
     end
 
-    @connections.each do |c_host, c_connection|
+    connection_registry_mutex.synchronize { @connections.to_a }.each do |c_host, c_connection|
       next if c_host.nil?
       return true if host_matches?(wanted, c_host.to_s.downcase)
 

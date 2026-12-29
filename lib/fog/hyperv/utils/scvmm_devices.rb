@@ -175,10 +175,10 @@ module Fog::Hyperv::Utils::ScvmmDevices
       mac = blank?(row[:mac_address]) ? nil : row[:mac_address]
       raise ArgumentError, 'an adapter takes a mac_address or a mac_address_pool, not both' if mac && !blank?(row[:mac_address_pool])
 
-      mac &&= Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address') if compound
+      mac &&= Fog::Hyperv::Utils::ScvmmMac.normalize_mac(mac, 'network adapter mac_address')
       range = compound ? Fog::Hyperv::Utils::ScvmmMac::VLAN_RANGE : Fog::Hyperv::Utils::ScvmmMac::SINGLE_NIC_VLAN_RANGE
       row.merge(mac_address: mac, vlan_id: Fog::Hyperv::Utils::ScvmmMac.scvmm_vlan_id(row[:vlan_id], range),
-                mac_address_type: compound && mac ? 'Static' : row[:mac_address_type],
+                mac_address_type: mac && (compound || blank?(row[:mac_address_type])) ? 'Static' : row[:mac_address_type],
                 capture: !compound && row[:action] == 'set', single: !compound,
                 revoke_ip_addresses: Array(row[:revoke_ip_addresses]).map(&:to_s).reject { |address| blank?(address) })
     end

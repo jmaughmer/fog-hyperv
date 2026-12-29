@@ -12,7 +12,7 @@ module Fog
         # @note if the VM has VHDs, make sure to remove them first to not leave the VM data remaining on disk
         # @note underlying will remove the +full+ path of the VM, make sure this is what you want before using it
         def destroy(underlying: false)
-          requires :id
+          require_machine_id
           requires :path if underlying
           # SCVMM removes machines through VMM rather than direct folder proofs.
           return scvmm_destroy if service.scvmm?

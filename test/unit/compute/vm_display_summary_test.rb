@@ -50,7 +50,8 @@ class UnitVmDisplaySummaryTest < Minitest::Test
     assert_includes script, 'Get-VMFirmware'
     assert_includes script, 'Get-VMNetworkAdapter'
     assert_includes script, 'Get-VMHardDiskDrive'
-    assert_includes script, 'Get-VHD -Path $fogD.Path', 'the disk reads ride the drive paths'
+    assert_includes script, 'Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogD.Path))',
+                    'the disk reads ride the drive paths'
     assert_equal [{ secure_boot: 'On' }], reply[:firmware]
     assert_equal DISK, reply[:hard_drives].first[:path]
   end

@@ -78,6 +78,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
       start_vm stop_vm restart_vm get_vm remove_vm get_vm_display_summary
       start_scvmm_vm stop_scvmm_vm restart_scvmm_vm get_scvmm_vm
       remove_scvmm_vm get_scvmm_vm_display_summary
+      add_scvmm_vm_network_adapter set_scvmm_vm_network_adapter remove_scvmm_vm_network_adapter
     ].freeze
 
     def initialize(mode:)
@@ -446,7 +447,8 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_empty forwarded.keys - verb_keywords,
                  'every forwarded keyword must be one the Real verb accepts — the signature IS the wire contract'
-    assert_equal %i[id vm_network vm_subnet port_classification vlans_enabled vlan_id mac_address mac_address_type].sort,
+    assert_equal %i[id vm_network vm_subnet port_classification vlans_enabled vlan_id mac_address mac_address_type
+                    scvmm_id].sort,
                  forwarded.keys.sort,
                  'the model forwards the verb\'s parameters exactly — a new keyword rides only with this pin updated'
     assert_equal ADDED_NIC_ID, nic.id
@@ -469,7 +471,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_empty forwarded.keys - verb_keywords,
                  'every forwarded keyword must be one the Real verb accepts — the signature IS the wire contract'
-    assert_equal %i[id network_adapter_id vm_network mac_address_type].sort, forwarded.keys.sort,
+    assert_equal %i[id network_adapter_id scvmm_id vm_network mac_address_type].sort, forwarded.keys.sort,
                  'only the attributes changed since the last read ride the wire — ' \
                  'an untouched fabric ref is an absent write, never a rewritten one'
     refute forwarded.key?(:vm_subnet), 'the untouched subnet ref stays absent'
@@ -486,6 +488,40 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     # No add_vm_network_adapter fixture exists on the direct mock: the
     # MockNotImplemented IS the proof the SCVMM branch did not swallow it.
     assert_raises(Fog::Errors::MockNotImplemented) { direct_nic.create }
+  end
+
+  # The adapter knows the SCVMM id of its machine, so SCVMM does not read every machine.
+  def test_every_adapter_call_carries_the_scvmm_id_of_the_machine
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, id: VM_ID, scvmm_id: SCVMM_ID)
+    nic = Fog::Hyperv::Compute::NetworkAdapter.new(service: service, vm: vm, id: NIC_ID, vm_id: VM_ID)
+
+    nic.scvmm_create
+    nic.mac_address_type = 'Static'
+    nic.scvmm_update
+    nic.scvmm_reload
+    nic.destroy
+
+    assert_equal %i[add_scvmm_vm_network_adapter set_scvmm_vm_network_adapter get_scvmm_vm_display_summary
+                    remove_scvmm_vm_network_adapter], service.calls.map(&:first)
+    assert_equal [SCVMM_ID], service.calls.map { |_verb, args| args[:scvmm_id] }.uniq
+  end
+
+  # SCVMM lists a machine before it is on a host. Until then it has only its SCVMM id.
+  def test_a_machine_that_is_not_placed_yet_is_managed_by_its_scvmm_id
+    service = RecordingDispatchService.new(mode: :scvmm)
+    vm = Fog::Hyperv::Compute::Server.new(service: service, scvmm_id: SCVMM_ID)
+
+    vm.start
+    vm.stop
+    vm.restart
+    vm.reboot
+    vm.destroy
+    vm.reload
+
+    assert_equal [SCVMM_ID], service.calls.map { |_verb, args| args[:id] }.uniq
+    assert_raises(ArgumentError) { Fog::Hyperv::Compute::Server.new(service: service).start }
+    assert_raises(ArgumentError) { Fog::Hyperv::Compute::Server.new(service: @direct, scvmm_id: SCVMM_ID).start }
   end
 
   # --- the D3 async window: the stored machine resolves by ID only ---------------

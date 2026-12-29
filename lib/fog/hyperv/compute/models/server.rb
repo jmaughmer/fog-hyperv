@@ -196,17 +196,17 @@ class Fog::Hyperv::Compute
     alias firmware :bios
 
     def start
-      requires :id
+      require_machine_id
 
-      service.start_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id)
+      service.start_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id)
       true
     end
 
     # @param [Boolean] turn_off perform an instant power off instead of an ACPI shutdown
     def stop(turn_off: false)
-      requires :id
+      require_machine_id
 
-      service.stop_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id, turn_off: turn_off)
+      service.stop_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id, turn_off: turn_off)
       # Keep state fresh so a following #destroy does not stop it twice.
       self.state = :Off
       true
@@ -214,18 +214,18 @@ class Fog::Hyperv::Compute
 
     # @note This method will always cause a hard reset, i.e. power off and on without waiting for OS shutdown
     def restart
-      requires :id
+      require_machine_id
 
-      service.restart_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id)
+      service.restart_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id)
       true
     end
     alias reset :restart
 
     # Restart through the operating system of the machine; its data is written first.
     def reboot
-      requires :id
+      require_machine_id
 
-      service.restart_vm(computer_name: computer_name, id: id, scvmm_id: scvmm_id, type: :Reboot)
+      service.restart_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id, type: :Reboot)
       true
     end
 
@@ -325,7 +325,7 @@ class Fog::Hyperv::Compute
     # @return [self] if model successfully reloaded
     # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
-      requires :id
+      require_machine_id
 
       return scvmm_reload if service.scvmm?
 
@@ -348,6 +348,15 @@ class Fog::Hyperv::Compute
     end
 
     private
+
+    # SCVMM knows a machine that is not on a host yet only by its own id.
+    def require_machine_id
+      service.scvmm? ? requires_one(:id, :scvmm_id) : requires(:id)
+    end
+
+    def machine_id
+      id.to_s.strip.empty? && service.scvmm? ? scvmm_id : id
+    end
 
     # The attributes that New-VM does not accept. They are saved after the create.
     def create_post_attributes

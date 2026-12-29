@@ -13,13 +13,13 @@ module Fog
         # rubocop:disable-next Metrics/ParameterLists
         def self.build_script(vm_id:, firmware_command:, firmware_fields:, adapter_fields:,
                               drive_fields:, vhd_fields:, vlan_fields:, security_fields:)
+          # Each section is assigned with a statement: an array returned from an if or try
+          # expression loses its array shape when it has one row.
           <<~SCRIPT
             $fogOut = $null
             $fogErr = $null
             try {
               $fogVM = Get-VM -Id #{Fog::Hyperv::Utils::PsQuote.quote(vm_id.to_s)} -ErrorAction Stop
-              # Each section is assigned with a statement: an array returned from an if or try
-              # expression loses its array shape when it has one row.
               $fogFw = $null
               try { $fogFw = @($fogVM | #{firmware_command} -ErrorAction Stop | Select-Object -Property #{fields(firmware_fields)}) } catch { $fogFw = $null }
               $fogNicObjs = $null
@@ -30,7 +30,7 @@ module Fog
               $fogVhd = @()
               foreach ($fogD in $fogDsk) {
                 if ($fogD.Path) {
-                  try { $fogVhd += @(Get-VHD -Path $fogD.Path -ErrorAction Stop | Select-Object -Property #{fields(vhd_fields)}) } catch { }
+                  try { $fogVhd += @(Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogD.Path)) -ErrorAction Stop | Select-Object -Property #{fields(vhd_fields)}) } catch { }
                 }
               }
               $fogVlans = $null

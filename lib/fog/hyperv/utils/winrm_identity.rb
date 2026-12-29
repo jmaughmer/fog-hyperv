@@ -19,14 +19,6 @@ module Fog
         HOST_IDENTITY_CACHE = {} # rubocop:disable Style/MutableConstant
         HOST_IDENTITY_MUTEX = Mutex.new
 
-        def self.host_identity_cache
-          HOST_IDENTITY_CACHE
-        end
-
-        def self.host_identity_mutex
-          HOST_IDENTITY_MUTEX
-        end
-
         def self.clear_host_identity_cache!
           HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE.clear }
         end
@@ -63,19 +55,20 @@ module Fog
           [nil, nil]
         end
 
-        # Ask the endpoint once, lazily, for its names and PowerShell version; while
-        # a shared entry is fresh the client asks nothing.
+        # Asks the endpoint once for its names and PowerShell version, or takes them from the shared
+        # cache. A second thread waits for the answer; the probe itself comes back here through its
+        # own connection and returns.
         def ensure_host_discovered!
-          return if instance_variable_defined?(:@host_names_asked)
+          @host_discovery_lock.synchronize do
+            return if instance_variable_defined?(:@host_names_asked)
 
-          @host_names_asked = true
-          return unless @connection
+            @host_names_asked = true
+            return unless @connection
 
-          fqdn = URI.parse(@hyperv_endpoint.to_s).host
-          hostname, resolved = shared_host_identity(fqdn)
-          @connections[hostname] ||= @connection if hostname
-          @connections[resolved] ||= @connection if resolved
-          @local_host_names = [hostname, resolved].compact.uniq.freeze
+            names = shared_host_identity(URI.parse(@hyperv_endpoint.to_s).host).to_a.compact.uniq
+            connection_registry_mutex.synchronize { names.each { |name| @connections[name] ||= @connection } }
+            @local_host_names = names.freeze
+          end
         end
 
         # The self-report shared across clients of one endpoint AND credentials. A
@@ -89,7 +82,7 @@ module Fog
             return names.compact.any? ? names : nil
           end
 
-          entry = shared_endpoint_cache("identity|#{base}", Fog::Hyperv::Utils::WinrmIdentity::HOST_IDENTITY_TTL) do
+          entry = shared_endpoint_cache("identity|#{base}", HOST_IDENTITY_TTL) do
             names = discover_host_names(fqdn)
             names.compact.any? ? { names: names, ps_version: @ps_version } : nil
           end
@@ -97,6 +90,45 @@ module Fog
 
           @ps_version ||= entry[:ps_version]
           entry[:names]
+        end
+
+        # A failed read (nil) is not stored. Both sides get copies, so a caller cannot change what
+        # another one reads.
+        def shared_endpoint_cache(key, ttl)
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          hit = HOST_IDENTITY_MUTEX.synchronize do
+            entry = HOST_IDENTITY_CACHE[key]
+            entry && entry[:at] + ttl > now ? [true, deep_dup_cache_value(entry[:value])] : [false, nil]
+          end
+          return hit[1] if hit[0]
+
+          value = yield
+          return value if value.nil?
+
+          store_shared_endpoint_cache(key, value, ttl)
+          deep_dup_cache_value(value)
+        end
+
+        def store_shared_endpoint_cache(key, value, ttl)
+          write_now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          HOST_IDENTITY_MUTEX.synchronize do
+            store = HOST_IDENTITY_CACHE
+            store.delete_if { |_k, entry| entry[:at] + entry[:ttl] <= write_now }
+            if store.size >= HOST_IDENTITY_CACHE_MAX && !store.key?(key)
+              oldest_key, = store.min_by { |_k, entry| entry[:at] }
+              store.delete(oldest_key)
+            end
+            store[key] = { value: deep_dup_cache_value(value), at: write_now, ttl: ttl }
+          end
+        end
+
+        def deep_dup_cache_value(obj)
+          case obj
+          when Hash then obj.transform_values { |v| deep_dup_cache_value(v) }
+          when Array then obj.map { |v| deep_dup_cache_value(v) }
+          when String then obj.dup
+          else obj
+          end
         end
 
         # The cache identity of THIS client: scheme://host:port plus a digest

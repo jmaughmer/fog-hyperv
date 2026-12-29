@@ -289,7 +289,8 @@ class Fog::Hyperv::Compute
         computer_name: computer_name,
         vm_id: vm_id,
         id: id,
-        management_os: is_management_os
+        management_os: is_management_os,
+        **(service.scvmm? ? { scvmm_id: vm_scvmm_id } : {})
       )
       true
     end
