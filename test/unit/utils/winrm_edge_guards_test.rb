@@ -125,6 +125,15 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
     [error.message, error.stdout, error.stderr, error.info].each { |text| refute_includes text, '76,114,100' }
   end
 
+  def test_a_mixed_new_local_and_byte_array_script_is_redacted
+    script = "$null = $VM | Set-VMKeyProtector -NewLocalKeyProtector\n" \
+             "$VM | Set-VMKeyProtector -KeyProtector '76,114,100'"
+    log, error = run_logged(script, stdout: '76,114,100', stderr: 'refused 76,114,100', exitcode: 1)
+
+    assert_includes log, 'not logged'
+    [log, error.message, error.stdout, error.stderr, error.info].each { |text| refute_includes text, '76,114,100' }
+  end
+
   def test_key_protector_bytes_sent_as_arguments_reach_neither_the_log_nor_the_error
     [5, 7].each do |major|
       @ps_major = major

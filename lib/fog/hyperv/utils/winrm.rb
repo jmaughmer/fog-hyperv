@@ -43,9 +43,13 @@ module Fog::Hyperv::Utils::Winrm
   # Reads or sends the bytes, also as JSON; -NewLocalKeyProtector carries none and stays readable.
   KEY_PROTECTOR_BYTES = /(?:Get|Set)-VMKeyProtector|\s-KeyProtector\b|["']KeyProtector["']/i
 
+  # These operations carry or return bytes even when a NewLocal invocation is also present.
+  BYTE_ARRAY_KEY_PROTECTOR = /Get-VMKeyProtector|\s-KeyProtector\b|["']KeyProtector["']|RestoreLastKnownGoodKeyProtector/i
+
   # What a log line or an error may show of a script or of its answer.
   def loggable(text, script)
-    key_protector = script.match?(KEY_PROTECTOR_BYTES) && !script.match?(/NewLocalKeyProtector/i)
+    key_protector = script.match?(BYTE_ARRAY_KEY_PROTECTOR) ||
+                    (script.match?(KEY_PROTECTOR_BYTES) && !script.match?(/NewLocalKeyProtector/i))
     return '[key protector, not logged]' if key_protector && !text.to_s.empty?
 
     redact_script_secrets(text)
