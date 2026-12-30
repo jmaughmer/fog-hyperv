@@ -243,6 +243,7 @@ module Fog::Hyperv::Utils::Scvmm
           vm = $(if ($fogVM) { $fogVM | Select-Object #{SCVMM_VM_FIELDS} } else { $null })
           job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
           completed = $false
+          existing_adapter_ids = $(if ($fogExistingAdapterIds) { @($fogExistingAdapterIds) } else { @() })
           chosen_macs = $(if ($fogChosenMacs) { @($fogChosenMacs) } else { @() })
           placement_path = $(if ($fogPath) { $fogPath } else { $null })
         }

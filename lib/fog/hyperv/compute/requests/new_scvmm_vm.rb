@@ -5,7 +5,8 @@ class Fog::Hyperv::Compute
     # Creates a machine from a template or blank. Its adapters and disks belong to one
     # -JobGroup. The create runs asynchronously and answers at once; the caller waits for the
     # job. The script must not read the job itself: that ends the PowerShell process.
-    # @return [Hash] vm (mapped row; :id falls back to the SCVMM ID while unplaced), job (Id alone or nil), completed (always false)
+    # @return [Hash] vm (mapped row; :id falls back to the SCVMM ID while unplaced), job (Id alone or nil),
+    #   completed (always false), existing_adapter_ids (the source's pre-create adapter ids)
     # rubocop:disable-next Metrics/ParameterLists -- one per setting
     def new_scvmm_vm(name:, vm_host: nil, path: nil, cloud: nil, host_group: nil,
                      vm_template: nil, hardware_profile: nil, guest_os_profile: nil, computer_name: nil,
@@ -27,6 +28,7 @@ class Fog::Hyperv::Compute
         vm: reply[:vm] && Fog::Hyperv::Utils::Scvmm.create_vm_row(reply[:vm]),
         job: reply[:job],
         completed: reply[:completed],
+        existing_adapter_ids: Fog::Hyperv.wrap_rows(reply[:existing_adapter_ids]),
         chosen_macs: Fog::Hyperv.wrap_rows(reply[:chosen_macs]),
         placement_path: reply[:placement_path]
       }
@@ -91,6 +93,7 @@ class Fog::Hyperv::Compute
         intent[:tpm_enabled] && from_template ? settings.refusal(settings.tpm_generation('$fogTemplate', 'template')) : '',
         scvmm.scvmm_guest_os_profile_resolution(intent),
         scvmm.scvmm_hardware_profile_resolution(intent[:hardware_profile]),
+        scvmm_create_adapter_resolution(intent),
         scvmm.scvmm_duplicate_guard(intent),
         scvmm.scvmm_create_rating_prelude(intent),
         scvmm.scvmm_placement_prelude(intent),
@@ -99,6 +102,29 @@ class Fog::Hyperv::Compute
         scvmm_create_call(intent, children: !children.empty?),
         scvmm.scvmm_create_answer(intent)
       ].reject { |part| part.to_s.strip.empty? }.join("\n")
+    end
+
+    # The finisher excludes these source adapters when it pairs the requested rows.
+    # Capture them BEFORE New-SCVirtualMachine, inside the create's one shell.
+    def scvmm_create_adapter_resolution(intent)
+      lines = ['$fogExistingAdapterIds = @()']
+      unless intent[:vm_template].to_s.strip.empty?
+        lines << <<~PS
+          $fogExistingAdapterIds += @(
+            Get-SCVirtualNetworkAdapter -VMTemplate $fogTemplate -VMMServer $script:FogVmmServer |
+              ForEach-Object { [string]$_.Id }
+          )
+        PS
+      end
+      unless intent[:hardware_profile].to_s.strip.empty?
+        lines << <<~PS
+          $fogExistingAdapterIds += @(
+            Get-SCVirtualNetworkAdapter -HardwareProfile $fogHwProfile -VMMServer $script:FogVmmServer |
+              ForEach-Object { [string]$_.Id }
+          )
+        PS
+      end
+      lines.join("\n")
     end
 
     # Turning the TPM off means something only for a clone: it may inherit one from its

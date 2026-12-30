@@ -312,6 +312,23 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
                  Fog::Hyperv.wrap_rows(reply[:chosen_macs])
   end
 
+  def test_the_create_answers_the_precreate_template_adapter_ids
+    script = compose_script do
+      @client.new_scvmm_vm(name: 'vm-1', vm_template: 'template-1', vm_host: 'host-a',
+                           path: 'C:\\VMs\\vm-1')
+    end
+    fixtures = {
+      'Get-SCVMTemplate' => [{ 'Id' => TPL_ID, 'Name' => 'template-1' }],
+      'Get-SCVirtualNetworkAdapter' => [{ 'Id' => TEMPLATE_ADAPTER_ID }],
+      'Get-SCVirtualMachine' => []
+    }
+
+    reply = answer(execute(script, fixtures))
+
+    assert_equal [TEMPLATE_ADAPTER_ID], Fog::Hyperv.wrap_rows(reply[:existing_adapter_ids])
+    assert_match(/VMTemplate=#{TPL_ID}/, calls_for('Get-SCVirtualNetworkAdapter').first)
+  end
+
   # ---- the create-time VLAN -----------------------------------------------------
 
   def test_a_vlan_rides_enabled_and_the_id_on_the_child

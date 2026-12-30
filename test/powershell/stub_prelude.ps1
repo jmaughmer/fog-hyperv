@@ -65,7 +65,7 @@ function Read-SCVirtualMachine {
   Fog-StubRows 'Read-SCVirtualMachine' | Select-Object -First 1
 }
 function Get-SCVirtualNetworkAdapter {
-  [CmdletBinding()] param($VM, $VMMServer, [switch]$All)
+  [CmdletBinding()] param($VM, $VMTemplate, $HardwareProfile, $VMMServer, [switch]$All)
   Fog-StubRecord 'Get-SCVirtualNetworkAdapter' $PSBoundParameters
   Fog-StubRows 'Get-SCVirtualNetworkAdapter'
 }

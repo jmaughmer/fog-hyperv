@@ -591,6 +591,31 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     assert_equal [{ index: 0, mac_address: '00:15:5d:01:02:03', mac_address_pool_id: 'abc' }], reply[:chosen_macs]
   end
 
+  def test_the_create_answer_captures_and_maps_precreate_adapter_ids
+    answer('{"vm": null, "job": null, "completed": false, ' \
+           '"existing_adapter_ids": ["template-adapter"]}')
+
+    reply = @client.new_scvmm_vm(name: 'adapter-answer', vm_template: 'lab-golden-template',
+                                 vm_host: 'node1.example.com', path: 'C:\\VMs')
+
+    assert_equal ['template-adapter'], reply[:existing_adapter_ids]
+
+    script = last_script
+
+    assert_includes script, 'Get-SCVirtualNetworkAdapter -VMTemplate $fogTemplate'
+    assert_operator script.index('Get-SCVirtualNetworkAdapter -VMTemplate $fogTemplate'), :<,
+                    script.index('New-SCVirtualMachine '), 'the ids are captured before the create'
+  end
+
+  def test_a_hardware_profile_create_captures_precreate_adapter_ids
+    answer('{"vm": null, "job": null, "completed": false}')
+
+    @client.new_scvmm_vm(name: 'profile-answer', hardware_profile: 'lab-profile',
+                         vm_host: 'node1.example.com', path: 'C:\\VMs')
+
+    assert_includes last_script, 'Get-SCVirtualNetworkAdapter -HardwareProfile $fogHwProfile'
+  end
+
   # --- create-time VLANs --------------------------------------------------------
 
   def test_a_vlan_id_rides_enabled_and_the_id_on_the_child
