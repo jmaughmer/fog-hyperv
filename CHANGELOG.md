@@ -1,4 +1,4 @@
-## v0.3.0
+## v0.3.0 2026-12-30
 
 ### Upgrade notes
 
@@ -46,7 +46,7 @@
 - `Server#destroy` and `Vhd#destroy` delete a folder only when it belongs to the machine.
   They never delete a volume root or follow a link to another folder.
 - Passwords, download addresses and key protectors stay out of logs and errors.
-- One client can be used by several threads.
+- Clients can be shared safely between threads.
 
 ### Fixed
 
@@ -56,7 +56,7 @@
 - Find a machine by an ID that is not a version 4 GUID.
 - Read a disk whose path contains `[` or `]`.
 - Raise `Errors::ServiceError` when a command prints something that is not JSON.
-- Work with the method names that Ruby 3.4 reports.
+- Support Ruby 3.4.
 
 ## v0.2.0 2026-06-11
 
