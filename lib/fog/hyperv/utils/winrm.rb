@@ -41,11 +41,12 @@ module Fog::Hyperv::Utils::Winrm
   module_function :redact_script_secrets
 
   # Reads or sends the bytes, also as JSON; -NewLocalKeyProtector carries none and stays readable.
-  KEY_PROTECTOR_BYTES = /Get-VMKeyProtector|\s-KeyProtector\b|["']KeyProtector["']/i
+  KEY_PROTECTOR_BYTES = /(?:Get|Set)-VMKeyProtector|\s-KeyProtector\b|["']KeyProtector["']/i
 
   # What a log line or an error may show of a script or of its answer.
   def loggable(text, script)
-    return '[key protector, not logged]' if script.match?(KEY_PROTECTOR_BYTES) && !text.to_s.empty?
+    key_protector = script.match?(KEY_PROTECTOR_BYTES) && !script.match?(/NewLocalKeyProtector/i)
+    return '[key protector, not logged]' if key_protector && !text.to_s.empty?
 
     redact_script_secrets(text)
   end
@@ -88,12 +89,12 @@ module Fog::Hyperv::Utils::Winrm
     computer = targets.first || '.'
     Fog::Logger.debug "run_cmdlist given unknown meta-arguments: #{options.keys.join ', '}" if options.any?
 
-    conn = winrm_connection(computer, operation_timeout: operation_timeout)
-    # Built before the shell is claimed: the version probe uses the same shell, and a call inside
+    # Built before the connection is taken: the version probe uses the same shell, and a call inside
     # another one raises an error.
     script = commands.map.with_index do |(command, args), idx|
       build_pscall(command, _to_json: idx == commands.size - 1 && !skip_json, **args)
     end.join("\n")
+    conn = winrm_connection(computer, operation_timeout: operation_timeout)
     out = with_reusable_shell(conn, retryable: retryable) { |run| run_script(run, script) }
 
     return out if skip_json

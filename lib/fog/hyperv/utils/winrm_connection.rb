@@ -26,6 +26,10 @@ module Fog
 
         def connection(host)
           host = '.' if host.to_s.strip.empty?
+          # A cache entry is not proof that the name is valid.
+          refuse_unknown_host!(host) unless %w[. localhost].include?(host) ||
+                                            Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
+
           known = connection_registry_mutex.synchronize { registered_connection(host) }
           return known if known
 

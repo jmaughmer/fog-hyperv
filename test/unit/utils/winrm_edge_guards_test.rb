@@ -41,6 +41,25 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
 
   # --- run_cmdlist: the empty list and the multi-target list are refused ------
 
+  def test_script_construction_happens_before_the_connection_is_taken
+    events = []
+    client.define_singleton_method(:build_pscall) do |_command, **_options|
+      events << :build
+      ['Get-VM']
+    end
+    client.define_singleton_method(:winrm_connection) do |*_args, **_options|
+      events << :connect
+      Object.new
+    end
+    client.define_singleton_method(:with_reusable_shell) do |_connection, **_options, &work|
+      work.call(->(_script) { Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{}', '', 0) })
+    end
+
+    client.send(:run_cmdlist, [['Get-VM', {}]], skip_json: true)
+
+    assert_equal %i[build connect], events
+  end
+
   def test_an_empty_command_list_is_refused_before_any_dial
     error = assert_raises(ArgumentError) { client.send(:run_cmdlist, []) }
 
@@ -98,6 +117,14 @@ class UnitWinrmEdgeGuardsTest < Minitest::Test
   end
 
   # The arguments ride as JSON, so the bytes follow a "KeyProtector" key and no -KeyProtector.
+  def test_set_cmdlet_redacts_bytes_without_a_key_protector_parameter
+    log, error = run_logged('$VM | Set-VMKeyProtector -RestoreLastKnownGoodKeyProtector',
+                            stdout: '76,114,100', stderr: 'refused', exitcode: 1)
+
+    refute_includes log, '76,114,100'
+    [error.message, error.stdout, error.stderr, error.info].each { |text| refute_includes text, '76,114,100' }
+  end
+
   def test_key_protector_bytes_sent_as_arguments_reach_neither_the_log_nor_the_error
     [5, 7].each do |major|
       @ps_major = major

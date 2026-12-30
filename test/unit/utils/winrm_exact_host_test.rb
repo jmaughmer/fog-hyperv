@@ -147,6 +147,13 @@ class UnitWinrmExactHostTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, :host) }
   end
 
+  def test_an_invalid_name_already_in_the_connection_cache_is_refused
+    client = fqdn_client
+    client.connections['bad;host'] = client.connections['hyperv.lab.example']
+
+    assert_raises(Fog::Hyperv::Errors::PSError) { connect_to(client, 'bad;host') }
+  end
+
   # Red test (b): with discovery failed, a short name is not in the set, and
   # the refusal happens with NO completion attempt — GetHostByName is never
   # asked to resolve a name the set never accepted.
