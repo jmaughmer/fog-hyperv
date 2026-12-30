@@ -19,8 +19,10 @@ module Fog
         # long-lived process from growing the store without bound.
         HOST_IDENTITY_CACHE_MAX = 256
         HOST_IDENTITY_CACHE = {} # rubocop:disable Style/MutableConstant
-        # Reentrant because the probe returns through this module's own connection path.
-        HOST_IDENTITY_MUTEX = Monitor.new
+        # The cache mutex never covers a network probe. Each endpoint/credential
+        # key gets its own reentrant monitor for singleflight coordination.
+        HOST_IDENTITY_MUTEX = Mutex.new
+        HOST_IDENTITY_LOCKS = {} # rubocop:disable Style/MutableConstant
 
         def self.clear_host_identity_cache!
           HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE.clear }
@@ -98,18 +100,47 @@ module Fog
         # A failed read (nil) is not stored. Both sides get copies, so a caller cannot change what
         # another one reads.
         def shared_endpoint_cache(key, ttl)
-          # Keep the cold read inside the lock, then re-check the store as one
-          # critical section. Other clients wait instead of probing concurrently.
+          lock = identity_lock(key)
+          begin
+            lock.synchronize do
+              now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              entry = HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE[key] }
+              return deep_dup_cache_value(entry[:value]) if entry && entry[:at] + ttl > now
+
+              # Only this key's callers wait here; the global cache mutex is free
+              # for probes and cache operations on every other endpoint.
+              value = yield
+              return value if value.nil?
+
+              store_shared_endpoint_cache(key, value, ttl)
+              deep_dup_cache_value(value)
+            end
+          ensure
+            release_identity_lock(key, lock)
+          end
+        end
+
+        # Keep a lock alive while any caller holds or waits for it. This avoids
+        # an unbounded lock table without allowing a new probe to slip in.
+        def identity_lock(key)
           HOST_IDENTITY_MUTEX.synchronize do
-            now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            entry = HOST_IDENTITY_CACHE[key]
-            return deep_dup_cache_value(entry[:value]) if entry && entry[:at] + ttl > now
+            entry = HOST_IDENTITY_LOCKS[key]
+            unless entry
+              entry = { lock: Monitor.new, users: 0 }
+              HOST_IDENTITY_LOCKS[key] = entry
+            end
+            entry[:users] += 1
+            entry[:lock]
+          end
+        end
 
-            value = yield
-            return value if value.nil?
-
-            store_shared_endpoint_cache(key, value, ttl)
-            deep_dup_cache_value(value)
+        def release_identity_lock(key, lock)
+          HOST_IDENTITY_MUTEX.synchronize do
+            entry = HOST_IDENTITY_LOCKS[key]
+            if entry && entry[:lock].equal?(lock)
+              entry[:users] -= 1
+              HOST_IDENTITY_LOCKS.delete(key) if entry[:users].zero?
+            end
           end
         end
 

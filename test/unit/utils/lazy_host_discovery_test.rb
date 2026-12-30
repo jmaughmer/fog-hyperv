@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'timeout'
 
 # A brand new client used to open one full PowerShell shell inside connect()
 # for the endpoint's names, and a SECOND one on the first cmdlet for the
@@ -131,10 +132,10 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   end
 
   # Holds the probe until the test releases it.
-  def blocked_probe
+  def blocked_probe(client = @client)
     started = Queue.new
     release = Queue.new
-    @client.define_singleton_method(:run_cmd) do |cmd, **opts|
+    client.define_singleton_method(:run_cmd) do |cmd, **opts|
       if cmd.include?('$env:computerName')
         started << true
         release.pop
@@ -229,6 +230,29 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_equal 1, probes(@client).size + probes(other).size
   ensure
     release << true
+    [first, second].compact.each { |thread| thread.join(5) }
+  end
+
+  # A slow probe for one endpoint must not hold up an unrelated endpoint.
+  def test_unrelated_endpoints_probe_concurrently
+    first_started, first_release = blocked_probe
+    other = another_client('http://node2.example.com:5985/wsman')
+    other.probe_stdout = "NODE2; node2.example.com;5;1\r\n"
+    other_started, other_release = blocked_probe(other)
+    first = Thread.new { @client.local_host_names }
+    first_started.pop
+    second = Thread.new { other.local_host_names }
+
+    Timeout.timeout(2) { other_started.pop }
+
+    first_release << true
+    other_release << true
+
+    assert_equal [%w[node1 node1.example.com], %w[node2 node2.example.com]],
+                 [first, second].map { |thread| thread.join(5)&.value }
+  ensure
+    first_release << true
+    other_release << true
     [first, second].compact.each { |thread| thread.join(5) }
   end
 
