@@ -4,6 +4,10 @@ class Fog::Hyperv::Compute
   # The SCVMM attributes of an adapter: VM network, subnet, logical switch, port classification
   # and address pools. Required from the class body of NetworkAdapter.
   class NetworkAdapter
+    # @!attribute [r] scvmm_id
+    #   @return [String,nil] the SCVMM database ID of the machine
+    attribute :scvmm_id
+
     # @!attribute vm_network_id
     #   @return [String,nil] the SCVMM VM Network the adapter is attached to
     attribute :vm_network_id
@@ -63,14 +67,14 @@ class Fog::Hyperv::Compute
     attribute :vlan_id, type: :integer
   end
 
-  # Creates, updates and reloads an adapter through SCVMM. An address from a pool is not granted
+  # Creates, updates, reloads and destroys an adapter through SCVMM. An address from a pool is not granted
   # here; finish_scvmm_vm and edit_scvmm_vm_devices do that.
   module NetworkAdapterScvmm
     def scvmm_create
-      requires :vm_id
+      requires_one :vm_id, :scvmm_id
 
       row = service.add_scvmm_vm_network_adapter(
-        id: vm_id,
+        id: scvmm_machine_id,
         vm_network: vm_network_id,
         vm_subnet: vm_subnet_id,
         port_classification: port_classification_id,
@@ -86,13 +90,29 @@ class Fog::Hyperv::Compute
 
     def scvmm_update
       requires :id
-      requires :vm_id
+      requires_one :vm_id, :scvmm_id
 
       changes = scvmm_dirty_changes
       return self if changes.empty?
 
-      row = service.set_scvmm_vm_network_adapter(id: vm_id, network_adapter_id: id, scvmm_id: vm_scvmm_id, **changes)
+      row = service.set_scvmm_vm_network_adapter(
+        id: scvmm_machine_id, network_adapter_id: id, scvmm_id: vm_scvmm_id, **changes
+      )
       merge_attributes(row)
+    end
+
+    def scvmm_destroy
+      requires :id
+      requires_one :vm_id, :scvmm_id
+
+      service.remove_vm_network_adapter(
+        computer_name: computer_name,
+        vm_id: scvmm_machine_id,
+        id: id,
+        management_os: is_management_os,
+        scvmm_id: vm_scvmm_id
+      )
+      true
     end
 
     # Only the attributes that changed since the last read. The all-zero MAC address is a
@@ -113,10 +133,10 @@ class Fog::Hyperv::Compute
     # it is, so that a page still renders.
     def scvmm_reload
       requires :id
-      return self if vm_id.to_s.strip.empty?
+      return self if scvmm_machine_id.to_s.strip.empty?
 
       reply = begin
-        service.get_scvmm_vm_display_summary(id: vm_id, scvmm_id: vm_scvmm_id)
+        service.get_scvmm_vm_display_summary(id: scvmm_machine_id, scvmm_id: vm_scvmm_id)
       rescue StandardError
         nil
       end
@@ -129,8 +149,15 @@ class Fog::Hyperv::Compute
       self
     end
 
+    # The machine id accepted by SCVMM, preferring the Hyper-V id when placed.
+    def scvmm_machine_id
+      vm_id.to_s.strip.empty? ? vm_scvmm_id : vm_id
+    end
+
     # The SCVMM id of the machine, when it is known. With it SCVMM does not read every machine.
     def vm_scvmm_id
+      return scvmm_id unless scvmm_id.to_s.strip.empty?
+
       @vm&.scvmm_id
     end
   end

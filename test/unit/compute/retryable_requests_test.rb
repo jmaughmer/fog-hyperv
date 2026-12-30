@@ -15,13 +15,6 @@ require 'fog/hyperv/compute/requests/get_vm'
 require 'fog/hyperv/compute/models/network_adapter'
 require 'fog/hyperv/compute/models/hard_drive'
 
-# The family test below drives the whole removal/rename mutator list, and
-# fog-core requires a provider's request files only when the service class is
-# first instantiated — a bare Real subclass never travels that path. The suite
-# loads them via sibling files, but this file must not ride the random seed:
-# the declaration load is triggered here, as get_vm_target_test.rb does.
-Fog::Hyperv::Compute.send(:setup_requirements)
-
 # `runs` counts round trips that RETURNED, and the whole joined script is ONE
 # round trip — so a response lost after the host executed the script re-ran it
 # end to end, duplicating whatever it mutated. The mutating requests now

@@ -10,13 +10,6 @@ require_relative '../../support/recording_client'
 # hand the name to run_cmd, which dials that machine directly, instead of
 # letting it render into the cmdlet's arguments.
 class UnitGetVmTargetTest < Minitest::Test
-  # fog-core requires a provider's request files only when the service class
-  # itself is first instantiated. This client is a bare Real subclass that
-  # never travels that path, so without this line get_vm exists only when some
-  # other test file happened to build a real client first — a coin flip on the
-  # random seed, not a contract.
-  Fog::Hyperv::Compute.send(:setup_requirements)
-
   def setup
     @client = TestSupport::RecordingClient.new(
       hyperv_endpoint: 'http://route.invalid:5985/wsman',

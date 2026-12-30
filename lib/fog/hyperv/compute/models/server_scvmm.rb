@@ -64,7 +64,10 @@ class Fog::Hyperv::Compute
       return wrapped if stamp.to_s.strip.empty?
 
       wrapped.map do |row|
-        row[:vm_id] = stamp if row.is_a?(Hash) && row[:vm_id].to_s.strip.empty?
+        next row unless row.is_a?(Hash)
+
+        row[:scvmm_id] = scvmm_id unless scvmm_id.to_s.strip.empty?
+        row[:vm_id] = stamp if row[:vm_id].to_s.strip.empty?
         row
       end
     end

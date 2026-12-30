@@ -31,7 +31,7 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     scvmm_planned_macs
   ].freeze
   NIC_SCVMM_ATTRIBUTES = %i[
-    vm_network_id vm_network_name vm_network_isolation_type vm_subnet_id vm_subnet_name
+    scvmm_id vm_network_id vm_network_name vm_network_isolation_type vm_subnet_id vm_subnet_name
     logical_switch_id logical_switch_name port_classification_id port_classification_name
     mac_address_type mac_address_pool_id ipv4_address_type ipv4_address_pool_id ipv4_addresses
     ipv6_address_type ipv6_address_pool_id ipv6_addresses vlan_enabled vlan_id
@@ -187,13 +187,16 @@ class UnitScvmmModelDispatchTest < Minitest::Test
 
     assert_empty missing, 'the contract names every SCVMM attribute on NetworkAdapter'
     nic = adapter
+    nic.scvmm_id = SCVMM_ID
     nic.vm_network_id = 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2'
     nic.mac_address_type = 'Static'
     nic.vlan_enabled = true
     nic.vlan_id = 100
 
+    assert_equal SCVMM_ID, nic.scvmm_id
     assert_equal 'f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8091a2', nic.vm_network_id
     assert_equal 'Static', nic.mac_address_type
+    refute_includes Fog::Hyperv::Compute::NetworkAdapter.wire_attributes, :scvmm_id
     assert nic.vlan_enabled
     assert_equal 100, nic.vlan_id
   end
@@ -505,6 +508,24 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     assert_equal %i[add_scvmm_vm_network_adapter set_scvmm_vm_network_adapter get_scvmm_vm_display_summary
                     remove_scvmm_vm_network_adapter], service.calls.map(&:first)
     assert_equal [SCVMM_ID], service.calls.map { |_verb, args| args[:scvmm_id] }.uniq
+  end
+
+  def test_an_unplaced_adapter_crud_uses_its_scvmm_id
+    service = RecordingDispatchService.new(mode: :scvmm)
+    nic = Fog::Hyperv::Compute::NetworkAdapter.new(service: service, id: NIC_ID, scvmm_id: SCVMM_ID)
+    nic.vm_network_id = VMNET_ID
+
+    nic.create
+    nic.mac_address_type = 'Static'
+    nic.update
+    nic.destroy
+
+    assert_equal %i[add_scvmm_vm_network_adapter set_scvmm_vm_network_adapter
+                    remove_scvmm_vm_network_adapter], service.calls.map(&:first)
+    service.calls.map(&:last).each do |args|
+      assert_equal SCVMM_ID, args[:id], 'the SCVMM-only model resolves the machine by its own id'
+      assert_equal SCVMM_ID, args[:scvmm_id], 'the same id is also the indexed lookup hint'
+    end
   end
 
   # SCVMM lists a machine before it is on a host. Until then it has only its SCVMM id.

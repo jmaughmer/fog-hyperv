@@ -231,9 +231,10 @@ class Fog::Hyperv::Compute
 
     def update
       requires :id
-      requires :vm_id unless is_management_os
 
       return scvmm_update if service.scvmm?
+
+      requires :vm_id unless is_management_os
 
       data = {}
 
@@ -283,14 +284,16 @@ class Fog::Hyperv::Compute
 
     def destroy
       requires :id
+
+      return scvmm_destroy if service.scvmm?
+
       requires :vm_id unless is_management_os
 
       service.remove_vm_network_adapter(
         computer_name: computer_name,
         vm_id: vm_id,
         id: id,
-        management_os: is_management_os,
-        **(service.scvmm? ? { scvmm_id: vm_scvmm_id } : {})
+        management_os: is_management_os
       )
       true
     end

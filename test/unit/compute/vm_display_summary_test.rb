@@ -228,6 +228,8 @@ class UnitVmDisplaySummaryTest < Minitest::Test
 
     assert_equal VM_ID, @service.calls.last.last[:id]
     assert_equal ['unplaced'], unplaced.network_adapters.map(&:name)
+    assert_equal VM_ID, unplaced.network_adapters.first.scvmm_id,
+                 'the adapter carries the machine id needed for SCVMM-only CRUD'
 
     refute Fog::Hyperv::Compute::Server.new(service: @service).load_display_summary!
   end

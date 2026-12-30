@@ -50,7 +50,6 @@
 
 ### Fixed
 
-- Depend on the `logging` gem. The connection failed when it was not installed.
 - Read an uptime of more than 24 hours correctly.
 - Change the TPM of a machine on another cluster node on that node.
 - Remove a disk that is not attached to a machine.
