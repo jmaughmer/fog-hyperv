@@ -528,6 +528,14 @@ class UnitScvmmModelDispatchTest < Minitest::Test
     end
   end
 
+  def test_an_unplaced_adapter_reload_uses_its_scvmm_id
+    nic = Fog::Hyperv::Compute::NetworkAdapter.new(service: @client, id: NIC_ID, scvmm_id: SCVMM_ID)
+
+    assert_nil nic.vm_id
+    assert_same nic, nic.reload
+    assert_equal VMNET_ID, nic.vm_network_id, 'the SCVMM-only model reloads its adapter row'
+  end
+
   # SCVMM lists a machine before it is on a host. Until then it has only its SCVMM id.
   def test_a_machine_that_is_not_placed_yet_is_managed_by_its_scvmm_id
     service = RecordingDispatchService.new(mode: :scvmm)
