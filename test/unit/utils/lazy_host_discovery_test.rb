@@ -205,6 +205,33 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_empty probes(other)
   end
 
+  # A cold process can build several clients before the first answer lands.
+  # The second client must wait for that answer instead of starting its own probe.
+  def test_cold_clients_share_one_probe
+    started = Queue.new
+    release = Queue.new
+    @client.define_singleton_method(:run_cmd) do |cmd, **opts|
+      if cmd.include?('$env:computerName')
+        started << true
+        release.pop
+      end
+      super(cmd, **opts)
+    end
+    other = another_client
+    first = Thread.new { @client.local_host_names }
+    started.pop
+    second = Thread.new { other.local_host_names }
+
+    assert_nil second.join(0.2), 'a cold client waits for the in-flight identity probe'
+    release << true
+
+    assert_equal [%w[node1 node1.example.com]], [first, second].map { |thread| thread.join(5)&.value }.uniq
+    assert_equal 1, probes(@client).size + probes(other).size
+  ensure
+    release << true
+    [first, second].compact.each { |thread| thread.join(5) }
+  end
+
   # The cache is keyed by endpoint, not global: a second machine still answers
   # for itself.
   def test_another_endpoint_still_asks_for_its_own_names

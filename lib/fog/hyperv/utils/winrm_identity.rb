@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'monitor'
+
 module Fog
   module Hyperv
     module Utils
@@ -17,7 +19,8 @@ module Fog
         # long-lived process from growing the store without bound.
         HOST_IDENTITY_CACHE_MAX = 256
         HOST_IDENTITY_CACHE = {} # rubocop:disable Style/MutableConstant
-        HOST_IDENTITY_MUTEX = Mutex.new
+        # Reentrant because the probe returns through this module's own connection path.
+        HOST_IDENTITY_MUTEX = Monitor.new
 
         def self.clear_host_identity_cache!
           HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE.clear }
@@ -95,18 +98,19 @@ module Fog
         # A failed read (nil) is not stored. Both sides get copies, so a caller cannot change what
         # another one reads.
         def shared_endpoint_cache(key, ttl)
-          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          hit = HOST_IDENTITY_MUTEX.synchronize do
+          # Keep the cold read inside the lock, then re-check the store as one
+          # critical section. Other clients wait instead of probing concurrently.
+          HOST_IDENTITY_MUTEX.synchronize do
+            now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
             entry = HOST_IDENTITY_CACHE[key]
-            entry && entry[:at] + ttl > now ? [true, deep_dup_cache_value(entry[:value])] : [false, nil]
+            return deep_dup_cache_value(entry[:value]) if entry && entry[:at] + ttl > now
+
+            value = yield
+            return value if value.nil?
+
+            store_shared_endpoint_cache(key, value, ttl)
+            deep_dup_cache_value(value)
           end
-          return hit[1] if hit[0]
-
-          value = yield
-          return value if value.nil?
-
-          store_shared_endpoint_cache(key, value, ttl)
-          deep_dup_cache_value(value)
         end
 
         def store_shared_endpoint_cache(key, value, ttl)
