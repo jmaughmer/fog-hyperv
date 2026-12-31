@@ -24,7 +24,10 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = '>= 3.0'
 
   spec.add_dependency 'fog-core', '~> 2'
-  spec.add_dependency 'fog-json', '~> 1'
+  # Cap below 1.4: fog-json 1.4+ requires json >= 2.19 (and 1.5 pulls json 3.x),
+  # which conflicts with rbvmomi2's `json ~> 2.3` on Foreman 3.19 / Katello 4.21
+  # and forces native C extension builds on EL9.
+  spec.add_dependency 'fog-json', '>= 1.0', '< 1.4'
   spec.add_dependency 'logging', '~> 2'
   spec.add_dependency 'winrm', '~> 2'
 
