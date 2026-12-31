@@ -117,7 +117,18 @@ module Fog::Hyperv::Utils::ScvmmFinish
           foreach ($fogExtra in @($fogState.Extras | Where-Object { "$($_.MACAddressType)" -ne 'Static' })) {
         #{walk}
             $null = $fogExtra | Set-SCVirtualNetworkAdapter -MACAddress $fogPickedMac -MACAddressType Static
-            $null = Grant-SCMACAddress -MACAddressPool $fogMacPool -VirtualNetworkAdapter $fogExtra -MACAddress $fogPickedMac
+            $fogPickedHex = $fogPickedMac -replace '[:-]', ''
+            $fogListed = @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogMacPool |
+              Where-Object {
+                $fogRowHex = $null
+                foreach ($prop in @('Address', 'MACAddress')) {
+                  if ($_.PSObject.Properties[$prop]) { $fogRowHex = ("$($_.$prop)" -replace '[:-]', ''); break }
+                }
+                $fogRowHex -eq $fogPickedHex
+              })
+            if ($fogListed.Count -eq 0) {
+              $null = Grant-SCMACAddress -MACAddressPool $fogMacPool -VirtualNetworkAdapter $fogExtra -MACAddress $fogPickedMac
+            }
             $fogExtraIndex++
           }
         }

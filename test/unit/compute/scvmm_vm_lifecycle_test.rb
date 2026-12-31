@@ -796,7 +796,7 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
     refute_includes script, '$fogStorageClass'
   end
 
-  def test_the_template_create_keeps_the_disk_storage_classification
+  def test_the_template_create_drops_the_disk_storage_classification_for_new_disks
     answer('{"vm": null, "job": null, "completed": false}')
 
     @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
@@ -806,7 +806,8 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
                                          storage_classification: 'lab-csv' }])
     script = last_script
 
-    assert_includes script, '-StorageClassification $fogStorageClass'
+    refute_includes script, '-StorageClassification'
+    refute_includes script, '$fogStorageClass'
   end
 
   def test_the_edit_drops_the_bounds_when_dynamic_memory_is_turned_off

@@ -160,18 +160,12 @@ class Fog::Hyperv::Compute
                                   args.map { |key, value| value == true ? "-#{key}" : "-#{key} #{value}" })
       end
       lines.concat(scvmm_scsi_adapter_lines(intent))
-      storage_class = nil
       intent[:hard_drives].each do |disk|
-        # SCVMM accepts -StorageClassification only for a create from a template.
-        classification = intent[:set] == :new_vm_from_template ? disk[:storage_classification] : nil
-        if classification && classification != storage_class
-          storage_class = classification
-          lines << Fog::Hyperv::Utils::Scvmm.scvmm_storage_classification_resolution(classification)
-        end
+        # SCVMM rejects -StorageClassification on new blank disks (even in a template create).
         parts = Fog::Hyperv::Utils::Scvmm.scvmm_disk_drive_args(
           bus: disk[:bus], lun: disk[:lun], controller_type: disk[:controller_type],
           path: disk[:path], file_name: disk[:file_name], size: disk[:size],
-          storage_classification: classification, disk_type: disk[:disk_type],
+          storage_classification: nil, disk_type: disk[:disk_type],
           fallback_path: intent[:path].to_s.strip.empty? ? '$fogPath' : nil
         )
         lines << scvmm_child_call('New-SCVirtualDiskDrive', parts)

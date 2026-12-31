@@ -85,9 +85,9 @@ class UnitScvmmParameterSetsTest < Minitest::Test
                     "-SecureBootTemplate 'Microsoft Windows'"
   end
 
-  # --- disk classification: template creates only ---------------------------
+  # --- disk classification: rejected by SCVMM on new blank disks ------------
 
-  def test_create_disk_classification_rides_template_creates_only
+  def test_create_drops_disk_classification_for_new_blank_disks
     answer('{"vm": null, "job": null, "completed": false}')
     @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs', hard_drives: [DISK])
 
@@ -96,7 +96,7 @@ class UnitScvmmParameterSetsTest < Minitest::Test
     @client.new_scvmm_vm(name: 'vm', vm_host: 'node1.example.com', path: 'C:\\VMs',
                          vm_template: 'lab-golden-template', hard_drives: [DISK])
 
-    assert_includes last_script, '-StorageClassification $fogStorageClass'
+    refute_includes last_script, '-StorageClassification'
   end
 
   # --- the create always names a placement ----------------------------------
