@@ -52,8 +52,10 @@ class Fog::Hyperv::Compute
     get_vm_states
     get_vm_switch
     new_scvmm_vm
+    new_scvmm_vm_checkpoint
     new_vhd
     new_vm
+    new_vm_checkpoint
     new_vm_compound
     new_vm_switch
     refresh_scvmm_vm
@@ -73,6 +75,8 @@ class Fog::Hyperv::Compute
     resize_vhd
     restart_scvmm_vm
     restart_vm
+    restore_scvmm_vm_checkpoint
+    restore_vm_checkpoint
     set_cluster_virtual_machine_role_auto_failback
     set_cluster_virtual_machine_role_owner_nodes
     set_scvmm_vm

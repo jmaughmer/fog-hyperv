@@ -195,5 +195,56 @@ class UnitVmCheckpointsTest < Minitest::Test
     assert_equal 'cp-before-build', rows.first[:name]
     assert_raises(ArgumentError) { mock.get_scvmm_vm_checkpoints(checkpoint_id: CP_ID) }
     assert_equal({ removed: true }, mock.remove_scvmm_vm_checkpoint(id: GUID, checkpoint_id: CP_ID))
+    assert_equal 'pre-patch', mock.new_vm_checkpoint(vm_id: GUID, name: 'pre-patch')[:name]
+    assert mock.restore_vm_checkpoint(vm_id: GUID, id: CP_ID)
+    assert_equal 'pre-patch', mock.new_scvmm_vm_checkpoint(id: GUID, name: 'pre-patch')[:name]
+    assert_equal({ restored: true }, mock.restore_scvmm_vm_checkpoint(id: GUID, checkpoint_id: CP_ID))
+  end
+
+  def test_the_direct_create_and_restore_compose_guarded_non_retryable_scripts
+    client = build_client
+    answer_with(client, %({"Id": "#{CP_ID}", "Name": "before-upgrade", "ParentSnapshotId": null, "CreationTime": "2026-12-31T00:00:00Z"}))
+
+    row = client.new_vm_checkpoint(vm_id: GUID, name: 'before-upgrade')
+    _kind, script, options = client.recorded_shells.last
+
+    assert_equal 'before-upgrade', row[:name]
+    assert_includes script, "Checkpoint-VM -VM $fogVm -SnapshotName 'before-upgrade' -Passthru"
+    refute options[:_retryable]
+
+    answer_with(client, '{"restored": true, "error": null}')
+
+    assert client.restore_vm_checkpoint(vm_id: GUID, id: CP_ID)
+    _kind, rscript, roptions = client.recorded_shells.last
+
+    assert_includes rscript, 'Restore-VMSnapshot -VMSnapshot $fogCp -Confirm:$false'
+    refute roptions[:_retryable]
+
+    answer_with(client, '{"restored": false, "error": "NOT_FOUND"}')
+    assert_raises(Fog::Hyperv::Errors::ServiceError) { client.restore_vm_checkpoint(vm_id: GUID, id: CP_ID) }
+    assert_raises(ArgumentError) { client.new_vm_checkpoint(vm_id: 'bad') }
+    assert_raises(ArgumentError) { client.restore_vm_checkpoint(vm_id: GUID, id: 'bad') }
+  end
+
+  def test_the_scvmm_create_and_restore_compose_guarded_non_retryable_scripts
+    client = build_client(scvmm: true)
+    answer_with(client, %({"ID": "#{CP_ID}", "Name": "before-upgrade", "Description": "notes", "AddedTime": "2026-12-31T00:00:00Z"}))
+
+    row = client.new_scvmm_vm_checkpoint(id: GUID, name: 'before-upgrade', description: 'notes')
+    _kind, script, options = client.recorded_shells.last
+
+    assert_equal 'before-upgrade', row[:name]
+    assert_includes script, "New-SCVMCheckpoint -VM $fogVM -VMMServer $script:FogVmmServer -Name 'before-upgrade' -Description 'notes'"
+    refute options[:_retryable]
+
+    answer_with(client, '{"restored": true}')
+
+    assert_equal({ restored: true }, client.restore_scvmm_vm_checkpoint(id: GUID, checkpoint_id: CP_ID))
+    _kind, rscript, roptions = client.recorded_shells.last
+
+    assert_includes rscript, 'Restore-SCVMCheckpoint -VMCheckpoint $fogCp'
+    refute_includes rscript, 'Restore-SCVMCheckpoint -VMCheckpoint $fogCp -VMMServer'
+    refute roptions[:_retryable]
+    assert_raises(ArgumentError) { client.restore_scvmm_vm_checkpoint(id: GUID, checkpoint_id: 'bad') }
   end
 end
