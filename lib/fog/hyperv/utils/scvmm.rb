@@ -1,18 +1,14 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/host_input'
 require 'fog/hyperv/utils/ps_quote'
 
-# The SCVMM management-mode seam: the option parsing both client classes
-# share, the script envelope every SCVMM script rides (the VirtualMachineManager
-# preamble + the sentinel answer protocol), and the D3 identity lookup. In
-# SCVMM mode the CR url addresses the VMM server's own WinRM listener, so
-# every script rides the endpoint's own reused shell — the data plane never
-# changes shape.
+# What every SCVMM script shares: the options, the wrapper with the VMM connection, and the
+# lookup by either id. The url of the resource is the VMM server, so every script runs on its
+# own shell. scvmm_lookup.rb, scvmm_create.rb and scvmm_rows.rb hold the rest of this module.
 module Fog::Hyperv::Utils::Scvmm
-  # The contract's fabric sections, in contract order. csvs rides the clusters'
-  # SharedVolumes — ONE Get-SCVMHostCluster read feeds both sections.
+  # The fabric sections in the order of the contract. One Get-SCVMHostCluster read answers
+  # clusters and csvs.
   SECTIONS = %i[
     server clusters hosts host_groups clouds storage_classifications csvs
     vm_networks vm_subnets logical_switches port_classifications
@@ -24,30 +20,60 @@ module Fog::Hyperv::Utils::Scvmm
   MANAGEMENT_MODES = %i[direct scvmm].freeze
   PORT_RANGE = (1..65_535)
 
-  # The projections every Phase 2 script selects: the VM object properties the
-  # design record names for the field mapping, and the child rows the display
-  # summary rides. A library-stored machine's VMId is null until placement —
-  # it resolves through ID only (the D3 async window).
-  SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, Status, Memory, CPUCount, Generation, ' \
-                    'IsHighlyAvailable, Location, CloudId, HostClusterName, HasCheckpoints'
-  SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, VMNetworkId, VMNetworkName, VMSubnetId, VMSubnetName, ' \
-                         'LogicalSwitchId, LogicalSwitchName, PortClassificationId, PortClassificationName, ' \
-                         'MACAddress, MACAddressType, MACAddressPoolId, ' \
-                         'IPV4AddressPoolId, IPV4Addresses, IPV6AddressPoolId, IPV6Addresses, ' \
-                         'VlanEnabled, VlanID, IsConnected'
-  SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, Size'
+  # The creates that name a generation. A clone takes it from its template.
+  GENERATION_SETS = %i[new_vm_from_hw_profile].freeze
+
+  # The fields every SCVMM script reads. VMId is null until the machine is placed, so such a
+  # machine is found by ID only. Foreman's notes are the description.
+  SCVMM_VM_FIELDS = 'VMId, ID, Name, HostName, ' \
+                    "@{Name='Status';Expression={[string]$_.Status}}, " \
+                    'Memory, CPUCount, Generation, Description, ' \
+                    'IsHighlyAvailable, Location, CloudId, HostClusterName, ' \
+                    'DynamicMemoryEnabled, DynamicMemoryMinimumMB, DynamicMemoryMaximumMB, ' \
+                    "@{Name='ClusterPreferredOwner';Expression={" \
+                    '@($_.ClusterPreferredOwner | Where-Object { $null -ne $_ } | ForEach-Object { $_.Name })}}, ' \
+                    "@{Name='TPMEnabled';Expression={ if ($_.PSObject.Properties['TPMEnabled']) { $_.TPMEnabled } else { $null } }}"
+  # Computed fields need `else { $null }`: PowerShell 5.1 writes an if without else as {}. Names
+  # with acronyms are given in lower case, because uncamelize would break them; @() keeps a
+  # single address in an array.
+  SCVMM_ADAPTER_FIELDS = 'Id, VMId, Name, ' \
+                         "@{Name='VMNetworkId';Expression={if ($_.VMNetwork) { [string]$_.VMNetwork.Id } else { $null }}}, " \
+                         "@{Name='VMNetworkName';Expression={$_.VMNetwork.Name}}, " \
+                         "@{Name='VMSubnetId';Expression={if ($_.VMSubnet) { [string]$_.VMSubnet.Id } else { $null }}}, " \
+                         "@{Name='VMSubnetName';Expression={$_.VMSubnet.Name}}, " \
+                         "@{Name='LogicalSwitchId';Expression={if ($_.LogicalSwitch) { [string]$_.LogicalSwitch.Id } else { $null }}}, " \
+                         "@{Name='LogicalSwitchName';Expression={$_.LogicalSwitch.Name}}, " \
+                         "@{Name='PortClassificationId';Expression={if ($_.PortClassification) { " \
+                         '[string]$_.PortClassification.Id } else { $null }}}, ' \
+                         "@{Name='PortClassificationName';Expression={$_.PortClassification.Name}}, " \
+                         'MACAddress, MACAddressPoolId, IPV4AddressPoolId, IPV6AddressPoolId, IsConnected, ' \
+                         "@{Name='mac_address_type';Expression={[string]$_.MACAddressType}}, " \
+                         "@{Name='ipv4_addresses';Expression={@($_.IPv4Addresses)}}, " \
+                         "@{Name='ipv6_addresses';Expression={@($_.IPv6Addresses)}}, " \
+                         "@{Name='vlan_enabled';Expression={$_.VLanEnabled}}, " \
+                         "@{Name='vlan_id';Expression={$_.VLanID}}"
+  # Measured: the drive carries no Path/Size/ControllerType — Path/Size compute via the VirtualHardDisk join; ControllerType: input only.
+  SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ' \
+                      "@{Name='Path';Expression={if ($_.VirtualHardDisk) { $_.VirtualHardDisk.Location } else { $null }}}, " \
+                      "@{Name='Size';Expression={if ($_.VirtualHardDisk) " \
+                      '{ if ($_.VirtualHardDisk.MaximumSize) { $_.VirtualHardDisk.MaximumSize } ' \
+                      'else { $_.VirtualHardDisk.Size } } else { $null }}}'
   SCVMM_DVD_FIELDS = 'Id, VMId, Name, Bus, Lun, ControllerType, Path, HostComputerPath'
 
-  # The sentinel protocol: a script answers a JSON object whose fog_error key
-  # names a miss, a refusal, or an infrastructure failure; each crosses the
-  # seam as a structured fog error, never a bare RuntimeError.
+  # Adapter fabric references that must resolve to typed objects (key => cmdlet, var, label).
+  NIC_OBJECT_REFS = {
+    vm_network: ['Get-SCVMNetwork', 'fogNicNetwork', 'VM network'],
+    vm_subnet: ['Get-SCVMSubnet', 'fogNicSubnet', 'VM subnet'],
+    logical_switch: ['Get-SCLogicalSwitch', 'fogNicSwitch', 'logical switch'],
+    logical_network: ['Get-SCLogicalNetwork', 'fogNicLnd', 'logical network'],
+    port_classification: ['Get-SCPortClassification', 'fogNicPort', 'port classification']
+  }.freeze
+
+  # Sentinel error codes mapped to structured fog exceptions.
   NOT_FOUND = 'FOG_SCVMM_NOT_FOUND'
   REFUSED = 'FOG_SCVMM_REFUSED'
   FAILED = 'FOG_SCVMM_ERROR'
 
-  # The probe gates this vocabulary as ONE unit, and the repo's own
-  # ModuleLength note is the judgment this eigenclass inherits.
-  # rubocop:disable-next Metrics/ClassLength
   class << self
     # Blank names the direct mode every existing client uses; string forms
     # downcase; anything else is refused naming the option.
@@ -61,9 +87,7 @@ module Fog::Hyperv::Utils::Scvmm
       raise ArgumentError, "hyperv_management_mode takes :direct or :scvmm and got #{value.inspect}"
     end
 
-    # Blank falls to the localhost default — the D1 posture: Get-SCVMMServer
-    # -ComputerName localhost on the VMM server itself avoids the Kerberos
-    # double-hop. A named value is HostInput-validated, never repaired.
+    # Blank defaults to localhost to avoid a Kerberos double-hop; named values are validated.
     def scvmm_server(options)
       value = options[:hyperv_scvmm_server]
       return DEFAULT_SERVER if value.nil? || value.to_s.strip.empty?
@@ -71,23 +95,12 @@ module Fog::Hyperv::Utils::Scvmm
       Fog::Hyperv::Utils::HostInput.validate_host_input!(value.to_s, 'hyperv_scvmm_server')
     end
 
-    # The VMM service port — 8100 is Learn's own number. Base 10 is explicit
-    # for the string form, and refuse-don't-repair names the option: a Float
-    # is refused, never truncated into a whole number.
+    # VMM service port (default 8100, whole integer 1..65535).
     def scvmm_port(options)
       value = options[:hyperv_scvmm_port]
       return DEFAULT_PORT if value.nil? || value.to_s.strip.empty?
 
-      number =
-        begin
-          case value
-          when String then Integer(value, 10)
-          when Integer then value
-          else raise TypeError, 'not a whole number'
-          end
-        rescue ArgumentError, TypeError
-          raise ArgumentError, "hyperv_scvmm_port must be a whole number, not #{value.inspect}"
-        end
+      number = whole_number(value, 'hyperv_scvmm_port')
       raise ArgumentError, "hyperv_scvmm_port must be between 1 and 65535, not #{value.inspect}" unless PORT_RANGE.cover?(number)
 
       number
@@ -109,24 +122,39 @@ module Fog::Hyperv::Utils::Scvmm
       list
     end
 
-    # The answer side of the filter: ONLY the named sections answer, and a
-    # section the answer omits decodes to its empty shape — never a crash.
+    # Fields that are always an array in the contract. PowerShell may answer one value or null,
+    # so the decoded rows are corrected here. A missing section becomes its empty shape.
+    NORMALIZED_ARRAY_FIELDS = {
+      clouds: %i[host_group_ids],
+      mac_pools: %i[host_group_ids],
+      vm_subnets: %i[subnet_vlans]
+    }.freeze
+
     def slice_fabric(data, names)
       names.each_with_object({}) do |name, out|
         value = data[name]
-        out[name] = if value.nil?
-                      name == :server ? {} : []
-                    else
-                      value
-                    end
+        out[name] =
+          if value.nil?
+            name == :server ? {} : []
+          elsif NORMALIZED_ARRAY_FIELDS.key?(name) && value.is_a?(Array)
+            value.map { |row| normalize_array_fields(row, name) }
+          else
+            value
+          end
       end
     end
 
-    # The envelope every SCVMM script rides: an isolated scriptblock whose
-    # preference changes die with it, the two sentinel emitters the bodies
-    # call, the preamble (one-time import + cached connection), then the body;
-    # the catch answers the infrastructure sentinel so a module-import or
-    # connection failure crosses as a structured error.
+    def normalize_array_fields(row, name)
+      return row unless row.is_a?(Hash)
+
+      NORMALIZED_ARRAY_FIELDS[name].each_with_object(row.dup) do |field, normalized|
+        normalized[field] = Fog::Hyperv.wrap_rows(row[field])
+      end
+    end
+
+    # The wrapper of every SCVMM script: a script block of its own, the functions that print an
+    # error answer, the preamble and the body. A failed module import or connection becomes a
+    # structured error.
     def wrap_script(body, server:, port:)
       <<~PS
         & {
@@ -147,12 +175,9 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The preamble: the module import paid ONCE per reused runspace (Get-Module
-    # guards it), the VMM connection cached per REQUESTED server name (not the
-    # object's Name — -ComputerName localhost can answer an FQDN Name, and a
-    # Name comparison would miss every time). Every interpolated value is
-    # HostInput-validated and PsQuote-quoted; zero Add-Type keeps the
-    # composition WDAC / Constrained Language Mode safe.
+    # Imports the module once per runspace and keeps the connection per requested server name;
+    # the object's own Name can differ from it. Values are validated and quoted, and nothing
+    # compiles code, so Constrained Language Mode works.
     def preamble(server:, port:)
       server = Fog::Hyperv::Utils::HostInput.validate_host_input!(server.to_s, 'hyperv_scvmm_server')
       unless port.is_a?(Integer) && PORT_RANGE.cover?(port)
@@ -164,9 +189,10 @@ module Fog::Hyperv::Utils::Scvmm
         if (-not (Get-Module -Name VirtualMachineManager)) {
           Import-Module -Name VirtualMachineManager -ErrorAction Stop | Out-Null
         }
-        if (-not $script:FogVmmServer -or $script:FogVmmServerName -ne $fogServer) {
+        if (-not $script:FogVmmServer -or $script:FogVmmServerName -ne $fogServer -or $script:FogVmmServerPort -ne #{port} -or -not $script:FogVmmServer.IsConnected) {
           $script:FogVmmServer = Get-SCVMMServer -ComputerName $fogServer -TCPPort #{port} -ErrorAction Stop
           $script:FogVmmServerName = $fogServer
+          $script:FogVmmServerPort = #{port}
         }
       PS
     end
@@ -185,122 +211,55 @@ module Fog::Hyperv::Utils::Scvmm
       PS
     end
 
-    # The D3 identity lookup: Get-SCVirtualMachine has no -VMId parameter, so
-    # the match is client-side — EITHER the Hyper-V VMId or the SCVMM ID
-    # resolves, which is how a direct-mode bootdisk vm_id and an in-flight
-    # scvmm_id both find their machine.
-    def vm_lookup_snippet(id:)
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
-      <<~PS
-        $fogVM = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer |
-          Where-Object { $_.VMId -eq #{quoted} -or $_.ID -eq #{quoted} }) |
-          Select-Object -First 1
-      PS
+    def scvmm_validate_create_security!(intent)
+      if intent[:secure_boot_enabled] == true && intent[:generation] == 1
+        raise ArgumentError, 'secure_boot_enabled requires generation 2 — a Gen 1 machine has no Secure Boot'
+      end
+
+      if intent[:tpm_enabled] == true && intent[:generation] == 1
+        raise ArgumentError, Fog::Hyperv::Utils::ScvmmVmSettings.tpm_generation.message
+      end
+
+      return unless !intent[:secure_boot_template].to_s.strip.empty? && intent[:secure_boot_enabled] != true
+
+      raise ArgumentError, 'secure_boot_template requires secure_boot_enabled'
     end
 
-    # The lookup PLUS the miss sentinel: every VM-targeted body resolves the
-    # machine first, and a miss answers FOG_SCVMM_NOT_FOUND — the sentinel
-    # protocol turns it into Fog::Errors::NotFound, never a nil-dereference
-    # deeper in the script.
-    def require_vm_snippet(id:, label: 'virtual machine')
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
+    def scvmm_create_answer(intent)
+      quoted = Fog::Hyperv::Utils::PsQuote.quote(intent[:name].to_s)
       <<~PS
-        #{vm_lookup_snippet(id: id)}
-        if ($null -eq $fogVM) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
+        $fogNewId = $null
+        if ($null -ne $fogJob -and $fogJob.PSObject.Properties['ResultObjectID'] -and $null -ne $fogJob.ResultObjectID) {
+          $fogNewId = [string]$fogJob.ResultObjectID
         }
-      PS
-    end
-
-    # The adapter resolved INSIDE the already-resolved VM, with the same miss
-    # sentinel: the child's identity never dangles into a nil-dereference.
-    def require_adapter_snippet(id:, label: 'virtual network adapter')
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
-      <<~PS
-        $fogNic = @(Get-SCVirtualNetworkAdapter -VM $fogVM -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Id -eq #{quoted} }) |
-          Select-Object -First 1
-        if ($null -eq $fogNic) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
+        $fogVM = $null
+        if ($fogNewId) {
+          $fogVM = try { Get-SCVirtualMachine -VMMServer $script:FogVmmServer -ID $fogNewId -ErrorAction Stop | Select-Object -First 1 } catch { $null }
         }
-      PS
-    end
-
-    # The disk drive resolved INSIDE the already-resolved VM, same protocol.
-    def require_disk_snippet(id:, label: 'virtual hard disk drive')
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
-      <<~PS
-        $fogDisk = @(Get-SCVirtualDiskDrive -VM $fogVM -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Id -eq #{quoted} }) |
-          Select-Object -First 1
-        if ($null -eq $fogDisk) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
+        if (-not $fogVM) {
+          $fogVM = Get-SCVirtualMachine -VMMServer $script:FogVmmServer -Name #{quoted} | Select-Object -First 1
         }
-      PS
-    end
-
-    # A fabric pool resolved by name OR GUID with the same miss sentinel: the
-    # grants and the pool-referencing requests name their pool the way every
-    # fabric object is named — the caller's choice of either identity shape.
-    def require_pool_snippet(cmdlet:, name:, label:)
-      quoted = Fog::Hyperv::Utils::PsQuote.quote(name.to_s)
-      <<~PS
-        $fogPool = @(#{cmdlet} -VMMServer $script:FogVmmServer |
-          Where-Object { $_.Name -eq #{quoted} -or $_.Id -eq #{quoted} }) |
-          Select-Object -First 1
-        if ($null -eq $fogPool) {
-          Fog-ScvmmSentinel '#{NOT_FOUND}' "no #{label} matches #{quoted}"
-          return
+        $fogOut = [PSCustomObject]@{
+          vm = $(if ($fogVM) { $fogVM | Select-Object #{SCVMM_VM_FIELDS} } else { $null })
+          job = $(if ($fogJob) { $fogJob | Select-Object Id } else { $null })
+          completed = $false
+          existing_adapter_ids = $(if ($fogExistingAdapterIds) { @($fogExistingAdapterIds) } else { @() })
+          chosen_macs = $(if ($fogChosenMacs) { @($fogChosenMacs) } else { @() })
+          placement_path = $(if ($fogPath) { $fogPath } else { $null })
         }
+        Fog-ScvmmJson $fogOut
       PS
     end
 
-    # The NIC wire list — the probe's VM-set surface — as ONE list of PS
-    # parameter fragments; the add and set requests compose from it together,
-    # so a parameter-set drift cannot separate them.
-    def nic_param_parts(vm_network: nil, vm_subnet: nil, logical_network: nil, # rubocop:disable Metrics/ParameterLists
-                        port_classification: nil, vlans_enabled: nil, vlan_id: nil,
-                        mac_address: nil, mac_address_type: nil)
-      parts = []
-      parts << "-VMNetwork #{Fog::Hyperv::Utils::PsQuote.quote(vm_network.to_s)}" if vm_network
-      parts << "-VMSubnet #{Fog::Hyperv::Utils::PsQuote.quote(vm_subnet.to_s)}" if vm_subnet
-      parts << "-LogicalNetwork #{Fog::Hyperv::Utils::PsQuote.quote(logical_network.to_s)}" if logical_network
-      parts << "-PortClassification #{Fog::Hyperv::Utils::PsQuote.quote(port_classification.to_s)}" if port_classification
-      parts << "-VLanEnabled $#{vlans_enabled}" unless vlans_enabled.nil?
-      parts << "-VLanID #{whole_number(vlan_id, 'vlan_id')}" unless vlan_id.nil?
-      parts << "-MACAddress #{Fog::Hyperv::Utils::PsQuote.quote(mac_address.to_s)}" if mac_address
-      parts << "-MACAddressType #{Fog::Hyperv::Utils::PsQuote.quote(mac_address_type.to_s)}" if mac_address_type
-      parts
+    # Accepts only true and false, and names the option otherwise.
+    def strict_bool(value, option)
+      return true if value == true
+      return false if value == false
+
+      raise ArgumentError, "#{option} must be true or false, not #{value.inspect}"
     end
 
-    # The SCVMM Status strings the design record names, mapped to the model's
-    # VM_STATE enum. A status this map cannot name degrades to nil — the same
-    # fail-open shape as the fabric's empty sections — so an unexpected Phase 7
-    # value never crashes a model merge.
-    VM_STATE_MAP = {
-      'running' => :Running, 'off' => :Off, 'stopped' => :Off,
-      'starting' => :Starting, 'stopping' => :Stopping,
-      'paused' => :Paused, 'saved' => :Saved
-    }.freeze
-
-    # A clone's generation comes from its template/source on the wire (1/2);
-    # the model carries the enum symbols its own reads answer.
-    VM_GENERATION_MAP = { 1 => :BIOS, 2 => :UEFI, '1' => :BIOS, '2' => :UEFI }.freeze
-
-    def vm_state(status)
-      VM_STATE_MAP[status.to_s.strip.downcase]
-    end
-
-    def vm_generation(value)
-      VM_GENERATION_MAP[value.is_a?(String) ? value.strip : value]
-    end
-
-    # Whole-number coercion for the wire's numeric parameters: nil stays nil,
-    # the string form reads base 10, anything else — a Float included — is
-    # refused verbatim naming the parameter (refuse-don't-repair, never truncates).
+    # Strict base-10 integer coercion; rejects floats and non-integers.
     def whole_number(value, option)
       return nil if value.nil?
 
@@ -313,55 +272,21 @@ module Fog::Hyperv::Utils::Scvmm
       raise ArgumentError, "#{option} must be a whole number, not #{value.inspect}"
     end
 
-    # The D3 row mapping: a cmdlet row answers the model's attribute names —
-    # VMId IS Server#id, the SCVMM ID rides as scvmm_id, Memory is MB while
-    # the model carries bytes — and every unmappable value degrades to nil
-    # instead of crashing the merge it feeds.
-    def vm_row(row)
-      row ||= {}
-      {
-        id: row[:vm_id],
-        scvmm_id: row[:id],
-        name: row[:name],
-        computer_name: row[:host_name],
-        state: vm_state(row[:status]),
-        memory_startup: row[:memory] && (row[:memory].to_i * 1_048_576),
-        processor_count: row[:cpu_count],
-        generation: vm_generation(row[:generation]),
-        is_clustered: row[:is_highly_available],
-        path: row[:location],
-        cloud_id: row[:cloud_id],
-        host_cluster_name: row[:host_cluster_name],
-        has_checkpoints: row[:has_checkpoints]
-      }
-    end
-
     # The power-verb envelope the start/stop/restart requests share: resolve
-    # the machine (the D3 rule), run the verb — suppress whatever it emits so
-    # the answer stream stays ONE JSON object — and answer the verdict.
-    def power_verb_body(id:, verb:, verdict:)
+    # the machine by either id, run the verbs in order — suppress whatever they emit
+    # so the answer stream stays ONE JSON object — and answer the verdict.
+    def power_verb_body(id:, verb:, verdict:, scvmm_id: nil)
       <<~PS
-        #{require_vm_snippet(id: id)}
-        $null = #{verb} -VM $fogVM -VMMServer $script:FogVmmServer
+        #{require_vm_snippet(id: id, scvmm_id: scvmm_id)}
+        #{Array(verb).map { |name| "$null = #{name} -VM $fogVM" }.join("\n")}
         $fogOut = [PSCustomObject]@{ #{verdict} = $true }
         Fog-ScvmmJson $fogOut
       PS
     end
 
-    # The answer protocol: JSON plus uncamelize on success; the sentinels map
-    # to the fog error surface, and an empty, undecodable, or non-object
-    # answer is a ServiceError — nothing bare crosses the seam.
+    # Decodes JSON answers and maps sentinel errors to fog exceptions.
     def decode(out)
-      body = out.stdout.to_s.strip
-      raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered nothing' if body.empty?
-
-      reply = begin
-        Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
-      rescue StandardError
-        raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered no decodable JSON'
-      end
-      raise Fog::Hyperv::Errors::ServiceError, 'the SCVMM read answered no decodable JSON object' unless reply.is_a?(Hash)
-
+      reply = Fog::Hyperv.decode_json_body!(out.stdout, 'the SCVMM read', shape: :object)
       case reply[:fog_error]
       when NOT_FOUND then raise Fog::Errors::NotFound, reply[:message].to_s
       when REFUSED then raise Fog::Hyperv::Errors::OperationRefused, reply[:message].to_s
@@ -370,25 +295,24 @@ module Fog::Hyperv::Utils::Scvmm
       reply
     end
 
-    # One margin's worth of re-indentation for a fragment riding the envelope;
-    # blank lines pass through untouched.
+    # Indents a part of a script. Blank lines stay blank.
     def indent(fragment, margin = '    ')
       fragment.lines.map { |line| line.strip.empty? ? line : margin + line }.join
     end
     private :indent
   end
 
-  # One SCVMM script on the endpoint's own reused shell — the SCVMM server IS
-  # the endpoint in this mode, so the script rides the primary connection and
-  # the shell registry like every other request. The preamble's import and
-  # connection are paid once per shell; this call pays one RTT.
+  # Runs one SCVMM script on the shell of the endpoint and answers the decoded object. A script
+  # that changes something is never retried, because a lost answer does not mean that it did not
+  # run.
   # @param body [String] the PowerShell body, composed by this module's builders
+  # @param retryable [Boolean] may a lost FIRST round trip repeat the call
   # @return [Hash] the decoded, uncamelized answer
-  def run_scvmm_script(body)
+  def run_scvmm_script(body, retryable: false)
     script = Fog::Hyperv::Utils::Scvmm.wrap_script(body, server: hyperv_scvmm_server, port: hyperv_scvmm_port)
     out =
       begin
-        run_cmd(script, _skip_json: true)
+        run_cmd(script, _skip_json: true, _retryable: retryable)
       rescue Fog::Hyperv::Errors::ServiceError
         raise
       rescue StandardError => e
@@ -398,3 +322,8 @@ module Fog::Hyperv::Utils::Scvmm
     Fog::Hyperv::Utils::Scvmm.decode(out)
   end
 end
+
+# These files add to the module above, so they load after it.
+require 'fog/hyperv/utils/scvmm_create'
+require 'fog/hyperv/utils/scvmm_lookup'
+require 'fog/hyperv/utils/scvmm_rows'

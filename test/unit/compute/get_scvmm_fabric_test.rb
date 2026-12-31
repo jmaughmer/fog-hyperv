@@ -52,6 +52,99 @@ class UnitGetScvmmFabricTest < Minitest::Test
     assert_includes script, '$fogSections = [ordered]@{}'
   end
 
+  def test_the_computed_identity_fields_carry_their_string_casts
+    answer('{"hosts": [], "clouds": []}')
+
+    @client.get_scvmm_fabric(sections: %i[hosts clouds])
+    script = script_of(@client.recorded_shells.first)
+
+    # Measured: an uncast [Guid] inside a Select-Object computed property
+    # objectifies to a {"value","Guid"} object — no string consumer matches it.
+    assert_includes script, '[string]$_.Data.HostClusterID'
+    assert_includes script, '[string]$_.Data.HostGroupID'
+    assert_includes script, 'ForEach-Object { [string]$_.Id }'
+  end
+
+  def test_the_enum_and_canonical_fields_ride_their_cast_computeds
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[clusters vm_networks ip_pools])
+    script = script_of(@client.recorded_shells.first)
+
+    # The enum-shaped fields ride [string]-cast computeds, and ip_pools
+    # projects the canonical is_ipv6 key: uncamelize mangles an IsIPv6 run
+    # into :is_i_pv6.
+    assert_includes script, "@{n='VirtualizationPlatform';e={[string]$_.VirtualizationPlatform}}"
+    assert_includes script, "@{n='IsolationType';e={[string]$_.IsolationType}}"
+    assert_includes script, "@{n='is_ipv6';e={$_.IsIPv6}}"
+    refute_includes script, 'CaIpAddressPoolType', 'the unused pool-type fields are dropped'
+    refute_includes script, 'PaIpAddressPoolType'
+  end
+
+  def test_the_mac_pool_join_projects_the_live_host_groups
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[mac_pools])
+    script = script_of(@client.recorded_shells.first)
+
+    # The pool's HostGroups is the live-verified property; the raw
+    # HostGroupIds name the object does not carry would degrade to a phantom.
+    assert_includes script,
+                    "@{n='HostGroupIds';e={@($_.HostGroups | Where-Object { $null -ne $_ } | " \
+                    'ForEach-Object { [string]$_.Id })}}'
+  end
+
+  def test_the_logical_switch_section_carries_no_phantom_association_fields
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[logical_switches])
+    script = script_of(@client.recorded_shells.first)
+
+    # SCVMM 2025 exposes neither HostIds nor PortClassificationIds on a logical
+    # switch, nor any linking cmdlet: the phantom fields are dropped, not
+    # projected as nulls (the plugin's gate fails OPEN on the unknown).
+    refute_includes script, 'HostIds'
+    refute_includes script, 'PortClassificationIds'
+  end
+
+  def test_the_confirmed_phantom_fields_are_dropped_from_their_sections
+    answer('{}')
+
+    @client.get_scvmm_fabric
+    script = script_of(@client.recorded_shells.first)
+
+    # The review's confirmed always-null fields: a projection that asks for
+    # them answers nulls the plugin's cache would serve as real — dropped,
+    # never null-projected.
+    %w[VmNetworkIds StorageClassificationIds MemoryCapacity CpuCapacity
+       VirtualMachinePath ParentId MemoryMB CloudCapable HardwareProfileId].each do |phantom|
+      refute_includes script, phantom
+    end
+  end
+
+  def test_the_template_section_projects_the_operating_system_as_a_name_string
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[vm_templates])
+    script = script_of(@client.recorded_shells.first)
+
+    assert_includes script, "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}",
+                    'the template row carries the OS name, never the object the JSON cannot name'
+  end
+
+  def test_the_fabric_answers_the_contract_array_fields_as_arrays
+    answer('{"clouds": [{"Name": "c1", "HostGroupIds": "hg-1"}], ' \
+           '"mac_pools": [{"Name": "p1"}], ' \
+           '"vm_subnets": [{"Name": "s1", "SubnetVlans": [10]}]}')
+
+    fabric = @client.get_scvmm_fabric(sections: %i[clouds mac_pools vm_subnets])
+
+    assert_equal ['hg-1'], fabric[:clouds].first[:host_group_ids], 'a scalar rides the one wrap'
+    assert_equal [], fabric[:mac_pools].first[:host_group_ids],
+                 'a pool the wire did not answer still promises the array'
+    assert_equal [10], fabric[:vm_subnets].first[:subnet_vlans]
+  end
+
   def test_a_second_read_costs_one_more_shell_and_no_probes_fan_out
     answer('{"clusters": []}')
 
@@ -125,8 +218,10 @@ class UnitGetScvmmFabricTest < Minitest::Test
     fabric = mock.get_scvmm_fabric
 
     assert_equal Fog::Hyperv::Utils::Scvmm::SECTIONS, fabric.keys
-    assert_equal 'hv-cluster.example.com', fabric[:clusters].first[:name]
-    assert_equal 'Volume1', fabric[:csvs].first[:name]
+    assert_equal 'cluster-1.example.com', fabric[:clusters].first[:name]
+    # The captured csvs carry the full mount path, not the bare volume name the
+    # fabricated fixture used to invent.
+    assert_equal 'C:\ClusterStorage\Volume3', fabric[:csvs].first[:name]
     assert_equal 'scvmm.example.com', fabric[:server][:name]
   ensure
     Fog.unmock!
@@ -140,7 +235,7 @@ class UnitGetScvmmFabricTest < Minitest::Test
     fabric = mock.get_scvmm_fabric(sections: %i[clusters vm_networks])
 
     assert_equal %i[clusters vm_networks], fabric.keys
-    assert_equal 'lab-vlan-network', fabric[:vm_networks].first[:name]
+    assert_equal 'vm-network-1', fabric[:vm_networks].first[:name]
   ensure
     Fog.unmock!
   end

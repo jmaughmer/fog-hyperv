@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/json'
 
@@ -18,35 +19,10 @@ require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_auto_failb
 class UnitClusterRoleFailbackTest < Minitest::Test
   GUID = 'e8f37f42-5b1a-4c2d-9e6f-0a1b2c3d4e5f'
 
-  # Fog::Hyperv::Compute::Real dials WinRM on initialize; this request only
-  # ever reaches run_cmd, so connect dials nothing and run_cmd is recorded —
-  # the OfflineClient shape the contract established, answering canned stdout.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :cmd_calls
-    attr_accessor :stdout_to_answer
-
-    def initialize(options)
-      @cmd_calls = []
-      @stdout_to_answer = ''
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmd(cmd, **opts)
-      @cmd_calls << [cmd, opts]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@stdout_to_answer, '', 0)
-    end
-  end
-
   def setup
     Fog.mock!
     @client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-    @real = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @real = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   def teardown
@@ -87,33 +63,23 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     # which is a different claim than the cluster having answered 0.
     # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, role.auto_failback
-    # 4294967295..4294967295 is the answer a cluster with no
-    # failback window gives; it means "off", not "a window at minute 4.2 billion".
-    assert_nil role.failback_window
   end
 
-  def test_the_model_reads_the_sentinel_and_the_reported_pair
-    on = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(
-      auto_failback_type: 1, failback_window_start: 1500, failback_window_end: 2400
-    )
+  def test_the_model_reads_the_three_failback_states
+    on = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(auto_failback_type: 1)
 
     assert on.auto_failback
-    assert_equal [1500, 2400], on.failback_window
 
-    off = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(
-      auto_failback_type: 0, failback_window_start: 4_294_967_295, failback_window_end: 4_294_967_295
-    )
+    off = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(auto_failback_type: 0)
 
     # rubocop:disable-next Minitest/RefuteFalse
     assert_equal false, off.auto_failback
-    assert_nil off.failback_window
 
     # A role that never reported the property answers "I do not know", not
     # "failback is off" — the same refusal-not-guessing rule as the reads.
     unknown = Fog::Hyperv::Compute::ClusterVirtualMachineRole.new(name: 'Virtual Machine x')
 
     assert_nil unknown.auto_failback
-    assert_nil unknown.failback_window
   end
 
   # -- the write script ---------------------------------------------------------
@@ -158,10 +124,12 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # The write is proven by a fresh read, not by the object that was pushed:
   # a property set can answer success and not stick (the Priority refusal was
   # only loud because it threw; a silent no-stick must not read as applied).
+  # The re-read rides the machine id, never the name: -Name binds a bracketed
+  # name as a wildcard pattern.
   def test_the_failback_script_proves_the_write_by_reading_it_back
     script = subject.build_failback_script(id: GUID, enabled: true)
 
-    assert_includes script, 'Get-ClusterGroup -Name $group.Name'
+    assert_includes script, "Get-ClusterGroup -VMId ([guid]'#{GUID}')"
     assert_includes script, "$answer['actual']"
     assert_includes script, 'applied'
     assert_includes script, 'refused'
@@ -177,14 +145,16 @@ class UnitClusterRoleFailbackTest < Minitest::Test
     assert_includes script, 'no-role'
   end
 
-  # The remote group name is only ever used remotely ($group.Name inside the
-  # script); nothing read from the cluster comes back through Ruby's
-  # interpolation on a later leg.
+  # The remote group name never rides a cmdlet's -Name leg at all: -Name
+  # interprets its value as a wildcard pattern, and a bracketed machine name
+  # (web[01]) matches nothing — or the wrong group — through it. The re-read
+  # rides the validated machine id instead.
   def test_the_failback_script_never_interpolates_remote_values_in_ruby
     script = subject.build_failback_script(id: GUID, enabled: true)
 
-    assert_includes script, '-Name $group.Name'
-    refute_includes script, "-Name '#{GUID}'"
+    refute_includes script, 'Get-ClusterGroup -Name'
+    assert_includes script, "Get-ClusterGroup -VMId ([guid]'#{GUID}')"
+    refute_includes script, '-Name $group.Name'
   end
 
   [nil, '', 'not-a-guid', '00000000-0000-0000-0000-000000000000'].each_with_index do |bad, i|
@@ -247,7 +217,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   # -- the requests --------------------------------------------------------------
 
   def test_the_real_request_sends_the_script_to_the_writing_node
-    @real.stdout_to_answer = verdict(result: 'applied', actual: 1)
+    @real.verdict = verdict(result: 'applied', actual: 1)
 
     assert @real.set_cluster_virtual_machine_role_auto_failback(
       id: GUID, auto_failback: true, computer_name: 'NODE2'
@@ -282,7 +252,7 @@ class UnitClusterRoleFailbackTest < Minitest::Test
   end
 
   def test_the_real_request_raises_when_the_cluster_refuses
-    @real.stdout_to_answer = verdict(result: 'refused', error: 'Unable to save property changes')
+    @real.verdict = verdict(result: 'refused', error: 'Unable to save property changes')
 
     assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
       @real.set_cluster_virtual_machine_role_auto_failback(id: GUID, auto_failback: true)

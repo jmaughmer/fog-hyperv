@@ -38,6 +38,8 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - name: Run the test suite
+        env:
+          REQUIRE_PWSH: '1'
         run: bundle exec rake
       - name: Archive the test report
         if: always()

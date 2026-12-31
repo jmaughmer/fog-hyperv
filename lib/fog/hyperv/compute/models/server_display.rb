@@ -7,28 +7,88 @@ module Fog
       # one service call fills the associations the page renders, and it
       # fails open — a page must never die on a display read.
       module ServerDisplay
+        DISPLAY_ASSOCIATIONS = %i[bios security network_adapters hard_drives dvd_drives].freeze
+
         # Load the batched display read into the VM show page's associations; fails open.
         # @return [Boolean] whether the batch answered and was loaded
         def load_display_summary!
+          return scvmm_load_display_summary! if service.scvmm?
           return false unless persisted?
 
-          return scvmm_load_display_summary! if service.scvmm?
-
-          reply = begin
+          fetch = lambda do
             service.get_vm_display_summary(vm_id: vm_id, computer_name: computer_name, bios: generation == :BIOS)
           rescue StandardError
             nil
           end
-          return false if reply.nil?
 
-          load_display_firmware(reply[:firmware])
-          self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
-          self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
-          load_display_vhds(reply[:vhds])
-          true
+          hydrate_display_summary!(fetch: fetch) do |reply|
+            load_display_firmware(reply[:firmware])
+            self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
+            self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
+            load_display_vhds(reply[:vhds])
+            load_display_vlans(reply[:vlans])
+            load_display_security(reply[:security])
+            self.checkpoint_count = reply[:checkpoint_count]
+          end
         end
 
         private
+
+        def hydrate_display_summary!(fetch:)
+          return true if display_summary_loaded?
+
+          reply = fetch.call
+          return false if reply.nil?
+
+          begin
+            yield reply
+          rescue StandardError
+            reset_display_summary!
+            return false
+          end
+          @display_summary = reply
+          @display_summary_loaded = true
+          true
+        end
+
+        def display_summary_loaded?
+          @display_summary_loaded == true
+        end
+
+        def reset_display_summary!
+          DISPLAY_ASSOCIATIONS.each { |name| associations.delete(name) }
+          self.checkpoint_count = nil
+          remove_instance_variable(:@display_summary) if instance_variable_defined?(:@display_summary)
+          remove_instance_variable(:@display_summary_loaded) if instance_variable_defined?(:@display_summary_loaded)
+        end
+
+        # Pin each VLAN row to the adapter whose read produced it — the batch
+        # pairs them at construction; a row without its adapter's id stays lazy.
+        def load_display_vlans(rows)
+          Array(rows).each do |row|
+            adapter_id = row[:adapter_id]
+            next if adapter_id.nil? || adapter_id.to_s.empty?
+
+            network_adapters.each do |nic|
+              next unless nic.id.to_s.casecmp(adapter_id.to_s).zero?
+
+              nic.vlan_setting = Fog::Hyperv::Compute::NetworkAdapterVlan.new(
+                **row.except(:adapter_id), parent_adapter: nic, service: @service, vm: self
+              )
+            end
+          end
+        end
+
+        # The security row hydrates the memo the lazy getter reads; a Gen 1
+        # machine (or an absent Get-VMSecurity) leaves it nil and lazy.
+        def load_display_security(row)
+          return if row.nil? || row.empty?
+          return if associations[:security]
+
+          associations[:security] = Fog::Hyperv::Compute::Security.new(
+            **row, vm: self, service: @service, computer: @computer, cluster: @cluster
+          )
+        end
 
         # The first firmware row of the machine's own generation; a nil section stays lazy.
         def load_display_firmware(rows)

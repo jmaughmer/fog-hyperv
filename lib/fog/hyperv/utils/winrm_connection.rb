@@ -1,60 +1,77 @@
 # frozen_string_literal: true
 
+require 'monitor'
+
 module Fog
   module Hyperv
     module Utils
-      # Building and handing out the WinRM connections: the admission-aware
-      # connection lookup, the endpoint another machine answers on, the
-      # connection options, and the wider-window variant one long operation
-      # rides.
+      # Builds the WinRM connections and hands them out: one per machine, and one with a longer
+      # timeout for a long operation.
       module WinrmConnection
+        # The connection a call to +host+ uses; a host that does not belong to the endpoint is refused.
+        # @param operation_timeout [Integer,nil] seconds one operation may take, when not the default
+        # @return [WinRM::Connection]
+        def winrm_connection(host = '.', operation_timeout: nil)
+          base = connection(host)
+          operation_timeout ? long_operation_connection(base, operation_timeout) : base
+        end
+
         private
 
+        # Guards the tables of connections. It is a Monitor, because connect takes it again. Nothing
+        # inside it uses the network.
+        def connection_registry_mutex
+          @connection_registry_mutex ||= Monitor.new
+        end
+
         def connection(host)
-          # The endpoint's lazy self-report must precede the set check.
-          ensure_host_discovered! unless host.nil? || host.to_s.strip.empty? || %w[. localhost].include?(host.to_s.strip)
+          host = '.' if host.to_s.strip.empty?
+          # A cache entry is not proof that the name is valid.
+          refuse_unknown_host!(host) unless %w[. localhost].include?(host) ||
+                                            Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
 
-          if host.nil? || host.to_s.strip.empty?
-            host = '.'
-          elsif !%w[. localhost].include?(host.to_s.strip) &&
-                (!Fog::Hyperv::Utils::HostInput.valid_host_input?(host) || !endpoint_in_endpoint_set?(host))
-            refuse_unknown_host!(host)
+          known = connection_registry_mutex.synchronize { registered_connection(host) }
+          return known if known
+
+          endpoint = %w[. localhost].include?(host) ? @hyperv_endpoint : allowed_endpoint(host)
+          connection_registry_mutex.synchronize do
+            # Discovery, or another thread, can have added it in the meantime.
+            registered_connection(host) || connection_to(endpoint, host) || connect(endpoint)
           end
+        end
 
-          existing = @connections.find do |c_host, c_connection|
-            host_matches?(host.downcase, c_host.to_s.downcase) ||
-              host_matches?(host.downcase, URI(connection_endpoint(c_connection).to_s).host.to_s.downcase)
+        def registered_connection(host)
+          wanted = host.to_s.downcase
+          found = @connections.find do |c_host, c_connection|
+            host_matches?(wanted, c_host.to_s.downcase) ||
+              host_matches?(wanted, URI(connection_endpoint(c_connection).to_s).host.to_s.downcase)
           end
+          @connections[host] ||= found.last if found
+        end
 
-          if existing
-            @connections[host] = existing.last unless @connections.key? host
-            return existing.last
-          end
+        def connection_to(endpoint, host)
+          found = @connections.values.find { |candidate| connection_endpoint(candidate) == endpoint }
+          @connections[host] ||= found if found
+        end
 
-          if %w[. localhost].include? host
-            endpoint = @hyperv_endpoint
-          else
-            unless host.include?('.')
-              scheme = @hyperv_endpoint.nil? ? 'http' : URI.parse(@hyperv_endpoint).scheme.to_s
-              if scheme.casecmp('https').zero?
-                raise Fog::Hyperv::Errors::InvalidHostInput,
-                      "connection refuses #{host.inspect} on a TLS endpoint: an unqualified name carries no " \
-                      'certificate subject and no Kerberos service principal that means what it says'
-              end
+        # The endpoint of a host that belongs to this client; any other host is refused. May ask the
+        # endpoint for its names and for the nodes of its cluster.
+        def allowed_endpoint(host)
+          ensure_host_discovered!
+          known = Fog::Hyperv::Utils::HostInput.valid_host_input?(host) && endpoint_in_endpoint_set?(host)
+          refuse_unknown_host!(host) unless known
+
+          # The rule of validate_endpoint!: a bracketed IPv6 address has a certificate of its own.
+          bracketed_ip = host.start_with?('[') && host.end_with?(']')
+          unless host.include?('.') || bracketed_ip
+            scheme = @hyperv_endpoint.nil? ? 'http' : URI.parse(@hyperv_endpoint).scheme.to_s
+            if scheme.casecmp('https').zero? && @hyperv_ssl_verify
+              raise Fog::Hyperv::Errors::InvalidHostInput,
+                    "connection refuses #{host.inspect} on a TLS endpoint: an unqualified name carries no " \
+                    'certificate subject and no Kerberos service principal that means what it says'
             end
-            endpoint = endpoint_for(host)
           end
-
-          existing = @connections.find do |_, c_connection|
-            connection_endpoint(c_connection) == endpoint
-          end
-
-          if existing
-            @connections[host] = existing.last unless @connections.key? host
-            return existing.last
-          end
-
-          connect(endpoint)
+          endpoint_for(host)
         end
 
         # Builds the WinRM endpoint another machine answers on.
@@ -77,7 +94,8 @@ module Fog
 
           if URI.parse(endpoint).scheme.to_s.casecmp('https').zero?
             opts[:no_ssl_peer_verification] = true unless @hyperv_ssl_verify
-            opts[:ca_trust_path] = @hyperv_ca_trust_path if @hyperv_ca_trust_path
+            # A blank trust path is the system CA store: pass nothing, not an empty path.
+            opts[:ca_trust_path] = @hyperv_ca_trust_path unless @hyperv_ca_trust_path.to_s.empty?
             opts[:client_cert] = @hyperv_client_cert if @hyperv_client_cert
             opts[:client_key] = @hyperv_client_key if @hyperv_client_key
             opts[:key_pass] = @hyperv_key_pass if @hyperv_key_pass
@@ -94,7 +112,7 @@ module Fog
 
         # The endpoint a connection was created with.
         def connection_endpoint(conn)
-          @connection_endpoints&.[](conn)
+          connection_registry_mutex.synchronize { @connection_endpoints&.[](conn) }
         end
 
         def connect(endpoint = nil)
@@ -108,20 +126,23 @@ module Fog
 
           connection = WinRM::Connection.new opts
           connection.logger.level = :error
-          @connections[fqdn] = connection
-          # Identity-keyed: a recycled object_id must never hand a new connection an old endpoint.
-          (@connection_endpoints ||= {}.compare_by_identity)[connection] = endpoint
+          connection_registry_mutex.synchronize do
+            @connections[fqdn] = connection
+            # Identity-keyed: a recycled object_id must never hand a new connection an old endpoint.
+            (@connection_endpoints ||= {}.compare_by_identity)[connection] = endpoint
 
-          if endpoint == @hyperv_endpoint
-            @connection = connection
-            @connections['.'] = connection
-            @connections['localhost'] = connection
+            if endpoint == @hyperv_endpoint
+              @connection = connection
+              @connections['.'] = connection
+              @connections['localhost'] = connection
+            end
           end
 
           connection
         end
 
-        # A connection carrying ONE wider OperationTimeout window, cached per endpoint-and-window.
+        # A connection with a longer operation timeout, one per endpoint and timeout. It must
+        # stay below the receive timeout, so that one is raised to at least this timeout + 30.
         # @param base [WinRM::Connection] the connection the call already routed through
         # @param operation_timeout [Integer] the window in seconds, positive
         # @return [WinRM::Connection] the lazily-built variant
@@ -132,15 +153,25 @@ module Fog
           end
 
           endpoint = connection_endpoint(base) || @hyperv_endpoint
-          @long_operation_connections ||= {}
-          @long_operation_connections[[endpoint, operation_timeout]] ||= begin
-            require 'winrm'
-            opts = winrm_connection_opts(endpoint).merge(operation_timeout: operation_timeout)
-            Fog::Logger.debug "Creating long-operation WinRM connection with #{opts.merge password: '<REDACTED>', key_pass: '<REDACTED>'}"
-            connection = WinRM::Connection.new opts
-            connection.logger.level = :error
-            connection
+          connection_registry_mutex.synchronize do
+            @long_operation_connections ||= {}
+            @long_operation_connections[[endpoint, operation_timeout]] ||= begin
+              require 'winrm'
+              opts = winrm_connection_opts(endpoint).merge(operation_timeout: operation_timeout)
+              opts[:receive_timeout] = [opts[:receive_timeout].to_i, operation_timeout + 30].max
+              Fog::Logger.debug "Creating long-operation WinRM connection with #{opts.merge password: '<REDACTED>', key_pass: '<REDACTED>'}"
+              connection = WinRM::Connection.new opts
+              connection.logger.level = :error
+              connection
+            end
           end
+        end
+
+        # Forgets the connections with a longer timeout. They hold no resource: WinrmExecution closes
+        # their shells.
+        def close_long_operation_connections
+          connection_registry_mutex.synchronize { @long_operation_connections = nil }
+          nil
         end
       end
     end

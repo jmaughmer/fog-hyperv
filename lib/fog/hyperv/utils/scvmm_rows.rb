@@ -1,0 +1,71 @@
+# frozen_string_literal: true
+
+# Turns the rows that a script answers into the attributes of the models.
+module Fog::Hyperv::Utils::Scvmm
+  class << self
+    # Maps SCVMM Status strings to Server VM_STATE symbols (unknown values become nil).
+    VM_STATE_MAP = {
+      'running' => :Running, 'off' => :Off, 'stopped' => :Off, 'poweroff' => :Off,
+      'starting' => :Starting, 'stopping' => :Stopping,
+      'paused' => :Paused, 'saved' => :Saved
+    }.freeze
+
+    # SCVMM answers the generation as 1 or 2, the model uses names.
+    VM_GENERATION_MAP = { 1 => :BIOS, 2 => :UEFI, '1' => :BIOS, '2' => :UEFI }.freeze
+
+    def vm_state(status)
+      VM_STATE_MAP[status.to_s.strip.downcase]
+    end
+
+    def vm_generation(value)
+      VM_GENERATION_MAP[value.is_a?(String) ? value.strip : value]
+    end
+
+    # Maps a raw SCVMM VM row to Server model attributes.
+    def vm_row(row)
+      row = (row || {}).transform_values { |value| value == {} ? nil : value }
+      {
+        id: row[:vm_id],
+        scvmm_id: row[:id],
+        name: row[:name],
+        computer_name: row[:host_name],
+        state: vm_state(row[:status]),
+        scvmm_status: row[:status],
+        memory_startup: row[:memory] && (row[:memory].to_i * 1_048_576),
+        memory_minimum: row[:dynamic_memory_minimum_mb] && (row[:dynamic_memory_minimum_mb].to_i * 1_048_576),
+        memory_maximum: row[:dynamic_memory_maximum_mb] && (row[:dynamic_memory_maximum_mb].to_i * 1_048_576),
+        dynamic_memory_enabled: row[:dynamic_memory_enabled],
+        processor_count: row[:cpu_count],
+        generation: vm_generation(row[:generation]),
+        is_clustered: row[:is_highly_available],
+        highly_available: row[:is_highly_available],
+        preferred_owners: Fog::Hyperv.wrap_rows(row[:cluster_preferred_owner]).reject { |owner| owner == {} || owner.to_s.strip.empty? },
+        tpm_enabled: row[:tpm_enabled],
+        path: row[:location],
+        cloud_id: row[:cloud_id],
+        host_cluster_name: row[:host_cluster_name],
+        notes: row[:description]
+      }
+    end
+
+    # Normalizes PS 5.1 empty hashes and scalar address fields on an adapter row.
+    def adapter_row(row)
+      return nil if row.nil?
+
+      normalized = row.each_with_object({}) do |(key, value), out|
+        out[key] = value == {} ? nil : value
+      end
+      normalized[:ipv4_addresses] = Fog::Hyperv.wrap_rows(normalized[:ipv4_addresses])
+      normalized[:ipv6_addresses] = Fog::Hyperv.wrap_rows(normalized[:ipv6_addresses])
+      normalized
+    end
+
+    # The create answer's row: `:id` carries the VM ID (or
+    # the SCVMM `ID` while unplaced) so the consumer's uuid is never blank.
+    def create_vm_row(row)
+      mapped = vm_row(row)
+      mapped[:id] = mapped[:id].to_s.strip.empty? ? mapped[:scvmm_id] : mapped[:id]
+      mapped
+    end
+  end
+end

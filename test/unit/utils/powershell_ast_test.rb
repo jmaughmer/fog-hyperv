@@ -16,7 +16,7 @@ class UnitPowershellAstTest < Minitest::Test
   PWSH = %w[pwsh pwsh-preview].find { |c| system("which #{c} >/dev/null 2>&1") }
 
   def setup
-    skip 'pwsh not installed — PowerShell AST gate skipped' unless PWSH
+    require_pwsh!(PWSH)
   end
 
   # Returns [parses?, error_report]
@@ -30,7 +30,9 @@ class UnitPowershellAstTest < Minitest::Test
         [System.Management.Automation.Language.Parser]::ParseInput(
           (Get-Content -Raw $env:PSAST_FILE), [ref]$tokens, [ref]$errors) | Out-Null
         $errors | ForEach-Object { "{0}:{1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message }
-        exit [Math]::Min($errors.Count, 120)' 2>&1`
+        $newer = @($tokens | Where-Object { "$($_.Kind)" -match "^(Question|AndAnd|OrOr)" })
+        $newer | ForEach-Object { "{0}: {1} needs PowerShell 7; the hosts run 5.1" -f $_.Extent.StartLineNumber, $_.Text }
+        exit [Math]::Min($errors.Count + $newer.Count, 120)' 2>&1`
       [$CHILD_STATUS.success?, out.to_s.strip]
     end
   ensure
@@ -108,22 +110,42 @@ class UnitPowershellAstTest < Minitest::Test
                     firmware_fields: %i[secure_boot preferred_network_boot_protocol],
                     adapter_fields: %i[name mac_address vm_id],
                     drive_fields: %i[name path controller_type],
-                    vhd_fields: %i[disk_identifier size]
+                    vhd_fields: %i[disk_identifier size],
+                    vlan_fields: %i[operation_mode access_vlan_id],
+                    security_fields: %i[tpm_enabled ksd_enabled]
                   )
-    assert_parses 'ContainedPath.build_file_removal_script',
-                  Fog::Hyperv::Utils::ContainedPath.build_file_removal_script('C:\\VMs\\web1\\web1.vhdx')
+    # The compound create's one script, minimal and fully loaded: every leg,
+    # every step name, the FOG_ERROR catch.
+    assert_parses 'VmCompound.build_create_script minimal',
+                  Fog::Hyperv::Utils::VmCompound.build_create_script(
+                    Fog::Hyperv::Utils::VmCompound.normalize!(name: 'vm1', path: 'C:\\VMs\\vm1')
+                  )
+    assert_parses 'VmCompound.build_create_script full',
+                  Fog::Hyperv::Utils::VmCompound.build_create_script(
+                    Fog::Hyperv::Utils::VmCompound.normalize!(
+                      name: 'vm1', path: 'C:\\VMs\\vm1', generation: 2,
+                      memory_startup: 2_147_483_648, memory_minimum: 1_073_741_824,
+                      memory_maximum: 8_589_934_592, dynamic_memory_enabled: true,
+                      processor_count: 4, notes: 'compound',
+                      firmware_secure_boot: true, tpm_enabled: true,
+                      network_adapters: [{ name: 'nic-1', switch_name: 'sw0',
+                                           static_mac_address: '00155D0A0B0C',
+                                           vlan_mode: 'Access', vlan_id: 20 },
+                                         { vlan_mode: 'Trunk', allowed_vlan_ids: '10,20', native_vlan_id: 1 }],
+                      hard_drives: [{ path: 'C:\\VMs\\vm1\\d1.vhdx', size_bytes: 536_870_912 }],
+                      cluster_role: true, auto_failback: true, start: true
+                    )
+                  )
     assert_parses 'ContainedPath.build_files_removal_script',
                   Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(
                     ['C:\\VMs\\web1\\a.iso', 'C:\\VMs\\web1\\b.iso']
                   )
-    assert_parses 'ClusterRole.build_removal_script',
-                  Fog::Hyperv::Utils::ClusterRole.build_removal_script('1c51c4ee-df90-4cee-a9f7-218888711248')
+    assert_parses 'ClusterRole.build_role_removal_body',
+                  Fog::Hyperv::Utils::ClusterRole.build_role_removal_body('1c51c4ee-df90-4cee-a9f7-218888711248')
     assert_parses 'ClusterRoleFailback.build_failback_script',
                   Fog::Hyperv::Utils::ClusterRoleFailback.build_failback_script(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', enabled: true
                   )
-    assert_parses 'ClusterRole.build_node_identity_guard',
-                  Fog::Hyperv::Utils::ClusterRole.build_node_identity_guard('hv01.example.com')
 
     # The convert compound and the media dance in their hostile forms: the
     # quote and the $(...) inside the arguments are the point, and the
@@ -177,7 +199,12 @@ class UnitPowershellAstTest < Minitest::Test
     assert_parses 'Server#teardown_script with two disks and the folder',
                   Fog::Hyperv::Compute::Server.new(
                     id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]'
-                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true)
+                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx', 'C:\\VMs\\web[1]\\b.vhdx'], true, false)
+    assert_parses 'Server#teardown_script fully fused with the cluster role',
+                  Fog::Hyperv::Compute::Server.new(
+                    id: '1c51c4ee-df90-4cee-a9f7-218888711248', path: 'C:\\VMs\\web[1]',
+                    name: 'web1'
+                  ).send(:teardown_script, ['C:\\VMs\\web[1]\\a[1].vhdx'], true, true)
 
     # The SCVMM seam's composed scripts: the envelope around the server probe,
     # the full fabric, a filtered fabric (clusters + csvs — the shared read),
@@ -220,7 +247,7 @@ class UnitPowershellAstTest < Minitest::Test
     assert_parses 'Scvmm.vm_lookup_snippet with a hostile id',
                   Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(id: "guid'with quote")
 
-    # The Phase 2 request surface: every composed script parses with the real
+    # The SCVMM request surface: every composed script parses with the real
     # parser. The recording client captures exactly what the wire receives —
     # the wrapped envelope around each request's body — so this is the shipped
     # composition, not a re-derivation of it.
@@ -248,25 +275,24 @@ class UnitPowershellAstTest < Minitest::Test
           name: 'x', vm_template: 't', vm_host: 'h', path: 'p', generation: nil,
           network_adapters: [{ vm_network: 'n', vm_subnet: 's', logical_switch: 'ls', port_classification: 'pc',
                                ipv4_address_pool: 'p4' }],
-          hard_drives: [{ path: 'C:\\x.vhdx', size: 1 }], dvd_drives: [{}],
-          hardware_profile: { name: 'hp', generation: 2 }, secure_boot_template: 'MicrosoftUEFICertificateAuthority',
-          description: 'd', memory: 4096, cpu_count: 2
+          hard_drives: [{ bus: 0, lun: 1, controller_type: 'SCSI', path: 'C:\\', file_name: 'x.vhdx',
+                          size: 1_048_576, storage_classification: 'sc' }],
+          hardware_profile: 'hp', secure_boot_template: 'MicrosoftUEFICertificateAuthority',
+          secure_boot_enabled: true, description: 'd', memory: 4096, cpu_count: 2
         )
       end,
       'rated create' => -> { ast_client.new_scvmm_vm(name: 'x', cloud: 'lab-cloud', path: 'p') },
-      'stored create' => -> { ast_client.new_scvmm_vm(name: 'x', library_server: 'l', share_path: 's', vm: 'v') },
-      'cloud create' => -> { ast_client.new_scvmm_vm(name: 'x', vm: 'v', cloud: 'c') },
-      'config create' => -> { ast_client.new_scvmm_vm(name: 'x', vm_configuration: 'cfg', cloud: 'c') },
       'edit' => lambda {
-        ast_client.set_scvmm_vm(id: ast_vm, name: 'x', memory: 1, cpu_count: 2, notes: 'n',
-                                description: 'd', secure_boot_template: 't')
+        ast_client.set_scvmm_vm(id: ast_vm, name: 'x', memory: 1, cpu_count: 2,
+                                description: 'd', secure_boot_template: 't', secure_boot_enabled: false,
+                                cloud: 'c')
       },
       'remove' => -> { ast_client.remove_scvmm_vm(id: ast_vm, force: true, delete_vhd: true) },
       'start' => -> { ast_client.start_scvmm_vm(id: ast_vm) },
       'stop' => -> { ast_client.stop_scvmm_vm(id: ast_vm, turn_off: true) },
       'restart' => -> { ast_client.restart_scvmm_vm(id: ast_vm) },
       'refresh' => -> { ast_client.refresh_scvmm_vm(id: ast_vm) },
-      'job read' => -> { ast_client.get_scvmm_job(id: 'j') },
+      'job read' => -> { ast_client.get_scvmm_job(id: '416e49fd-28dd-413c-9743-aa3e69e4807d') },
       'nic add' => lambda {
         ast_client.add_scvmm_vm_network_adapter(id: ast_vm, vm_network: 'n', vlans_enabled: true,
                                                 vlan_id: 1, mac_address: '00-16-D3-CC-00-1A',
@@ -278,26 +304,22 @@ class UnitPowershellAstTest < Minitest::Test
                                                 mac_address_type: 'Static')
       },
       'nic remove' => -> { ast_client.remove_scvmm_vm_network_adapter(id: ast_vm, network_adapter_id: 'nic') },
-      'mac grant' => lambda {
-        ast_client.grant_scvmm_mac_address(id: ast_vm, network_adapter_id: 'nic',
-                                           mac_address_pool: 'pool')
-      },
-      'ip grant' => lambda {
-        ast_client.grant_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
-                                          ip_address_pool: 'pool', ip_address: '192.0.2.55')
-      },
-      'ip revoke' => lambda {
-        ast_client.revoke_scvmm_ip_address(id: ast_vm, network_adapter_id: 'nic',
-                                           ip_address: '192.0.2.55')
-      },
-      'disk add' => -> { ast_client.add_scvmm_vm_hard_disk_drive(id: ast_vm, bus: 0, lun: 0, path: 'p', size: 1) },
-      'disk remove' => -> { ast_client.remove_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd') },
-      'disk expand' => -> { ast_client.expand_scvmm_vm_hard_disk_drive(id: ast_vm, hard_disk_drive_id: 'd', size: 1) }
+      'device edit' => lambda {
+        ast_client.edit_scvmm_vm_devices(
+          id: ast_vm, storage_classification: 'sc',
+          network_adapters: [{ action: 'remove', network_adapter_id: 'nic-1', revoke_ip_addresses: ['192.0.2.55'] },
+                             { action: 'set', network_adapter_id: 'nic-2', vm_network: 'n', vlans_enabled: true, vlan_id: 1 },
+                             { action: 'add', vm_network: 'n', mac_address_pool: 'p', ipv4_address_pool: 'p4' }],
+          hard_drives: [{ action: 'remove', hard_disk_drive_id: 'd1' },
+                        { action: 'expand', hard_disk_drive_id: 'd2', size: 1_073_741_824 },
+                        { action: 'add', bus: 0, lun: 1, file_name: "it's.vhdx", size: 1_048_576 }]
+        )
+      }
     }.each do |name, call|
       ast_client.recorded_shells.clear
       call.call
 
-      assert_parses "the Phase 2 #{name} script", ast_client.recorded_shells.last[1]
+      assert_parses "the #{name} script", ast_client.recorded_shells.last[1]
     end
   end
 
@@ -305,6 +327,10 @@ class UnitPowershellAstTest < Minitest::Test
   def test_hazard_shapes_are_caught
     refute_parses 'if missing parens', 'if -eq $true { "x" }'
     refute_parses 'unterminated string', "Write-Output 'oops"
+    # Valid in PowerShell 7 only, so a host that runs 5.1 would refuse the script.
+    refute_parses 'a null-coalescing operator', '$a ?? 1'
+    refute_parses 'a ternary', '$a ? 1 : 2'
+    refute_parses 'a pipeline chain', 'Get-Date && Get-Date'
     refute_parses 'dangling comparison after if-condition',
                   "if ((A) -join '|') -eq ((B) -join '|') { 'applied' } else { 'refused' }"
   end

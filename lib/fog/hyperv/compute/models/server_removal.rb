@@ -3,9 +3,7 @@
 module Fog
   module Hyperv
     class Compute
-      # Removing a machine and everything the caller named: the plain remove,
-      # the one-script teardown with its approved-disk sweep and verified
-      # folder, and the proof the folder opt-in rides.
+      # Direct-mode VM removal and fused teardown with disk and folder safety guards.
       module ServerRemoval
         # Remove the VM object from Hyper-V
         # @param [Boolean] underlying remove the underlying configuration directory from disk
@@ -14,11 +12,9 @@ module Fog
         # @note if the VM has VHDs, make sure to remove them first to not leave the VM data remaining on disk
         # @note underlying will remove the +full+ path of the VM, make sure this is what you want before using it
         def destroy(underlying: false)
-          requires :id
+          require_machine_id
           requires :path if underlying
-          # The SCVMM mode removes through the VMM server — the folder proof
-          # is a direct-mode concept, and the plugin's lifecycle owns the
-          # richer SCVMM destroy flow.
+          # SCVMM removes machines through VMM rather than direct folder proofs.
           return scvmm_destroy if service.scvmm?
 
           # The opt-in is verified, not trusted: proof runs before anything mutates.
@@ -37,19 +33,30 @@ module Fog
         #   a child names, or whose folder holds a disk that cannot be read, is kept and logged,
         #   and so is the folder that holds it.
         # @param [Boolean] underlying also remove the verified configuration directory, same proof as {#destroy}.
-        def teardown(delete_vhd_paths: [], underlying: false)
+        # @param [Boolean] remove_cluster_role first remove the machine's clustered role, so a
+        #   clustered destroy runs the whole chain in one shell.
+        def teardown(delete_vhd_paths: [], underlying: false, remove_cluster_role: false)
+          # SCVMM removes through the VMM server — a teardown that never unregistered is worse than a refusal.
+          raise Fog::Hyperv::Errors::OperationRefused, 'use service.remove_scvmm_vm in SCVMM mode' if service.scvmm?
+
           requires :id
           requires :path if underlying
 
           vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
-            Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: false)
+            Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: true)
           end
-          folder_present = underlying && verify_underlying_deletable!
+          # Check the folder before anything is sent: it must carry the machine's name and must
+          # not be a root. The script looks for junctions right before the delete.
+          if underlying
+            Fog::Hyperv::Utils::FolderProof.refuse_segment!(path, attributes[:name])
+            Fog::Hyperv::Utils::FolderProof.refuse_root!(path)
+          end
 
           out = service.run_cmd(
-            teardown_script(vhd_paths, folder_present),
+            teardown_script(vhd_paths, underlying, remove_cluster_role),
             _target_computer: computer_name,
-            _skip_json: true
+            _skip_json: true,
+            _retryable: false
           )
           # The VM is already unregistered here, so a keep is reported, never raised:
           # the machine is gone either way, and re-running the teardown re-asks.
@@ -62,20 +69,33 @@ module Fog
 
         private
 
-        # The one script #teardown runs: stop unless Off, unregister, delete approved disks,
-        # then the verified folder. A disk that cannot be proven childless is kept, and
-        # so is the folder that holds it.
-        def teardown_script(vhd_paths, folder_present)
-          lines = [
+        # The one script #teardown runs: the optional role removal, stop unless Off, unregister,
+        # delete approved disks, then the verified folder — the proof walk fused in right before
+        # the folder delete. A disk that cannot be proven childless is kept, and so is the folder
+        # that holds it.
+        def teardown_script(vhd_paths, underlying, remove_cluster_role)
+          lines = []
+          if remove_cluster_role
+            lines << "$WarningPreference = 'SilentlyContinue'"
+            lines << Fog::Hyperv::Utils::ClusterRole::VM_ID_HELPER
+            lines << Fog::Hyperv::Utils::ClusterRole.build_role_removal_body(id)
+          end
+          lines += [
             "$fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(id)}'",
-            "if ($fogVm.State -ne 'Off') { Stop-VM -VM $fogVm -TurnOff -Force }",
+            # A saved machine has no process to stop: its state file is removed instead.
+            "if ($fogVm.State -eq 'Saved' -or $fogVm.State -eq 'SavedCritical') {",
+            '  $null = Remove-VMSavedState -VM $fogVm',
+            '} elseif ($fogVm.State -ne \'Off\') {',
+            '  $null = Stop-VM -VM $fogVm -TurnOff -Force',
+            '}',
             'Remove-VM -VM $fogVm -Force',
             '$fogKept = $false'
           ]
           vhd_paths.each do |vhd_path|
+            share_arm = Fog::Hyperv::Utils::DestructivePath.unreachable_share_arm(vhd_path)
             lines += [
               "$fogTarget = '#{Fog::Hyperv::Utils::PsQuote.escape(vhd_path)}'",
-              'if (Test-Path -LiteralPath $fogTarget) {',
+              "#{share_arm}if (Test-Path -LiteralPath $fogTarget) {",
               '$fogDir = [System.IO.Path]::GetDirectoryName($fogTarget)',
               Fog::Hyperv::Utils::VhdChildGuard.scan_half,
               "if ($fogKids.Count -gt 0) { $fogKept = $true; Write-Output ('KEPT-CHAIN ' + $fogTarget) }",
@@ -85,12 +105,41 @@ module Fog
               '}'
             ]
           end
-          if folder_present
-            folder = Fog::Hyperv::Utils::PsQuote.escape(path)
-            lines << "if ($fogKept) { Write-Output 'KEPT-FOLDER #{folder}' } " \
-                     "else { Remove-Item -LiteralPath '#{folder}' -Recurse -Force }"
-          end
+          lines << folder_proof_half if underlying
           lines.join("\n")
+        end
+
+        # Fused reparse-safe folder check right before deletion, mirroring FolderProof.
+        def folder_proof_half
+          folder = Fog::Hyperv::Utils::PsQuote.quote(path)
+          proof = format(Fog::Hyperv::Utils::FolderProof::FOLDER_PROOF_SCRIPT, path: folder)
+          name_lc = Fog::Hyperv::Utils::PsQuote.quote(attributes[:name].to_s.downcase)
+          id_lc = Fog::Hyperv::Utils::PsQuote.quote(id.to_s.downcase)
+          <<~PS
+            $fogProof = & {
+            #{proof}
+            }
+            if ($fogKept) { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: DISKS-KEPT') }
+            elseif ($fogProof -eq 'ABSENT') {
+              # already gone, nothing to delete
+            }
+            elseif ($fogProof -match '^KEEP:(?<reason>[A-Z-]+)$') { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: ' + $Matches['reason']) }
+            elseif ($fogProof -eq 'DIRS-ONLY') {
+              # No file remains: this destroy's own unregister and sweep emptied it.
+              Remove-Item -LiteralPath #{folder} -Recurse -Force
+            }
+            elseif ($fogProof -like 'NAMES:*') {
+              $fogNameList = @($fogProof.Substring(6) -split '\\|' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+              $fogOwn = @(#{name_lc}, #{id_lc})
+              $fogConfigs = @($fogNameList | Where-Object { $_ -like '*.vmcx' -or $_ -like '*.vmrs' })
+              $fogForeign = @($fogConfigs | Where-Object { $fogOwn -notcontains ($_ -replace '\\.(vmcx|vmrs)$', '') })
+              $fogOwnVmcx = @($fogConfigs | Where-Object { $_ -like '*.vmcx' -and $fogOwn -contains ($_ -replace '\\.(vmcx|vmrs)$', '') })
+              if ($fogForeign.Count -gt 0) { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: FOREIGN-CONFIG') }
+              elseif ($fogOwnVmcx.Count -eq 0) { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: NO-OWN-CONFIG') }
+              else { Remove-Item -LiteralPath #{folder} -Recurse -Force }
+            }
+            else { Write-Output ('KEPT-FOLDER ' + #{folder} + ' :: UNREADABLE-VERDICT') }
+          PS
         end
 
         # @return [Boolean] false only when the folder is already absent

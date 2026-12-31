@@ -11,6 +11,7 @@ require 'fog/hyperv/compute/requests/get_vm_network_adapter'
 require 'fog/hyperv/compute/requests/get_vm_network_adapter_vlan'
 require 'fog/hyperv/compute/requests/remove_vm_network_adapter'
 require 'fog/hyperv/compute/requests/rename_vm_network_adapter'
+require 'fog/hyperv/compute/requests/set_vm_network_adapter'
 require 'fog/hyperv/compute/requests/set_vm_network_adapter_vlan'
 
 # Every NIC/VLAN request routes VM-vs-management BEFORE it looks at the vm_id.
@@ -22,11 +23,11 @@ require 'fog/hyperv/compute/requests/set_vm_network_adapter_vlan'
 # routes first, and the all-zero GUID is treated as the management marker
 # even when the flag is absent or false.
 class UnitManagementOsNicRequestsTest < Minitest::Test
-  ALL_ZERO = Fog::Hyperv::MANAGEMENT_OS_VM_ID
+  ALL_ZERO = Fog::Hyperv::EMPTY_GUID
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
   NIC_ID = 'E8D4D2A6-3E3F-4C5B-9A78-1F2E3D4C5B6A'
 
-  # The eight requests, called with routing keys only.
+  # The nine requests, called with routing keys only.
   def requests
     {
       add: ->(keys) { @client.add_vm_network_adapter(computer_name: 'NODE2', **keys) },
@@ -36,6 +37,7 @@ class UnitManagementOsNicRequestsTest < Minitest::Test
       get_vlan: ->(keys) { @client.get_vm_network_adapter_vlan(computer_name: 'NODE2', id: NIC_ID, **keys) },
       remove: ->(keys) { @client.remove_vm_network_adapter(computer_name: 'NODE2', id: NIC_ID, **keys) },
       rename: ->(keys) { @client.rename_vm_network_adapter(computer_name: 'NODE2', id: NIC_ID, new_name: 'n', **keys) },
+      set: ->(keys) { @client.set_vm_network_adapter(computer_name: 'NODE2', id: NIC_ID, **keys) },
       set_vlan: ->(keys) { @client.set_vm_network_adapter_vlan(computer_name: 'NODE2', id: NIC_ID, **keys) }
     }
   end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fog/core'
+require 'fog/json'
 require 'logging'
 
 module Fog
@@ -8,6 +9,7 @@ module Fog
     autoload :Hypervdatetime, File.expand_path('hyperv/fog_extensions/attributes/datetime.rb', __dir__)
     autoload :Hypervenum, File.expand_path('hyperv/fog_extensions/attributes/enum.rb', __dir__)
     autoload :Hypervenumarray, File.expand_path('hyperv/fog_extensions/attributes/enumarray.rb', __dir__)
+    autoload :HypervenumCast, File.expand_path('hyperv/fog_extensions/attributes/enum_cast.rb', __dir__)
     autoload :Hypervtimespan, File.expand_path('hyperv/fog_extensions/attributes/timespan.rb', __dir__)
   end
 
@@ -23,6 +25,35 @@ module Fog
     extend Fog::Provider
 
     autoload :Compute, File.expand_path('hyperv/compute', __dir__)
+
+    # A decoded row answers ONE hash or an array of them — PowerShell's single-object
+    # JSON is a bare Hash, and Array() on a Hash produces key/value PAIRS, never rows.
+    def self.wrap_rows(value)
+      value.is_a?(Array) ? value : [value].compact
+    end
+
+    # The one reader of what a script printed: decodes and uncamelizes it. No message
+    # and no cause quotes the output, because it can hold a secret.
+    # @param blank what silence answers; it raises by default
+    # @param shape +:object+ refuses everything but a single object
+    def self.decode_json_body!(stdout, what, error_class: Fog::Hyperv::Errors::ServiceError, blank: :raise, shape: :any)
+      body = stdout.to_s.strip
+      if body.empty?
+        return blank unless blank == :raise
+
+        raise error_class, "#{what} answered nothing"
+      end
+
+      reply =
+        begin
+          uncamelize(Fog::JSON.decode(body))
+        rescue StandardError
+          raise error_class, "#{what} answered no decodable JSON", cause: nil
+        end
+      return reply if shape == :any || reply.is_a?(Hash)
+
+      raise error_class, "#{what} answered no decodable JSON object"
+    end
 
     module Errors
       # A general service error occurred
@@ -112,13 +143,10 @@ module Fog
     end
 
     module Utils
-      # BootOrder arrives in two files that share ONE module name: boot_order.rb
-      # holds the fragments every boot-order script embeds, boot_order_attach.rb
-      # reopens the module with the attach compound and calls those fragments as
-      # siblings. An autoload keyed to the second file can never fire — a
-      # reference to BootOrder loads only the first half — so the pair is
-      # required together; the attach file pulls in the shared fragments itself.
+      # BootOrder lives in two files. An autoload would load only the first one, so both are
+      # required here.
       require 'fog/hyperv/utils/boot_order_attach'
+      autoload :ClusterAnswer, File.expand_path('hyperv/utils/cluster_answer', __dir__)
       autoload :ClusterCapacity, File.expand_path('hyperv/utils/cluster_capacity', __dir__)
       autoload :ClusterRole, File.expand_path('hyperv/utils/cluster_role', __dir__)
       autoload :ClusterRoleFailback, File.expand_path('hyperv/utils/cluster_role_failback', __dir__)
@@ -134,9 +162,14 @@ module Fog
       autoload :Powershell, File.expand_path('hyperv/utils/powershell', __dir__)
       autoload :PsQuote, File.expand_path('hyperv/utils/ps_quote', __dir__)
       autoload :Scvmm, File.expand_path('hyperv/utils/scvmm', __dir__)
-      autoload :SharedCache, File.expand_path('hyperv/utils/shared_cache', __dir__)
+      autoload :ScvmmDevices, File.expand_path('hyperv/utils/scvmm_devices', __dir__)
+      autoload :ScvmmMac, File.expand_path('hyperv/utils/scvmm_mac', __dir__)
+      autoload :ScvmmVmSettings, File.expand_path('hyperv/utils/scvmm_vm_settings', __dir__)
+      autoload :ScvmmFinish, File.expand_path('hyperv/utils/scvmm_finish', __dir__)
       autoload :VhdChildGuard, File.expand_path('hyperv/utils/vhd_child_guard', __dir__)
+      autoload :VmCompound, File.expand_path('hyperv/utils/vm_compound', __dir__)
       autoload :Winrm, File.expand_path('hyperv/utils/winrm', __dir__)
+      autoload :WinrmExecution, File.expand_path('hyperv/utils/winrm_execution', __dir__)
     end
 
     autoload :Collection, File.expand_path('hyperv/collection', __dir__)
@@ -144,10 +177,23 @@ module Fog
     autoload :ModelExtends, File.expand_path('hyperv/model', __dir__)
     autoload :ModelIncludes, File.expand_path('hyperv/model', __dir__)
 
-    # Attributes a model carries for its own bookkeeping and no cmdlet
-    # property names: they must never ride a Select projection, where every
-    # name asks the host for a property it does not have.
-    NON_WIRE_ATTRIBUTES = %i[placement_path allow_unverified_paths basename].freeze
+    # Fields of SCVMM mode that Hyper-V does not have, so a direct read never asks for them. A
+    # model whose SCVMM-only names are Hyper-V names in another model declares its own
+    # SCVMM_ONLY_ATTRIBUTES.
+    NON_WIRE_ATTRIBUTES = %i[
+      placement_path allow_unverified_paths basename disk_type
+      scvmm_id cloud_id cloud_name host_group_id host_cluster_name
+      scvmm_job_id scvmm_status scvmm_planned_macs image_id guest_os_profile_id
+      highly_available preferred_owners checkpoint_count
+      vm_network_id vm_network_name vm_network_isolation_type
+      vm_subnet_id vm_subnet_name
+      logical_switch_id logical_switch_name
+      port_classification_id port_classification_name
+      mac_address_type mac_address_pool_id
+      ipv4_address_type ipv4_address_pool_id ipv4_addresses
+      ipv6_address_type ipv6_address_pool_id ipv6_addresses
+      vlan_enabled vlan_id
+    ].freeze
 
     service(:compute, 'Compute')
 

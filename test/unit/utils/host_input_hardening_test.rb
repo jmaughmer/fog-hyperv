@@ -195,7 +195,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client
     client.drop_cache!
 
-    client.send(:connection, 'hyperv')
+    client.winrm_connection('hyperv')
 
     assert_equal [FQDN_HTTP, 'http://hyperv:5985/wsman'], client.dialed
     assert_no_name_asked(client)
@@ -205,7 +205,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client
     client.drop_cache!
 
-    client.send(:connection, 'hyperv.lab.example')
+    client.winrm_connection('hyperv.lab.example')
 
     assert_equal [FQDN_HTTP, FQDN_HTTP], client.dialed
     assert_no_name_asked(client)
@@ -215,7 +215,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client(FQDN_HTTPS)
     client.drop_cache!
 
-    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { client.send(:connection, 'hyperv') }
+    assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { client.winrm_connection('hyperv') }
     assert_equal [FQDN_HTTPS], client.dialed
     assert_no_name_asked(client)
   end
@@ -224,7 +224,7 @@ class UnitHostInputHardeningTest < Minitest::Test
     client = composition_client(FQDN_HTTPS)
     client.drop_cache!
 
-    client.send(:connection, 'hyperv.lab.example')
+    client.winrm_connection('hyperv.lab.example')
 
     assert_equal [FQDN_HTTPS, FQDN_HTTPS], client.dialed
   end
@@ -232,8 +232,8 @@ class UnitHostInputHardeningTest < Minitest::Test
   def test_a_name_carrying_payload_is_refused_before_anything_else_runs
     client = composition_client
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, 'hyperv.lab.example;ipconfig') }
-    assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, '$(whoami)') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection('hyperv.lab.example;ipconfig') }
+    assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection('$(whoami)') }
   end
 
   # --- the probe: one pure function behind both validators, so # runtime gate can trust the constants without a machine.
@@ -257,7 +257,7 @@ class UnitHostInputHardeningTest < Minitest::Test
 
     ['$(whoami)', 'hyperv`x`', 'a b', 'a' * 254].each do |host|
       refute Fog::Hyperv::Utils::HostInput.valid_host_input?(host)
-      assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, host) }
+      assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection(host) }
     end
   end
 
@@ -270,8 +270,14 @@ class UnitHostInputHardeningTest < Minitest::Test
     end
   end
 
-  # The IP-literal predicate the endpoint's domain logic and the cluster-node
-  # guard share: dotted-quad IPv4 and bracketed IPv6 are addresses — they
+  # Windows computer names may have an underscore.
+  def test_an_underscore_is_a_legal_part_of_a_host_name
+    assert_equal ['http://hv_01.example.com:5985/wsman'], build(hyperv_host: 'hv_01.example.com').dialed
+    refute Fog::Hyperv::Utils::HostInput.valid_host_input?('_hv')
+    refute Fog::Hyperv::Utils::HostInput.valid_host_input?('hv_')
+  end
+
+  # The IP-literal predicate of the endpoint's domain logic: dotted-quad IPv4 and bracketed IPv6 are addresses — they
   # carry no domain suffix and answer for no short name.
   def test_the_ip_literal_predicate_knows_addresses_from_names
     host_input = Fog::Hyperv::Utils::HostInput
@@ -282,5 +288,26 @@ class UnitHostInputHardeningTest < Minitest::Test
     refute host_input.ip_literal?('hv01')
     refute host_input.ip_literal?('')
     refute host_input.ip_literal?(nil)
+  end
+
+  # --- split_host_port: the ONE IPv6-bracket-aware host:port parser -------------
+
+  # A bare colon inside the brackets is part of the ADDRESS: the naive split
+  # that works for a dotted name cuts an IPv6 literal in half. The brackets
+  # stay exactly as written, and the port is nil when the entry carries none.
+  def test_split_host_port_parses_the_four_entry_shapes
+    assert_equal ['[2001:db8::1]', '5986'], Fog::Hyperv::Utils::HostInput.split_host_port('[2001:db8::1]:5986')
+    assert_equal ['[2001:db8::1]', nil], Fog::Hyperv::Utils::HostInput.split_host_port('[2001:db8::1]')
+    assert_equal ['node1.example.com', '5986'], Fog::Hyperv::Utils::HostInput.split_host_port('node1.example.com:5986')
+    assert_equal ['node1.example.com', nil], Fog::Hyperv::Utils::HostInput.split_host_port('node1.example.com')
+  end
+
+  def test_split_host_port_hands_back_a_host_the_shape_rule_still_accepts
+    parsed_host, parsed_port = Fog::Hyperv::Utils::HostInput.split_host_port('[fd00::1]:5986')
+
+    assert_equal '[fd00::1]', parsed_host
+    assert_equal '5986', parsed_port
+    assert Fog::Hyperv::Utils::HostInput.valid_host_input?(parsed_host),
+           'the parsed host still answers the host-shape rule'
   end
 end

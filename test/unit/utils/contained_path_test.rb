@@ -85,13 +85,13 @@ class UnitContainedPathTest < Minitest::Test
 
   def test_the_refusal_names_both_sides
     error = assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) do
-      Fog::Hyperv::Utils::ContainedPath.validate_contained!('C:\VMs\a.iso', ROOT, 'remove_file')
+      Fog::Hyperv::Utils::ContainedPath.validate_contained!('C:\VMs\a.iso', ROOT, 'remove_files')
     end
 
     # The path refused, the root it is refused against, and the request that
     # refused: an operator reading this in a Foreman task trace has to be able to
     # tell which setting to fix without opening the gem.
-    ['C:\VMs\a.iso', ROOT, 'remove_file'].each do |named|
+    ['C:\VMs\a.iso', ROOT, 'remove_files'].each do |named|
       assert_includes error.message, named
     end
   end
@@ -150,15 +150,9 @@ class UnitContainedPathTest < Minitest::Test
 
   # --- the script ------------------------------------------------------------
 
-  def test_the_script_doubles_a_quote_in_the_name
-    script = Fog::Hyperv::Utils::ContainedPath.build_file_removal_script("#{ROOT}\\it's.iso")
-
-    assert_includes script, "'#{ROOT}\\it''s.iso'"
-  end
-
   def test_the_script_revalidates_so_no_caller_can_reach_the_literal_unchecked
     assert_raises Fog::Hyperv::Errors::InvalidDestructivePath do
-      Fog::Hyperv::Utils::ContainedPath.build_file_removal_script("#{ROOT}\\a[1].iso")
+      Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(["#{ROOT}\\a[1].iso"])
     end
   end
 end

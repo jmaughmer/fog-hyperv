@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/cluster_capacity'
 require 'fog/hyperv/utils/ps_quote'
 
@@ -12,20 +11,8 @@ module Fog
       module ClusterRole
         module_function
 
-        # All-zero GUID, assembled so no source line looks like a real machine id.
-        EMPTY_GUID = ('0' * 32).insert(8, '-').insert(13, '-').insert(18, '-').insert(23, '-').freeze
-
-        # Canonical GUID shape; no version check.
-        GUID_SHAPE = ClusterCapacity::GUID_SHAPE
-
         # Chars banned from values interpolated into a quoted PowerShell string.
         FORBIDDEN_CHARS = /["'`$*?\[\]\p{Cntrl}\u{2018}-\u{201B}]/
-
-        # Hostname shape a node-identity guard accepts; must match $env:COMPUTERNAME.
-        NODE_NAME_SHAPE = /\A[A-Za-z0-9][A-Za-z0-9.-]{0,252}\z/
-
-        # Longest NETBIOS name; a node's $env:COMPUTERNAME is its truncated form.
-        NETBIOS_MAX_LENGTH = 15
 
         # Lower-cased FullyQualifiedErrorId prefixes meaning "your filter matched nothing".
         NOT_FOUND_PREFIXES = %w[psargument clusterobjectnotfound].freeze
@@ -47,6 +34,20 @@ module Fog
           line.split(':', 2).last.strip
         end
 
+        # Refuses options the role read cannot honour; returns the checked filters.
+        def validate_read_filters!(options, request)
+          unknown = options.keys.reject { |key| key.to_s.start_with?('_') || %i[vm_id name include_owners].include?(key) }
+          unless unknown.empty?
+            raise ArgumentError,
+                  "#{request} cannot filter on #{unknown.join ', '}; it reads by " \
+                  'vm_id or name, and a filter it cannot apply would widen the read to every role'
+          end
+
+          vm_id = validate_role_identifier!(options[:vm_id], request) unless options[:vm_id].nil?
+          name = validate_role_name!(options[:name], request) unless options[:name].nil?
+          [vm_id, name]
+        end
+
         # Accept a canonical GUID and nothing else: nil/blank, the all-zero GUID, and
         # quote/wildcard chars are refused client-side.
         def validate_role_identifier!(value, request)
@@ -57,13 +58,13 @@ module Fog
                   'filter that matches nothing, it is no filter at all'
           end
 
-          unless id.match?(GUID_SHAPE)
+          unless id.match?(Fog::Hyperv::GUID_SHAPE)
             raise Fog::Hyperv::Errors::InvalidRoleIdentifier,
                   "#{request} requires a canonical GUID (8-4-4-4-12 hex digits) to identify the machine, " \
                   "and got something else (#{id.length} characters)"
           end
 
-          if id.casecmp(EMPTY_GUID).zero?
+          if id.casecmp(Fog::Hyperv::EMPTY_GUID).zero?
             raise Fog::Hyperv::Errors::InvalidRoleIdentifier,
                   "#{request} refuses the all-zero GUID: PowerShell binds it as no filter at all, and " \
                   'Get-ClusterGroup -VMId then answers with every group on the cluster'
@@ -89,42 +90,6 @@ module Fog
           end
 
           name
-        end
-
-        # Node-identity guard: one line refusing to run except on the named node. Each candidate
-        # passes NODE_NAME_SHAPE and matches alongside its NETBIOS truncation.
-        def build_node_identity_guard(expected_node)
-          candidates = Array(expected_node).flat_map do |candidate|
-            name = candidate.to_s.strip
-            unless name.match?(NODE_NAME_SHAPE)
-              raise ArgumentError,
-                    "expected_node must be a hostname matching #{NODE_NAME_SHAPE.inspect}; " \
-                    "#{candidate.inspect} cannot name a cluster node"
-            end
-
-            lowered = name.downcase
-            # $env:COMPUTERNAME is never an IP: an address candidate is a wrong
-            # kind of name, not a hostname to truncate.
-            if Fog::Hyperv::Utils::HostInput.ip_literal?(lowered)
-              raise ArgumentError,
-                    "expected_node must be a hostname, not an IP address: #{candidate.inspect} " \
-                    'cannot name a cluster node ($env:COMPUTERNAME is never an IP)'
-            end
-
-            # An FQDN matches under its full form AND its short label: a node's
-            # COMPUTERNAME is the label, never the dotted form.
-            short = lowered.split('.').first
-            [lowered, short, short[0, NETBIOS_MAX_LENGTH]]
-          end
-          candidates = candidates.uniq
-
-          if candidates.empty?
-            raise ArgumentError,
-                  'expected_node is empty: the node-identity guard needs at least one hostname to accept'
-          end
-
-          quoted = candidates.map { |name| Fog::Hyperv::Utils::PsQuote.quote(name) }.join(', ')
-          "if ($env:COMPUTERNAME -notin @(#{quoted})) { throw \"fog_hyperv node identity mismatch: $env:COMPUTERNAME\" }"
         end
 
         # Resolve a group's machine id; direct VmID is NULL on real VM-role groups, so
@@ -159,7 +124,7 @@ module Fog
         # Build the role-read shell: one JSON object pairing Get-Cluster's name with role rows.
         # Filtered reads resolve ids via VM_ID_HELPER; the unfiltered read uses BULK_VM_ID_MAP.
         # rubocop:disable-next Metrics/MethodLength -- the filter arms are one script template
-        def build_read_script(vm_id: nil, name: nil)
+        def build_read_script(vm_id: nil, name: nil, include_owners: true)
           filter =
             if vm_id
               vm_id = validate_role_identifier!(vm_id, __method__)
@@ -172,11 +137,30 @@ module Fog
           if filter
             preamble = VM_ID_HELPER
             id_source = '$vmIdText = Get-FogHypervGroupVmId $group'
+            # A filtered read keeps other groups, so that the row check can name them.
+            group_filter = ''
           else
             filter = '@(Get-ClusterGroup)'
             preamble = BULK_VM_ID_MAP
             id_source = '$vmIdText = if ($group.VmID) { [string]$group.VmID } else { [string]$fogVmId[[string]$group.Name] }'
+            group_filter = "$groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })"
           end
+
+          # include_owners: false skips one round trip per group and answers
+          # null: owners that were not asked for are unknown, never "none".
+          owner_read =
+            if include_owners
+              <<~PS
+                $preferredOwners = $null
+                try {
+                  $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
+                } catch {
+                  $preferredOwners = $null
+                }
+              PS
+            else
+              '$preferredOwners = $null'
+            end
 
           <<~SCRIPT
             & {
@@ -190,15 +174,10 @@ module Fog
                 $answer['miss'] = $_.FullyQualifiedErrorId
                 $groups = @()
               }
-              $groups = @($groups | Where-Object { $_.GroupType -eq 'VirtualMachine' })
+              #{group_filter}
               $answer['roles'] = @(foreach ($group in $groups) {
                 #{id_source}
-                $preferredOwners = $null
-                try {
-                  $preferredOwners = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
-                } catch {
-                  $preferredOwners = $null
-                }
+                #{owner_read}
                 [ordered]@{
                   name = [string]$group.Name
                   groupType = [string]$group.GroupType
@@ -217,50 +196,45 @@ module Fog
           SCRIPT
         end
 
-        # Build the role-removal shell: resolves the group from the GUID, asserts one VM role with
-        # matching id, removes it, and requires the ClusterObjectNotFound read-back to prove it.
-        def build_removal_script(vm_id)
+        # Removes the role of the machine, for the teardown script, which also holds VM_ID_HELPER.
+        # Checks that one VM role has this machine id, removes it, and reads it back to prove that
+        # it is gone. -Name would read a name with brackets as a wildcard, so the group is passed
+        # itself.
+        def build_role_removal_body(vm_id)
           vm_id = validate_role_identifier!(vm_id, __method__)
 
-          <<~SCRIPT
-            & {
-              $WarningPreference = 'SilentlyContinue'
-              #{VM_ID_HELPER}
-              $vmid = '#{vm_id}'
-              $miss = ''
+          <<~PS
+            $vmid = '#{vm_id}'
+            $miss = ''
+            try {
+              $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
+            } catch {
+              $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
+              if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
+            }
+            if ($miss -ne 'PSArgument') {
+              #{Fog::Hyperv::Utils::ClusterAnswer.one_role_checks('$vmid', purpose: 'remove a role', verb: 'remove')}
+              $null = Remove-ClusterGroup -InputObject $group -Force -RemoveResources
               try {
-                $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
+                $left = @(Get-ClusterGroup -VMId ([guid]$vmid))
               } catch {
                 $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-                if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
+                $proven = $fullyQualifiedErrorId -like 'PSArgument*' -or
+                          $fullyQualifiedErrorId -like 'ClusterObjectNotFound*'
+                if (-not $proven) { throw }
+                $left = $null
               }
-              if ($miss -ne 'PSArgument') {
-                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to remove a role') }
-                $group = $groups[0]
-                if ($group.GroupType -ne 'VirtualMachine') { throw ('the matched cluster group is not a virtual machine role; refusing to remove it') }
-                $resolvedId = Get-FogHypervGroupVmId $group
-                if ($resolvedId -eq '') { throw ('the matched cluster group carries no machine id at all; refusing to remove it') }
-                if ($resolvedId -ine $vmid) { throw ('the matched cluster group carries a different machine id than the one asked about; refusing to remove it') }
-                $null = Remove-ClusterGroup -Name $group.Name -Force -RemoveResources
-                try {
-                  $left = @(Get-ClusterGroup -Name $group.Name)
-                } catch {
-                  $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-                  if ($fullyQualifiedErrorId -notlike 'ClusterObjectNotFound*') { throw }
-                  $left = $null
-                }
-                if ($null -ne $left) {
-                  if ($left.Count -eq 0) { throw ('the role read-back answered no group without the expected miss error; the removal is not proven') }
-                  throw ('the clustered role is still present after the removal was issued')
-                }
+              if ($null -ne $left) {
+                if ($left.Count -eq 0) { throw ('the role read-back answered no group without the expected miss error; the removal is not proven') }
+                throw ('the clustered role is still present after the removal was issued')
               }
             }
-          SCRIPT
+          PS
         end
 
         # Turn the read script's stdout into role rows, refusing any answer not tied to the machine
-        # asked about. Unfiltered reads keep only VirtualMachine groups; a failed owner read leaves
-        # preferredNodeNames nil (unknown, distinct from unset []).
+        # asked about. Unfiltered reads keep only VirtualMachine groups; an owner read that failed
+        # or was not asked for leaves preferredNodeNames nil (unknown, distinct from unset []).
         #
         # @param stdout [String] raw stdout of the read script
         # @param cluster_name [String,nil] expected cluster, if known
@@ -268,30 +242,8 @@ module Fog
         # @param name [String,nil] group name the read was filtered by
         # @return [Array<Hash>] role rows, :vm_id / :virtual_machine_id carrying the GUID
         def parse_role_read(stdout, cluster_name: nil, vm_id: nil, name: nil)
-          text = stdout.to_s.strip
-          if text.empty?
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  'the clustered role read succeeded and printed nothing; the read script always prints ' \
-                  'its answer, so silence is not a readable outcome'
-          end
-
-          payload = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(text))
-          rescue StandardError => e
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the clustered role read did not answer with the JSON object this request defines (#{e.class})"
-          end
-          unless payload.is_a?(Hash)
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the clustered role read answered #{payload.class} where the script emits a single object"
-          end
-
-          answer = payload[:cluster_name].to_s
-          if answer.empty?
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  'the clustered role read came back without the answering cluster name, so the answer ' \
-                  'cannot be attributed to any cluster'
-          end
+          payload = ClusterAnswer.decode!(stdout, 'the clustered role read')
+          answer = payload[:cluster_name].to_s.strip
           if cluster_name && answer.casecmp(cluster_name).nonzero?
             raise Fog::Hyperv::Errors::RoleReadUninterpretable,
                   'the clustered role read was answered by a different cluster than the one named'

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "ba2418aa-be76-5232-b80c-9a7fa236b877",
+    "scvmm_id": "af5434f4-57e6-5481-82c0-7429c5fb7690",
+    "state": "PowerOff"
+  },
+  {
+    "id": null,
+    "scvmm_id": "af5434f4-57e6-5481-82c0-7429c5fb7690",
+    "state": "UnderCreation"
+  }
+]

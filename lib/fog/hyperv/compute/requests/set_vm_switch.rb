@@ -2,11 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # -Name is mandatory in every parameter set and none of the switch writes
-    # accepts -Id: the target rides as the piped object, never a bare
-    # `Set-VMSwitch @Args` (which fails parameter binding on every real host).
-    # Unlike the rename and remove, the answered row is merged back, so the
-    # JSON tail rides.
+    # No switch cmdlet accepts -Id, so the switch is piped in. The answered row is merged back.
     def set_vm_switch(id:, computer_name: nil, **options)
       run_cmdlist(
         [

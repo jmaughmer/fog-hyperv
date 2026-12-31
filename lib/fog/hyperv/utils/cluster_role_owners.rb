@@ -3,11 +3,8 @@
 module Fog
   module Hyperv
     module Utils
-      # The preferred-owners WRITE surface: the list gate ([] is the explicit
-      # unrestricted state), the Set-ClusterOwnerNode script that proves itself
-      # by a fresh owner read, and the verdict reader. The triple
-      # identification and the group-vm-id helper are the role read's own —
-      # ClusterRole owns them, this rides them.
+      # Writes the preferred owners of a role; [] removes the limit. The script reads the owners
+      # back to prove the write.
       module ClusterRoleOwners
         module_function
 
@@ -34,11 +31,13 @@ module Fog
 
         # Build the preferred-owners-write shell: Set-ClusterOwnerNode after triple identification,
         # proved by re-reading Get-ClusterOwnerNode. The set comparison stays inside the if parens.
+        # The order of the owners is the failover priority, so it is compared unsorted.
         def build_owner_nodes_script(id:, owner_nodes:)
           id = Fog::Hyperv::Utils::ClusterRole.validate_role_identifier!(id, __method__)
           names = validate_owner_nodes!(owner_nodes, __method__)
-          owners_literal = names.empty? ? "''" : "@('#{names.join("','")}')"
-          wanted_literal = names.map { |name| "'#{name}'" }.join(', ')
+          quoted_names = names.map { |name| Fog::Hyperv::Utils::PsQuote.quote(name) }
+          owners_literal = quoted_names.empty? ? "''" : "@(#{quoted_names.join(',')})"
+          wanted_literal = quoted_names.join(', ')
 
           <<~SCRIPT
             & {
@@ -49,20 +48,14 @@ module Fog
               $answer = [ordered]@{ clusterName = [string]$cluster.Name; result = ''; error = ''; wanted = $wanted; actual = $null }
               try {
                 $groups = @(Get-ClusterGroup -VMId ([guid]'#{id}'))
-                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to set its preferred owners') }
-                $group = $groups[0]
-                if ($group.GroupType -ne 'VirtualMachine') { throw 'the matched cluster group is not a virtual machine role; refusing to configure it' }
-                $resolvedId = Get-FogHypervGroupVmId $group
-                if ($resolvedId -eq '') { throw 'the matched cluster group carries no machine id at all; refusing to configure it' }
-                if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
+                #{Fog::Hyperv::Utils::ClusterAnswer.one_role_checks("'#{id}'", purpose: 'set its preferred owners', verb: 'configure')}
                 try {
                   Set-ClusterOwnerNode -Group $group -Owners #{owners_literal}
                   $readback = @(Get-ClusterOwnerNode -Group $group | ForEach-Object { @($_.OwnerNodes) | ForEach-Object { [string]$_.Name } })
                   $answer['actual'] = $readback
-                  # 5.1 closes an if condition at the first unmatched ')': the
-                  # comparison has to be inside the parentheses, or the block
-                  # lands after a comparison and the script never parses.
-                  $answer['result'] = if (((@($readback | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|') -eq ((@($wanted | ForEach-Object { $_.ToLowerInvariant() }) | Sort-Object) -join '|')) { 'applied' } else { 'refused' }
+                  $fogGot = (@($readback | ForEach-Object { $_.ToLowerInvariant() }) -join '|')
+                  $fogWant = (@($wanted | ForEach-Object { $_.ToLowerInvariant() }) -join '|')
+                  $answer['result'] = if ($fogGot -eq $fogWant) { 'applied' } else { 'refused' }
                 } catch {
                   $answer['result'] = 'refused'
                   $answer['error'] = $_.Exception.Message
@@ -77,31 +70,9 @@ module Fog
         end
 
         # Read the preferred-owners verdict: true only on 'applied' whose fresh read-back names
-        # exactly the wanted set (case/order-insensitive); a nil read-back is unknown, not agreement.
-        # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
+        # exactly the wanted set — case-insensitive, ORDER-sensitive: priority is the list's order.
         def parse_owner_nodes_write(stdout, wanted:)
-          text = stdout.to_s.strip
-          if text.empty?
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  'the preferred-owners write succeeded and printed nothing; the script always prints ' \
-                  'its verdict, so silence is not a readable outcome'
-          end
-
-          payload = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(text))
-          rescue StandardError => e
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the preferred-owners write did not answer with the JSON object this request defines (#{e.class})"
-          end
-          unless payload.is_a?(Hash)
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the preferred-owners write answered #{payload.class} where the script emits a single object"
-          end
-          if payload[:cluster_name].to_s.empty?
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  'the preferred-owners write came back without the answering cluster name, so the answer ' \
-                  'cannot be attributed to any cluster'
-          end
+          payload = Fog::Hyperv::Utils::ClusterAnswer.decode!(stdout, 'the preferred-owners write')
 
           case payload[:result].to_s
           when 'applied'
@@ -112,12 +83,12 @@ module Fog
                     'at all; unknown owners are not agreement'
             end
 
-            actual_set = Array(actual).map { |name| name.to_s.downcase }.sort
-            wanted_set = Array(wanted).map { |name| name.to_s.downcase }.sort
+            actual_set = Fog::Hyperv.wrap_rows(actual).map { |name| name.to_s.downcase }
+            wanted_set = Fog::Hyperv.wrap_rows(wanted).map { |name| name.to_s.downcase }
             unless actual_set == wanted_set
               raise Fog::Hyperv::Errors::RolePropertyWriteRefused,
                     'the preferred-owners write answered applied but the fresh read-back does not name ' \
-                    'the set that was asked for'
+                    'the nodes in the order that was asked for'
             end
 
             true

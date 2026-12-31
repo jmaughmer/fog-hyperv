@@ -2,23 +2,31 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # rubocop:disable Metrics/ParameterLists -- the wire contract names every parameter, and the changes splat mirrors the verb's
-    # The edit verb: Set-SCVirtualMachine carries only the named changes in
-    # ONE splat. The machine resolves first (the D3 rule — either GUID), and
-    # the answer is the re-resolved, model-mapped row, so the caller merges a
-    # row SCVMM itself vouches for.
+    # rubocop:disable Metrics/ParameterLists -- one per setting
+    # Updates named SCVMM VM settings in one call and returns the mapped row.
+    # Dynamic memory, HA and preferred owners refuse unless the VM is Off.
     # @return [Hash] the mapped VM row after the edit
     def set_scvmm_vm(id:, name: nil, description: nil, memory: nil, cpu_count: nil,
-                     notes: nil, secure_boot_template: nil)
+                     cloud: nil, secure_boot_template: nil, secure_boot_enabled: nil,
+                     dynamic_memory_enabled: nil, memory_minimum: nil, memory_maximum: nil,
+                     highly_available: nil, preferred_owners: nil, tpm_enabled: nil, scvmm_id: nil)
       scvmm = Fog::Hyperv::Utils::Scvmm
-      changes = scvmm_vm_changes(
+      settings = Fog::Hyperv::Utils::ScvmmVmSettings
+      wanted = settings.normalize(
         name: name, description: description, memory: memory, cpu_count: cpu_count,
-        notes: notes, secure_boot_template: secure_boot_template
+        cloud: cloud, secure_boot_template: secure_boot_template, secure_boot_enabled: secure_boot_enabled,
+        tpm_enabled: tpm_enabled, dynamic_memory_enabled: dynamic_memory_enabled, memory_minimum: memory_minimum,
+        memory_maximum: memory_maximum, highly_available: highly_available, preferred_owners: preferred_owners
       )
+      changes = scvmm_vm_changes(wanted)
       body = <<~PS
-        #{scvmm.require_vm_snippet(id: id)}
-        $fogVM | Set-SCVirtualMachine -VMMServer $script:FogVmmServer#{" #{changes.join(' ')}" unless changes.empty?}
-        #{scvmm.vm_lookup_snippet(id: id)}
+        #{settings.refusal(settings.tpm_supported('Set-SCVirtualMachine')) unless tpm_enabled.nil?}
+        #{scvmm.require_vm_snippet(id: id, scvmm_id: scvmm_id)}
+        #{settings.refusal(settings.tpm_generation) if wanted[:tpm_enabled]}
+        #{scvmm.scvmm_cloud_resolution(cloud)}
+        #{scvmm.scvmm_owner_resolution(wanted[:preferred_owners])}
+        #{scvmm_vm_off_guard(changes)}
+        #{scvmm_vm_write(changes, id: id, scvmm_id: scvmm_id)}
         $fogOut = [PSCustomObject]@{ vm = $fogVM | Select-Object #{scvmm::SCVMM_VM_FIELDS} }
         Fog-ScvmmJson $fogOut
       PS
@@ -27,26 +35,56 @@ class Fog::Hyperv::Compute
 
     private
 
-    # Only the named changes ride the splat — an unnamed parameter is not a
-    # nil write, it is an absent one.
-    def scvmm_vm_changes(name:, description:, memory:, cpu_count:, notes:, secure_boot_template:)
-      scvmm = Fog::Hyperv::Utils::Scvmm
-      changes = []
-      changes << "-Name #{Fog::Hyperv::Utils::PsQuote.quote(name.to_s)}" if name
-      changes << "-Description #{Fog::Hyperv::Utils::PsQuote.quote(description.to_s)}" if description
-      changes << "-MemoryMB #{scvmm.whole_number(memory, 'memory')}" if memory
-      changes << "-CPUCount #{scvmm.whole_number(cpu_count, 'cpu_count')}" if cpu_count
-      changes << "-Notes #{Fog::Hyperv::Utils::PsQuote.quote(notes.to_s)}" if notes
-      changes << "-SecureBootTemplate #{Fog::Hyperv::Utils::PsQuote.quote(secure_boot_template.to_s)}" if secure_boot_template
-      changes
+    # Refuses settings that need the machine off while it is not. The caller decides about a stop.
+    def scvmm_vm_off_guard(changes)
+      return '' unless changes.any? { |change| change.match?(/DynamicMemory|HighlyAvailable|ClusterPreferredOwner|TPMEnabled/) }
+
+      Fog::Hyperv::Utils::ScvmmVmSettings.refusal(Fog::Hyperv::Utils::ScvmmVmSettings::MACHINE_OFF)
+    end
+
+    # Applies named changes and captures the updated VM (re-resolves only if empty).
+    def scvmm_vm_write(changes, id:, scvmm_id:)
+      return '' if changes.empty?
+
+      <<~PS
+        $fogSet = Set-SCVirtualMachine -VM $fogVM #{changes.join(' ')}
+        if ($null -eq $fogSet) {
+          #{Fog::Hyperv::Utils::Scvmm.vm_lookup_snippet(id: id, scvmm_id: scvmm_id).strip}
+        }
+        else {
+          $fogVM = $fogSet
+        }
+      PS
+    end
+
+    # Only named settings are written. An empty description clears it. Foreman's notes are the
+    # SCVMM description.
+    def scvmm_vm_changes(wanted)
+      settings = Fog::Hyperv::Utils::ScvmmVmSettings
+      quote = ->(value) { Fog::Hyperv::Utils::PsQuote.quote(value.to_s) }
+      flag = ->(name) { settings.literal(wanted[name]) unless wanted[name].nil? }
+      {
+        Name: wanted[:name] && quote.call(wanted[:name]),
+        Description: wanted[:description] && quote.call(wanted[:description]),
+        MemoryMB: wanted[:memory],
+        CPUCount: wanted[:cpu_count],
+        Cloud: wanted[:cloud].to_s.strip.empty? ? nil : '$fogCloud',
+        SecureBootTemplate: wanted[:secure_boot_template] && quote.call(wanted[:secure_boot_template]),
+        SecureBootEnabled: flag.call(:secure_boot_enabled),
+        TPMEnabled: flag.call(:tpm_enabled),
+        DynamicMemoryEnabled: flag.call(:dynamic_memory_enabled),
+        **settings.memory_bounds(wanted, :edit),
+        HighlyAvailable: flag.call(:highly_available),
+        ClusterPreferredOwner: wanted[:preferred_owners].empty? ? nil : '$fogOwners'
+      }.compact.map { |parameter, value| "-#{parameter} #{value}" }
     end
     # rubocop:enable Metrics/ParameterLists
   end
 
   class Mock
-    # The fixture answers the same mapped-row shape — the edit path reads it
-    # with no machine behind the client.
-    def set_scvmm_vm(**_args)
+    def set_scvmm_vm(**args)
+      requires args, :id
+
       reply = handle_mock_response(_method: 'set_scvmm_vm')
       Fog::Hyperv::Utils::Scvmm.vm_row(reply[:vm])
     end

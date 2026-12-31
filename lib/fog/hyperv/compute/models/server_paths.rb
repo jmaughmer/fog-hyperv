@@ -9,7 +9,7 @@ module Fog
       # resolves against the remote shell's working directory, not the machine.
       module ServerPaths
         # Path shapes Windows treats as one exact location: a rooted drive letter or a UNC share.
-        ABSOLUTE_PATH = %r{\A(?:\w:[\\/]|[\\/]{2}\w+[\\/])}i
+        ABSOLUTE_PATH = %r{\A(?:\w:[\\/]|[\\/]{2}\w[\w.-]*[\\/])}i
 
         # Build a path for where to store a VHD of a given name
         # @return [String] the absolute path for the VHD

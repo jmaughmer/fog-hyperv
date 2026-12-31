@@ -2,6 +2,23 @@
 
 module Fog::Hyperv
   module ModelExtends
+    # The attributes a direct wire request may project: the model's declared
+    # attributes minus the bookkeeping and SCVMM-only fields — the direct WMI
+    # surface has no such property. A model whose SCVMM-only names collide with
+    # another's wire names declares them in its own SCVMM_ONLY_ATTRIBUTES.
+    def wire_attributes
+      @wire_attributes ||= attributes - non_wire_attributes
+    end
+
+    def non_wire_attributes
+      @non_wire_attributes ||=
+        if const_defined?(:SCVMM_ONLY_ATTRIBUTES, false)
+          Fog::Hyperv::NON_WIRE_ATTRIBUTES + const_get(:SCVMM_ONLY_ATTRIBUTES)
+        else
+          Fog::Hyperv::NON_WIRE_ATTRIBUTES
+        end
+    end
+
     # Attach a collection of sub-models
     # @param name [Symbol] the attribute name to store the collection under
     # @param collection_name [Symbol] the name of the collection on the service
@@ -38,29 +55,22 @@ module Fog::Hyperv
   end
 
   module ModelIncludes
-    # Anchor the @old snapshot wherever attributes merge, so dirty?/changed?
-    # compare against the state the service last answered — including for
-    # models whose base class (Fog::Compute::Server) knows nothing of @old.
-    # Fog::Model#initialize itself merges, so an instance is anchored from
-    # birth; the dup carries its own associations hash, so a later memo
-    # eviction on the original cannot reach into the snapshot.
-    def initialize(new_attributes = {})
-      super
-      @old = dup if persisted?
-    end
-
+    # Takes the @old snapshot whenever attributes merge, so dirty? compares with the last answer
+    # of the service. initialize merges too, so it needs no snapshot of its own; dup clears
+    # @old.
     def merge_attributes(attributes = {})
       # A service that answered nothing hands a nil here: an empty merge, not
       # a crash inside fog-core's attribute walk.
       attributes ||= {}
 
       super
-      @old = dup
+      @old = dup if persisted?
       self
     end
 
     def dup
       copy = super
+      copy.remove_instance_variable(:@old) if copy.instance_variable_defined?(:@old)
       copy.instance_variable_set(:@associations, @associations.dup) if @associations
       # The snapshot must not share mutable values: an in-place edit (the
       # documented startup_order.delete pattern) would rewrite @old too, and
@@ -119,8 +129,7 @@ module Fog::Hyperv
       service.logger
     end
 
-    # A snapshot's mutable values are the snapshot's own: Hash/Array/String
-    # values are copied, immutable scalars ride as-is.
+    # Copies the values that can be changed in place.
     def deep_dup_attribute_value(value)
       case value
       when Hash then value.transform_values { |v| deep_dup_attribute_value(v) }
@@ -132,17 +141,12 @@ module Fog::Hyperv
 
     # Has any of the listed attributes been modified
     # @param attrs [Symbol] the attributes to check for modification
-    # @param all [Boolean] check if all listed attributes have changed, instead of any
-    # @return [Boolean] are any/all of the listed attributes modified
-    def changed?(*attrs, all: false)
+    # @return [Boolean] is any of the listed attributes modified
+    def changed?(*attrs)
       return false unless old
 
       changed = dirty
-      if all
-        attrs.all? { |attr| changed.include? attr }
-      else
-        attrs.any? { |attr| changed.include? attr }
-      end
+      attrs.any? { |attr| changed.include? attr }
     end
 
     # Return the modified value of the given attribute - if any
@@ -164,9 +168,7 @@ module Fog::Hyperv
     include Fog::Hyperv::ModelIncludes
 
     def initialize(attributes = {})
-      # The associations are deleted here and kept as ivars — ModelIncludes'
-      # readers (vm/computer/cluster) answer them; no model declares them as
-      # attributes, so nothing rides the attributes hash.
+      # The associations are no attributes; the readers of ModelIncludes answer them.
       @vm = attributes.delete :vm
       @computer = attributes.delete :computer
       @cluster = attributes.delete :cluster

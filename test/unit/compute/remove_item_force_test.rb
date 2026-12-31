@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
@@ -13,30 +14,8 @@ require 'fog/hyperv/compute/requests/remove_item'
 # Remove-Item error — fog raises PSError with the VM gone and the folder
 # left. -Force has no part in the wildcard question the rewrite was about.
 class UnitRemoveItemForceTest < Minitest::Test
-  # The remove_item_test.rb recording shape: the request only reaches
-  # run_cmd, which is recorded instead of dialled.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :cmd_calls
-
-    def initialize(options)
-      @cmd_calls = []
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmd(cmd, **opts)
-      @cmd_calls << [cmd, opts]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', '', 0)
-    end
-  end
-
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   # The default: a plain call carries force — the parameter that survives

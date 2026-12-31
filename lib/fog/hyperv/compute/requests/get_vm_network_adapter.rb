@@ -9,19 +9,12 @@ class Fog::Hyperv::Compute
       management_os = options.delete :management_os
       vm_id = options.delete :vm_id
 
-      # Management routes first: a real management adapter carries the
-      # all-zero VMId truthy, so branching on vm_id alone dials Get-VM with it.
-      if management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
+      if nic_management_route?(vm_id: vm_id, management_os: management_os)
         run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, management_os: true, **options
       elsif vm_id
         options.delete :all
-        run_cmdlist(
-          [
-            ['$VM = Get-VM', { id: vm_id }],
-            ['$VM | Get-VMNetworkAdapter', { _by_id: id, **options }]
-          ],
-          target_computer: computer_name
-        )
+        run_vm_cmdlist(vm_id, ['$VM | Get-VMNetworkAdapter', { _by_id: id, **options }],
+                       target_computer: computer_name)
       else
         run_cmd 'Get-VMNetworkAdapter', _by_id: id, _target_computer: computer_name, **options
       end
@@ -35,7 +28,7 @@ class Fog::Hyperv::Compute
     def get_vm_network_adapter(**args)
       requires_one args, :vm_id, :all, :management_os
 
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_vm_network_adapter', **args)
       return data if args[:all]
 
       if args[:management_os]
@@ -47,13 +40,7 @@ class Fog::Hyperv::Compute
 
           wanted.nil? || i[:id].to_s.casecmp(wanted.to_s).zero?
         end
-        # The host pipeline answers nil, one bare row, or every row — the mock
-        # mirrors all three shapes, and an unfiltered read never truncates a
-        # multi-NIC machine to its first adapter.
-        return nil if rows.empty?
-        return rows.first if rows.size == 1
-
-        rows
+        as_pipeline_output(rows)
       end
     end
   end

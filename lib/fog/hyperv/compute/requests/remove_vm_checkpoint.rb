@@ -1,0 +1,44 @@
+# frozen_string_literal: true
+
+class Fog::Hyperv::Compute
+  class Real
+    # Removes one checkpoint by id. An unknown id answers NOT_FOUND and changes nothing. Never
+    # retried.
+    # @return [Boolean] true when the checkpoint was removed
+    def remove_vm_checkpoint(vm_id:, id:, computer_name: nil)
+      [vm_id, id].each do |value|
+        next if value.to_s.match?(Fog::Hyperv::GUID_SHAPE)
+
+        raise ArgumentError, 'remove_vm_checkpoint needs a GUID machine id and a GUID checkpoint id'
+      end
+
+      script = <<~PS
+        $fogVm = Get-VM -Id '#{Fog::Hyperv::Utils::PsQuote.escape(vm_id.to_s)}' -ErrorAction Stop
+        $fogCp = @(Get-VMSnapshot -VM $fogVm | Where-Object { [string]$_.Id -ieq '#{Fog::Hyperv::Utils::PsQuote.escape(id.to_s)}' }) | Select-Object -First 1
+        if ($null -eq $fogCp) {
+          ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ removed = $false; error = 'NOT_FOUND' })
+        }
+        else {
+          $null = Remove-VMSnapshot -VMSnapshot $fogCp -Confirm:$false
+          ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ removed = $true; error = $null })
+        }
+      PS
+      out = run_cmd(script, _skip_json: true, _retryable: false, _target_computer: computer_name)
+      reply = Fog::Hyperv.decode_json_body!(out.stdout, 'the checkpoint removal')
+      raise Fog::Hyperv::Errors::ServiceError, "the checkpoint #{id} was not found" if reply[:error]
+
+      reply[:removed]
+    end
+  end
+
+  class Mock
+    def remove_vm_checkpoint(**args)
+      requires args, :vm_id
+      requires args, :id
+      row = handle_mock_response(_method: 'remove_vm_checkpoint').first
+      raise Fog::Hyperv::Errors::ServiceError, 'the checkpoint was not found' if row[:error]
+
+      row[:removed]
+    end
+  end
+end

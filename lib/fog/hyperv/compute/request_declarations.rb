@@ -1,18 +1,10 @@
 # frozen_string_literal: true
 
-# The service's request declarations, generated from ONE ordered list: every
-# name below must have a file under compute/requests/ (the registration gate
-# audits both directions — an undeclared file is dead weight on a real
-# install, and a declaration with no file is a LoadError at require time).
-# The declarations live HERE rather than in compute.rb because the SCVMM
-# management-mode surface joins the same list and would push compute.rb past
-# the repo's per-file line cap. The list stays alphabetical so a new request
-# file announces itself at its slot; fog-core's `request` DSL builds the same
-# list it always did, and the mock's method_missing derives from it too.
+# Every request of the service, in alphabetical order. A test checks that each name has a file
+# under compute/requests and each file a name here. Kept out of compute.rb for its size limit.
 class Fog::Hyperv::Compute
   REQUESTS = %i[
     add_cluster_virtual_machine_role
-    add_scvmm_vm_hard_disk_drive
     add_scvmm_vm_network_adapter
     add_vm_dvd_drive
     add_vm_hard_disk_drive
@@ -23,11 +15,12 @@ class Fog::Hyperv::Compute
     disable_vm_integration_service
     disable_vm_tpm
     disconnect_vm_network_adapter
+    edit_scvmm_vm_devices
     eject_vm_dvd_drive
     enable_vm_integration_service
     enable_vm_tpm
-    expand_scvmm_vm_hard_disk_drive
     fetch_url_to_path
+    finish_scvmm_vm
     get_cluster
     get_cluster_node
     get_cluster_shared_volume
@@ -36,10 +29,14 @@ class Fog::Hyperv::Compute
     get_scvmm_job
     get_scvmm_server_info
     get_scvmm_vm
+    get_scvmm_vm_checkpoints
     get_scvmm_vm_display_summary
+    get_scvmm_vm_network_adapters
+    get_scvmm_vm_states
     get_vhd
     get_vm
     get_vm_bios
+    get_vm_checkpoints
     get_vm_com_port
     get_vm_display_summary
     get_vm_dvd_drive
@@ -52,22 +49,23 @@ class Fog::Hyperv::Compute
     get_vm_network_adapter
     get_vm_network_adapter_vlan
     get_vm_security
+    get_vm_states
     get_vm_switch
-    grant_scvmm_ip_address
-    grant_scvmm_mac_address
     new_scvmm_vm
+    new_scvmm_vm_checkpoint
     new_vhd
     new_vm
+    new_vm_checkpoint
+    new_vm_compound
     new_vm_switch
     refresh_scvmm_vm
-    remove_cluster_virtual_machine_role
-    remove_file
     remove_files
     remove_item
     remove_scvmm_vm
-    remove_scvmm_vm_hard_disk_drive
+    remove_scvmm_vm_checkpoint
     remove_scvmm_vm_network_adapter
     remove_vm
+    remove_vm_checkpoint
     remove_vm_dvd_drive
     remove_vm_hard_disk_drive
     remove_vm_network_adapter
@@ -77,7 +75,8 @@ class Fog::Hyperv::Compute
     resize_vhd
     restart_scvmm_vm
     restart_vm
-    revoke_scvmm_ip_address
+    restore_scvmm_vm_checkpoint
+    restore_vm_checkpoint
     set_cluster_virtual_machine_role_auto_failback
     set_cluster_virtual_machine_role_owner_nodes
     set_scvmm_vm

@@ -2,30 +2,80 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # The job read behind the Dynflow poll: Get-SCJob by id answers the
-    # create's job row — status included — so the plugin's ScvmmJobWait can
-    # reconcile scvmm_id → VMId without a second compound. A miss raises
-    # Fog::Errors::NotFound through the sentinel.
+    # Reads one SCVMM job by its GUID: status, progress and error. A missing job raises
+    # NotFound; absent error fields answer null.
     # @param id [String] the SCVMM job GUID
     # @return [Hash] the job row
     def get_scvmm_job(id:)
       scvmm = Fog::Hyperv::Utils::Scvmm
+      raise Fog::Errors::NotFound, "no virtual machine job matches #{id}" unless id.to_s.match?(Fog::Hyperv::GUID_SHAPE)
+
       quoted = Fog::Hyperv::Utils::PsQuote.quote(id.to_s)
-      body = <<~PS
-        $fogJob = @(Get-SCJob -Id #{quoted} -VMMServer $script:FogVmmServer) | Select-Object -First 1
+      job = run_scvmm_script(scvmm_job_body(scvmm, quoted, id), retryable: true)[:job]
+      scvmm_cap_job_strings(job) if job.is_a?(Hash)
+      job
+    end
+
+    private
+
+    # The body: the indexed job read, then the error-detail extraction — the
+    # measured ErrorInfo shape first, the flat fallbacks second, each field in
+    # its own try/catch. The status is read as text, because ConvertTo-Json writes an enum as a number.
+    def scvmm_job_body(scvmm, quoted, id)
+      <<~PS
+        $fogJob = @(Get-SCJob -Id #{quoted} -VMMServer $script:FogVmmServer -ErrorAction SilentlyContinue) | Select-Object -First 1
         if ($null -eq $fogJob) {
-          Fog-ScvmmSentinel '#{scvmm::NOT_FOUND}' "no job matches #{quoted}"
+          #{scvmm.not_found_sentinel('job', id)}
           return
         }
-        $fogOut = [PSCustomObject]@{ job = $fogJob | Select-Object Id, Name, Status }
+        $fogErrCode = $null
+        $fogErrMessage = $null
+        $fogRecAction = $null
+        $fogProgress = $null
+        try {
+          if ($null -ne $fogJob.ErrorInfo) {
+            $fogErrCode = $fogJob.ErrorInfo.Code
+            $fogErrMessage = $fogJob.ErrorInfo.Problem
+            $fogRecAction = $fogJob.ErrorInfo.RecommendedAction
+          }
+        } catch { }
+        if ([string]::IsNullOrEmpty([string]$fogErrCode)) {
+          try { $fogErrCode = $fogJob.ErrorCodeString } catch { }
+        }
+        if ([string]::IsNullOrEmpty([string]$fogErrMessage)) {
+          try { $fogErrMessage = $fogJob.CSMMessageString } catch { }
+        }
+        try { $fogProgress = $fogJob.Progress } catch { }
+        if ($null -eq $fogProgress) {
+          try { $fogProgress = $fogJob.ProgressValue } catch { }
+        }
+        $fogFields = @(
+          'Id', 'Name',
+          @{Name='Status';Expression={ "$($_.Status)" }},
+          @{Name='Progress';Expression={ if ($null -ne $fogProgress) { "$fogProgress" } else { $null } }},
+          @{Name='ErrorCode';Expression={ if ($null -ne $fogErrCode -and "$fogErrCode" -ne '') { "$fogErrCode" } else { $null } }},
+          @{Name='ErrorMessage';Expression={ if ($null -ne $fogErrMessage -and "$fogErrMessage" -ne '') { "$fogErrMessage" } else { $null } }},
+          @{Name='RecommendedAction';Expression={ if ($null -ne $fogRecAction -and "$fogRecAction" -ne '') { "$fogRecAction" } else { $null } }}
+        )
+        $fogOut = [PSCustomObject]@{ job = $fogJob | Select-Object $fogFields }
         Fog-ScvmmJson $fogOut
       PS
-      run_scvmm_script(body)[:job]
+    end
+
+    # The 500-char cap: a job's failure text can run long; the row stays bounded.
+    def scvmm_cap_job_strings(job)
+      %i[error_code error_message recommended_action].each do |key|
+        value = job[key].to_s
+        job[key] = value[0, 500] if value.length > 500
+      end
+      job
     end
   end
 
   class Mock
-    def get_scvmm_job(**_args)
+    def get_scvmm_job(**args)
+      requires args, :id
+
       handle_mock_response(_method: 'get_scvmm_job')
     end
   end

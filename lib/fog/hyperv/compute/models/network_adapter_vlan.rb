@@ -135,8 +135,7 @@ class Fog::Hyperv::Compute
         return changes unless changed?(:operation_mode, :access_vlan_id)
 
         changes[:access] = true
-        # The canonical parameter name, the spelling nic_convert already rides:
-        # -AccessVlanId is only an alias, and two spellings of one write drift.
+        # -VlanId is the parameter's name; -AccessVlanId is an alias.
         changes[:vlan_id] = access_vlan_id
       when :Trunk
         requires :allowed_vlan_id_list, :native_vlan_id

@@ -38,32 +38,9 @@ module Fog::Attributes
         # numeric input indexes Array values or must be a Hash value (stored as
         # its key), anything else must name one of the enum's symbols.
         def #{name}=(new_values)
-          _values = #{name}_values
           new_values = [new_values].flatten unless new_values.is_a? Array
-          attributes[:#{name}] = []
-          new_values.each do |new_value|
-            next unless new_value
-
-            if new_value.is_a?(Numeric)
-              # TODO: Better way to do class comparison in generated code
-              if _values.class.to_s == 'Array'
-                raise Fog::Hyperv::Errors::ServiceError, "\#{new_value} is not in the range (0..\#{_values.length - 1})" \
-                  unless new_value >= 0 && new_value < _values.length
-                attributes[:#{name}] << _values[new_value]
-              elsif _values.class.to_s == 'Hash'
-                raise Fog::Hyperv::Errors::ServiceError, "\#{new_value} is not one of \#{_values.values}" \
-                  unless _values.values.include? new_value
-                attributes[:#{name}] << _values.key(new_value)
-              end
-            else
-              new_value = new_value.to_s.to_sym unless new_value.is_a? Symbol
-              # A separate local: rebinding _values here would leave the next
-              # iteration indexing the KEY list instead of the values map.
-              _symbols = (_values.is_a?(Hash) ? _values.keys : _values)
-              raise Fog::Hyperv::Errors::ServiceError, "\#{new_value.inspect} is not one of \#{_symbols}" \
-                unless _symbols.include? new_value
-              attributes[:#{name}] << new_value
-            end
+          attributes[:#{name}] = new_values.reject(&:nil?).map do |new_value|
+            Fog::Attributes::HypervenumCast.cast(#{name}_values, new_value)
           end
         end
       SETTER

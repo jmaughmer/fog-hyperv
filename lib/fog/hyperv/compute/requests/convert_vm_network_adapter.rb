@@ -2,25 +2,19 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # Replace one legacy network adapter with a synthetic one in ONE shell.
-    # The identity contract: a materialized static MAC rides across, an
-    # unmaterialized one stays dynamic for the host flow to pin later; the
-    # switch, VLAN, and non-default guard settings carry across. The machine
-    # must be Off — Hyper-V will not take a legacy adapter off a running one —
-    # and a refused convert has changed nothing. An already synthetic adapter
-    # answers as itself without touching the machine.
+    # Replaces a legacy adapter with a synthetic one in one shell. Keeps a static MAC address,
+    # the switch, the VLAN and changed guard settings. The machine must be off; a refused
+    # convert changes nothing, and a synthetic adapter is returned as it is.
     #
     # @return [Hash] the adapter row in get_vm_network_adapter's shape, read
     #   by the same pipeline.
     def convert_vm_network_adapter(vm_id:, id:, computer_name: nil, switch_name: nil)
       # The compound takes an adapter off and puts a synthetic one in its
       # place: a retry of a half-landed convert is not a safe operation.
-      row = run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          [Fog::Hyperv::Utils::NicConvert.build_script(id: id, switch_name: switch_name), {}],
-          ['$FogResult', { _return_fields: Fog::Hyperv::Compute::NetworkAdapter.attributes }]
-        ],
+      row = run_vm_cmdlist(
+        vm_id,
+        [Fog::Hyperv::Utils::NicConvert.build_script(id: id, switch_name: switch_name), {}],
+        ['$FogResult', { _return_fields: Fog::Hyperv::Compute::NetworkAdapter.wire_attributes }],
         target_computer: computer_name,
         retryable: false
       )

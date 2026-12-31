@@ -1,0 +1,33 @@
+# frozen_string_literal: true
+
+class Fog::Hyperv::Compute
+  class Real
+    # The power state of every machine on one host in one read. An unknown value answers nil.
+    # @return [Array<Hash>] the state rows
+    def get_vm_states(computer_name: nil)
+      script = <<~PS
+        ConvertTo-Json -Compress -Depth 3 -InputObject @(Get-VM | Select-Object Id, State)
+      PS
+      out = run_cmd(script, _skip_json: true, _target_computer: computer_name)
+      state_rows(out.stdout)
+    end
+
+    private
+
+    # The Mock maps the states the same way; it cannot call this private method.
+    def state_rows(stdout)
+      rows = Fog::Hyperv.wrap_rows(Fog::Hyperv.decode_json_body!(stdout, 'the states read'))
+      names = Fog::Hyperv::Compute::Server::VM_STATE_ENUM_VALUES.invert
+      rows.map { |row| { id: row[:id].to_s, state: names[row[:state].to_i] } }
+    end
+  end
+
+  class Mock
+    def get_vm_states(**_args)
+      names = Fog::Hyperv::Compute::Server::VM_STATE_ENUM_VALUES.invert
+      handle_mock_response(_method: 'get_vm_states').map do |row|
+        { id: row[:id].to_s, state: names[row[:state].to_i] }
+      end
+    end
+  end
+end

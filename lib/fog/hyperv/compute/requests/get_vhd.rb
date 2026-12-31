@@ -5,10 +5,7 @@ class Fog::Hyperv::Compute
     def get_vhd(computer_name: nil, **options)
       disk_identifier = options.delete :disk_identifier
       if disk_identifier
-        # Get-VHD has no -DiskIdentifier parameter set (and no parameterless
-        # set either): a GUID lookup rides -VMId and filters client-side, or
-        # refuses when no VM was named. The identifier is never a parameter,
-        # and the collection's nil path placeholder is not one either.
+        # Get-VHD cannot look up a disk identifier, so the disks of the machine are read and filtered.
         vm_id = options.delete :vm_id
         options.delete :path
         if vm_id.nil? || vm_id.to_s.empty?
@@ -21,6 +18,7 @@ class Fog::Hyperv::Compute
       else
         requires_one options, :path, :disk_number unless options[:vm_id]
         options.delete :vm_id if options[:path] || options[:disk_number]
+        options[:path] = Fog::Hyperv::Utils::PsQuote.literal_path(options[:path]) if options[:path]
 
         run_cmd 'Get-VHD', _target_computer: computer_name, **options
       end
@@ -30,7 +28,7 @@ class Fog::Hyperv::Compute
   class Mock
     def get_vhd(**args)
       requires_one args, :vm_id, :path, :disk_number
-      data = handle_mock_response(**args)
+      data = handle_mock_response(_method: 'get_vhd', **args)
 
       # Real gives path/disk_number precedence over vm_id (a named location
       # drops the vm), so the mock prioritizes them the same way.

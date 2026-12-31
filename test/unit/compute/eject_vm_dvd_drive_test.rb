@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/compute/requests/eject_vm_dvd_drive'
 
@@ -14,30 +15,6 @@ require 'fog/hyperv/compute/requests/eject_vm_dvd_drive'
 # with a re-read of the ejected drive — the after state and the shape
 # set_vm_dvd_drive answers, not the pre-change object -Passthru used to return.
 class UnitEjectVmDvdDriveTest < Minitest::Test
-  # The OfflineClient shape the contract established: connect dials nothing, run_cmdlist
-  # records. The request only ever reaches run_cmdlist.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      @verdict = '{}'
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
-    end
-  end
-
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
   DRIVE_ID = 'Microsoft:416E49FD-28DD-413C-9743-AA3E69E4807D\\33972D26-7EE4-49E8-8C11-C5F761133946\\0\\1\\D'
 
@@ -47,7 +24,8 @@ class UnitEjectVmDvdDriveTest < Minitest::Test
   FIXTURE_DRIVE_ID = DRIVE_ID
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client.verdict = '{}'
   end
 
   def call_eject(computer_name: 'NODE2')

@@ -228,6 +228,12 @@ class UnitVhdPlacementTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidPlacementPath) { server.build_vhd_path('evil.vhdx') }
   end
 
+  def test_a_share_on_a_server_with_dots_or_hyphens_is_absolute
+    folder = '\\\\file-1.example.com\\vms'
+
+    assert_equal "#{folder}\\disk.vhdx", build_server(@service, placement: folder).build_vhd_path('disk.vhdx')
+  end
+
   def test_dots_that_are_not_a_whole_segment_are_still_a_legal_filename
     server = build_server(@service)
 

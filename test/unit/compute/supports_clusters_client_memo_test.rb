@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'winrm'
 
 # the contract: Real#supports_clusters?
 # is a live root/mscluster WQL round trip. The model memos keep it off
@@ -42,7 +43,7 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
       @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
     end
 
-    def run_wql(query, _namespace: 'root/virtualization/v2', **_where)
+    def run_wql(query, _namespace: 'root/virtualization/v2')
       @wql_calls << [query, _namespace]
       case @wql_answer
       when :rows then { name: 'Cluster Group' }
@@ -52,6 +53,8 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
           '', "[WSMAN ERROR CODE: 1359]: <f:WSManFault Code='1359'>The cluster is unavailable</f:WSManFault>", 1
         )
         raise Fog::Hyperv::Errors::PSError.new(output, 'mscluster read refused')
+      when Integer
+        raise WinRM::WinRMWMIError.new(wmi_error(@wql_answer), '2150858752')
       when :transient
         raise Errno::ECONNRESET, 'Connection reset by peer'
       when :denied
@@ -61,6 +64,15 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
         output = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'WSMAN: invalid namespace', 1)
         raise Fog::Hyperv::Errors::PSError.new(output, 'mscluster read refused')
       end
+    end
+
+    # As Windows Server 2025 without the clustering feature answers.
+    def wmi_error(status)
+      "<p:MSFT_WmiError b:IsCIM_Error='true'>" \
+        "<p:CIMStatusCode xsi:type='cim:cimUnsignedInt'>#{status}</p:CIMStatusCode>" \
+        "<p:CIMStatusCodeDescription xsi:nil='true' xsi:type='cim:cimString'/>" \
+        "<p:Message xsi:type='cim:cimString'>The WS-Management service cannot process the request. " \
+        'The CIM namespace root/mscluster is invalid. </p:Message>'
     end
   end
 
@@ -121,6 +133,27 @@ class UnitSupportsClustersClientMemoTest < Minitest::Test
     assert_same false, @client.supports_clusters?, '1359 is the machine stating there is no cluster'
     assert_same false, @client.supports_clusters?
     assert_equal 1, mscluster_probes, 'the standing refusal is asked once'
+  end
+
+  # 3 is an unknown namespace, 5 an unknown class: the host has no clustering feature.
+  def test_a_host_without_the_clustering_feature_is_a_confident_no
+    [3, 5].each do |status|
+      client = ProbeCountingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+      client.wql_answer = status
+
+      assert_same false, client.supports_clusters?, "CIM status #{status}"
+      assert_same false, client.supports_clusters?
+      assert_equal 1, mscluster_probes(client)
+    end
+  end
+
+  # 1 is a general failure and 2 is access denied: neither says that there is no cluster.
+  def test_another_cim_failure_stays_could_not_tell
+    [1, 2].each do |status|
+      @client.wql_answer = status
+
+      assert_nil @client.supports_clusters?, "CIM status #{status}"
+    end
   end
 
   # The double-probe: a COLD model's first live cluster

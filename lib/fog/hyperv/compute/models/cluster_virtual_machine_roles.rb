@@ -17,7 +17,7 @@ class Fog::Hyperv::Compute
       if filters.empty?
         raise ArgumentError,
               'cluster_virtual_machine_roles.get needs a role name or a vm_id: with neither it ' \
-              'would read every role on the cluster and return somebody else’s'
+              'would read every role on the cluster and return somebody else\'s'
       end
 
       super(**filters)

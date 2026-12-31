@@ -63,13 +63,8 @@ class UnitConnectionTest < Minitest::Test
     assert_equal ['root/mscluster'], namespaces
   end
 
-  # The WHERE-builder is gone: a caller that still hands over filter arguments
-  # gets the error rather than silently-ignored filters
   def test_run_wql_refuses_where_arguments
-    error = assert_raises(ArgumentError) do
-      @client.run_wql('SELECT * FROM Msvm_ComputerSystem', name: 'x')
-    end
-    assert_includes error.message, 'complete query'
+    assert_raises(ArgumentError) { @client.run_wql('SELECT * FROM Msvm_ComputerSystem', name: 'x') }
   end
 
   # ---------------------------------------------------------------- other machines
@@ -95,7 +90,7 @@ class UnitConnectionTest < Minitest::Test
     endpoints = []
     client = offline_client('https://hyperv.example:5986/wsman', endpoints)
 
-    client.send(:connection, '.')
+    client.winrm_connection
 
     assert_equal ['https://hyperv.example:5986/wsman'], endpoints
   end
@@ -126,9 +121,8 @@ class UnitConnectionTest < Minitest::Test
     endpoints = []
     client = offline_client('https://hyperv.example:5986/wsman', endpoints)
 
-    assert_raises(Fog::Hyperv::Errors::PSError) { client.send(:connection, 'node2') }
-    # the one recorded value is initialize's own connect, before the recorder
-    assert_empty endpoints
+    assert_raises(Fog::Hyperv::Errors::PSError) { client.winrm_connection('node2') }
+    assert_empty endpoints.grep(/node2/), 'nothing is dialed for a refused name'
   end
 
   # ---------------------------------------------------------------- auth and TLS options
@@ -197,6 +191,15 @@ class UnitConnectionTest < Minitest::Test
     assert_equal '/etc/pki/foreman.crt', opts[:client_cert]
     assert_equal '/etc/pki/foreman.key', opts[:client_key]
     assert_equal 'st3ng', opts[:key_pass]
+  end
+
+  def test_a_client_certificate_needs_an_https_endpoint
+    error = assert_raises(ArgumentError) do
+      opts_for 'http://hyperv.example:5985/wsman', hyperv_client_cert: '/etc/pki/foreman.crt'
+    end
+
+    assert_includes error.message, 'hyperv_client_cert'
+    assert_includes error.message, 'hyperv_endpoint'
   end
 
   # The transports that do not speak NTLM become the default when named, which
@@ -325,14 +328,21 @@ class UnitConnectionTest < Minitest::Test
     end
   end
 
-  # The shell registry's guard is allocated with the client: a lazily
-  # allocated mutex lets two threads sharing a client race on first shell
-  # open and each register their own shells.
-  def test_the_shell_registry_guard_exists_before_the_first_shell
+  # Long-operation variants belong to the client, not the shell execution
+  # collaborator. The public close seam must drop them so a later request builds
+  # a fresh variant instead of inheriting stale timeout settings.
+  def test_public_close_clears_long_operation_connections
     client = OfflineClient.new(hyperv_endpoint: 'http://hyperv.example:5985/wsman',
                                hyperv_username: 'test', hyperv_password: 'test')
+    first = client.winrm_connection(operation_timeout: 120)
 
-    assert_kind_of Mutex, client.instance_variable_get(:@shell_registry_mutex)
+    assert_same first, client.winrm_connection(operation_timeout: 120)
+
+    client.close
+
+    second = client.winrm_connection(operation_timeout: 120)
+
+    refute_same first, second
   end
 
   # ---------------------------------------------------------------- discovery

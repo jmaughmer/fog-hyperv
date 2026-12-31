@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 module Fog
   module Hyperv
     module Utils
@@ -12,9 +10,24 @@ module Fog
         module_function
 
         ONLINE_STATE = 2
-        # The canonical anchored shape (Fog::Hyperv::GUID_SHAPE), aliased so
-        # the script builders and ClusterRole read one definition.
-        GUID_SHAPE = Fog::Hyperv::GUID_SHAPE
+
+        # Refuses options the volume read cannot honour; returns the expected cluster id.
+        def validate_read_request!(id, options)
+          unknown = options.keys.reject { |key| key.to_s.start_with?('_') }
+          unless unknown.empty?
+            raise ArgumentError,
+                  "get_cluster_shared_volume cannot honour #{unknown.join ', '}; it reads every volume of " \
+                  'the cluster behind the endpoint, optionally checked against an expected cluster id ' \
+                  'or narrowed to one volume name'
+          end
+
+          cluster_id = id.to_s.strip
+          return cluster_id if cluster_id.empty? || cluster_id.match?(Fog::Hyperv::GUID_SHAPE)
+
+          raise ArgumentError,
+                'get_cluster_shared_volume takes the expected cluster as a canonical GUID, so the ' \
+                'answering cluster can be checked against it'
+        end
 
         def build_read_script
           <<~SCRIPT
@@ -48,36 +61,11 @@ module Fog
           SCRIPT
         end
 
-        # Refuses every answer that cannot be tied to a cluster: silence,
-        # undecodable output, a missing or mismatched answering cluster, a nameless
-        # row, a non-integer state, multiple SharedVolumeInfo entries, an Online row
-        # whose path failed Test-Path. An empty list IS the answer.
-        # rubocop:disable-next Metrics/MethodLength -- one shape table for every answer the endpoint may give
+        # Refuses an answer that cannot be tied to the cluster or that has a broken row. An
+        # empty list is a valid answer.
         def parse_capacity_read(stdout, cluster_id: nil, cluster_name: nil)
-          text = stdout.to_s.strip
-          if text.empty?
-            raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
-                  'the shared volume read succeeded and printed nothing; the read script always prints ' \
-                  'its answer, so silence is not a readable outcome'
-          end
-
-          payload = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(text))
-          rescue StandardError => e
-            raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
-                  "the shared volume read did not answer with the JSON object this request defines (#{e.class})"
-          end
-          unless payload.is_a?(Hash)
-            raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
-                  "the shared volume read answered #{payload.class} where the script emits a single object"
-          end
-
+          payload = ClusterAnswer.decode!(stdout, 'the shared volume read', Fog::Hyperv::Errors::ClusterCapacityUninterpretable)
           answer = payload[:cluster_name].to_s.strip
-          if answer.empty?
-            raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
-                  'the shared volume read came back without the answering cluster name, so the answer ' \
-                  'cannot be attributed to any cluster'
-          end
           if cluster_name && answer.casecmp(cluster_name).nonzero?
             raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
                   'the shared volume read was answered by a different cluster than the one named'
@@ -85,7 +73,7 @@ module Fog
 
           expected = cluster_id.to_s.strip
           unless expected.empty?
-            unless expected.match?(GUID_SHAPE)
+            unless expected.match?(Fog::Hyperv::GUID_SHAPE)
               raise Fog::Hyperv::Errors::ClusterCapacityUninterpretable,
                     'the shared volume read was asked for a cluster by an identifier that is not a ' \
                     'canonical GUID, so the answering cluster cannot be checked against it'
@@ -103,8 +91,6 @@ module Fog
           end
 
           volumes = [payload[:volumes]].flatten.compact
-          return [] if volumes.empty?
-
           volumes.map { |row| validate_capacity_row!(row) }
         end
 

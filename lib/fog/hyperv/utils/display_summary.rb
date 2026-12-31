@@ -1,34 +1,58 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/ps_quote'
 
 module Fog
   module Hyperv
     module Utils
-      # One script answering the display page's firmware, adapters, drives and Get-VHD legs in
-      # a single shell; a failed section rides as nil so the lazy per-attribute path serves it.
+      # One script that reads the firmware, adapters, drives, disks, VLANs and security settings of
+      # the display page. A failed section is nil, and the models then read it themselves.
       module DisplaySummary
-        # One template, six independent legs — collapsing them into one bag
+        # One template, eight independent legs — collapsing them into one bag
         # would hide which section each key feeds.
         # rubocop:disable-next Metrics/ParameterLists
         def self.build_script(vm_id:, firmware_command:, firmware_fields:, adapter_fields:,
-                              drive_fields:, vhd_fields:)
+                              drive_fields:, vhd_fields:, vlan_fields:, security_fields:)
+          # Each section is assigned with a statement: an array returned from an if or try
+          # expression loses its array shape when it has one row.
           <<~SCRIPT
             $fogOut = $null
             $fogErr = $null
             try {
               $fogVM = Get-VM -Id #{Fog::Hyperv::Utils::PsQuote.quote(vm_id.to_s)} -ErrorAction Stop
-              $fogFw = try { @($fogVM | #{firmware_command} -ErrorAction Stop | Select-Object -Property #{fields(firmware_fields)}) } catch { $null }
-              $fogNic = try { @($fogVM | Get-VMNetworkAdapter -ErrorAction Stop | Select-Object -Property #{fields(adapter_fields)}) } catch { $null }
+              $fogFw = $null
+              try { $fogFw = @($fogVM | #{firmware_command} -ErrorAction Stop | Select-Object -Property #{fields(firmware_fields)}) } catch { $fogFw = $null }
+              $fogNicObjs = $null
+              try { $fogNicObjs = @($fogVM | Get-VMNetworkAdapter -ErrorAction Stop) } catch { $fogNicObjs = $null }
+              $fogNic = $null
+              if ($null -ne $fogNicObjs) { $fogNic = @($fogNicObjs | Select-Object -Property #{fields(adapter_fields)}) }
               $fogDsk = @($fogVM | Get-VMHardDiskDrive -ErrorAction Stop | Select-Object -Property #{fields(drive_fields)})
               $fogVhd = @()
               foreach ($fogD in $fogDsk) {
                 if ($fogD.Path) {
-                  try { $fogVhd += @(Get-VHD -Path $fogD.Path -ErrorAction Stop | Select-Object -Property #{fields(vhd_fields)}) } catch { }
+                  try { $fogVhd += @(Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogD.Path)) -ErrorAction Stop | Select-Object -Property #{fields(vhd_fields)}) } catch { }
                 }
               }
-              $fogOut = ConvertTo-Json -Compress -Depth 5 -InputObject ([PSCustomObject]@{ firmware = $fogFw; network_adapters = $fogNic; hard_drives = $fogDsk; vhds = $fogVhd })
+              $fogVlans = $null
+              if ($null -ne $fogNicObjs) {
+                $fogVlans = @()
+                foreach ($fogNicWalk in $fogNicObjs) {
+                  try {
+                    $fogVlanRow = @($fogNicWalk | Get-VMNetworkAdapterVlan -ErrorAction Stop | Select-Object -Property #{fields(vlan_fields)}) | Select-Object -First 1
+                    if ($null -ne $fogVlanRow) {
+                      $fogVlanRow | Add-Member -NotePropertyName 'adapter_id' -NotePropertyValue ([string]$fogNicWalk.Id)
+                      $fogVlans += $fogVlanRow
+                    }
+                  } catch { }
+                }
+              }
+              $fogSec = $null
+              if ($fogVM.Generation -eq 2) {
+                try { $fogSec = $fogVM | Get-VMSecurity -ErrorAction Stop | Select-Object -Property #{fields(security_fields)} } catch { $fogSec = $null }
+              }
+              $fogCkptCount = $null
+              try { $fogCkpts = @($fogVM | Get-VMSnapshot -ErrorAction Stop); $fogCkptCount = $fogCkpts.Count } catch { $fogCkptCount = $null }
+              $fogOut = ConvertTo-Json -Compress -Depth 5 -InputObject ([PSCustomObject]@{ firmware = $fogFw; network_adapters = $fogNic; hard_drives = $fogDsk; vhds = $fogVhd; vlans = $fogVlans; security = $fogSec; checkpoint_count = $fogCkptCount })
             } catch { $fogErr = $_ }
             if ($fogOut) { $fogOut } else { $fogMsg = if ($fogErr.Exception.Message) { $fogErr.Exception.Message } else { $fogErr.ErrorDetails.Message }; ConvertTo-Json -Compress -InputObject ([PSCustomObject]@{ error = "$($fogErr.Exception.GetType().Name): $fogMsg" }) }
           SCRIPT
@@ -36,17 +60,7 @@ module Fog
 
         # Decodes the batch JSON (uncamelized, symbol-keyed); raises on failure or unreadable shape.
         def self.decode(out)
-          body = out.stdout.to_s.strip
-          raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered nothing' if body.empty?
-
-          reply = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
-          rescue StandardError
-            raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON'
-          end
-          # A decoded JSON array or scalar has no sections to read: the error
-          # check below would index it with a Symbol and crash instead.
-          raise Fog::Hyperv::Errors::ServiceError, 'the display summary read answered no decodable JSON object' unless reply.is_a?(Hash)
+          reply = Fog::Hyperv.decode_json_body!(out.stdout, 'the display summary read', shape: :object)
           raise Fog::Hyperv::Errors::ServiceError, "the display summary read failed (#{reply[:error]})" if reply[:error]
           unless reply[:hard_drives].is_a?(Array)
             raise Fog::Hyperv::Errors::ServiceError,
@@ -56,7 +70,6 @@ module Fog
           reply
         end
 
-        # Field projections ride single-quoted literals, comma-joined.
         def self.fields(list)
           Fog::Hyperv.camelize([list].flatten)
                      .map { |field| Fog::Hyperv::Utils::PsQuote.quote(field.to_s) }

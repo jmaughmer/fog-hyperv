@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'timeout'
 
 # A brand new client used to open one full PowerShell shell inside connect()
 # for the endpoint's names, and a SECOND one on the first cmdlet for the
@@ -53,7 +54,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@probe_stdout, '', 0)
     end
 
-    def run_wql(query, _namespace: 'root/virtualization/v2', **_where)
+    def run_wql(query, _namespace: 'root/virtualization/v2')
       @cmd_calls << ["WQL:#{query}", _namespace]
       { name: 'HYPERV-HOST' }
     end
@@ -99,15 +100,77 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     refute_includes @client.cmd_calls.map(&:first), '$PSVersionTable.PSVersion'
   end
 
+  # build_call ignores the version entirely when the args are empty —
+  # the bare cmdlet rides — so a call with nothing to bind must not pay the
+  # cold host-discovery RTT for a version it will never use.
+  def test_a_bare_call_never_pays_the_version_probe
+    @client.send(:build_pscall, 'Get-VM')
+
+    assert_empty probes(@client), 'no options: no version lookup: no discovery'
+  end
+
+  # A call with options to bind still asks — the version rides the one probe.
+  def test_a_call_with_options_rides_the_version_probe
+    @client.send(:build_pscall, 'Get-VM', name: 'vm-1')
+
+    assert_equal 1, probes(@client).size, 'the bind needs the version; the probe answers it once'
+  end
+
   # The probe answers once per client: a second named ask, and a later
   # version read, both live off what the first one said.
+  # The host of the endpoint itself needs no self-report at all.
   def test_the_self_report_is_asked_once_per_client
-    @client.send(:connection, 'node1')
-    @client.send(:connection, 'node1.example.com')
+    @client.winrm_connection('node1')
+    @client.winrm_connection('node1.example.com')
+
+    assert_empty probes(@client), 'the connection of the endpoint is known'
+    2.times { assert_equal ['node1', 'node1.example.com'], @client.local_host_names }
+    @client.send(:ps_version)
 
     assert_equal 1, probes(@client).size, 'the self-report is not a per-call toll'
-    assert_equal ['node1', 'node1.example.com'], @client.local_host_names
     assert_predicate @client.local_host_names, :frozen?
+  end
+
+  # Holds the probe until the test releases it.
+  def blocked_probe(client = @client)
+    started = Queue.new
+    release = Queue.new
+    client.define_singleton_method(:run_cmd) do |cmd, **opts|
+      if cmd.include?('$env:computerName')
+        started << true
+        release.pop
+      end
+      super(cmd, **opts)
+    end
+    [started, release]
+  end
+
+  def test_two_threads_share_one_probe_and_both_get_the_names
+    started, release = blocked_probe
+    first = Thread.new { @client.local_host_names }
+    started.pop
+    second = Thread.new { @client.local_host_names }
+
+    assert_nil second.join(0.2), 'the second thread waits for the answer'
+    release << true
+
+    assert_equal [%w[node1 node1.example.com]], [first, second].map { |thread| thread.join(5)&.value }.uniq
+    assert_equal 1, probes(@client).size
+  ensure
+    release << true
+    [first, second].compact.each { |thread| thread.join(5) }
+  end
+
+  def test_a_known_connection_does_not_wait_for_the_probe
+    started, release = blocked_probe
+    asking = Thread.new { @client.local_host_names }
+    started.pop
+    known = Thread.new { @client.winrm_connection }
+
+    refute_nil known.join(5), 'an existing connection is answered at once'
+  ensure
+    release << true
+    [asking, known].compact.each { |thread| thread.join(5) }
   end
 
   # A machine that answers names but no version arm (older build, garbled
@@ -143,6 +206,56 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
     assert_empty probes(other)
   end
 
+  # A cold process can build several clients before the first answer lands.
+  # The second client must wait for that answer instead of starting its own probe.
+  def test_cold_clients_share_one_probe
+    started = Queue.new
+    release = Queue.new
+    @client.define_singleton_method(:run_cmd) do |cmd, **opts|
+      if cmd.include?('$env:computerName')
+        started << true
+        release.pop
+      end
+      super(cmd, **opts)
+    end
+    other = another_client
+    first = Thread.new { @client.local_host_names }
+    started.pop
+    second = Thread.new { other.local_host_names }
+
+    assert_nil second.join(0.2), 'a cold client waits for the in-flight identity probe'
+    release << true
+
+    assert_equal [%w[node1 node1.example.com]], [first, second].map { |thread| thread.join(5)&.value }.uniq
+    assert_equal 1, probes(@client).size + probes(other).size
+  ensure
+    release << true
+    [first, second].compact.each { |thread| thread.join(5) }
+  end
+
+  # A slow probe for one endpoint must not hold up an unrelated endpoint.
+  def test_unrelated_endpoints_probe_concurrently
+    first_started, first_release = blocked_probe
+    other = another_client('http://node2.example.com:5985/wsman')
+    other.probe_stdout = "NODE2; node2.example.com;5;1\r\n"
+    other_started, other_release = blocked_probe(other)
+    first = Thread.new { @client.local_host_names }
+    first_started.pop
+    second = Thread.new { other.local_host_names }
+
+    Timeout.timeout(2) { other_started.pop }
+
+    first_release << true
+    other_release << true
+
+    assert_equal [%w[node1 node1.example.com], %w[node2 node2.example.com]],
+                 [first, second].map { |thread| thread.join(5)&.value }
+  ensure
+    first_release << true
+    other_release << true
+    [first, second].compact.each { |thread| thread.join(5) }
+  end
+
   # The cache is keyed by endpoint, not global: a second machine still answers
   # for itself.
   def test_another_endpoint_still_asks_for_its_own_names
@@ -164,7 +277,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
   def test_the_shared_identity_expires_and_reasks
     @client.send(:ps_version)
 
-    _, entry = Fog::Hyperv::Utils::WinrmIdentity.host_identity_cache.find do |key, _val|
+    _, entry = Fog::Hyperv::Utils::WinrmIdentity::HOST_IDENTITY_CACHE.find do |key, _val|
       key.start_with?('identity|http://node1.example.com:5985|')
     end
 
@@ -227,7 +340,6 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       { hyperv_transport: 'ssl' },
       { hyperv_realm: 'CORP' },
       { hyperv_service: 'WSMAN-alt' },
-      { hyperv_client_cert: 'C:\\certs\\client.pem' },
       { hyperv_client_key: 'C:\\certs\\client.key' },
       { hyperv_key_pass: 'passphrase' }
     ].each do |difference|
@@ -237,6 +349,15 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
       assert_equal 1, probes(other).size,
                    "#{difference.inspect} must ask for itself, never replay the first client's identity"
     end
+  end
+
+  def test_a_client_certificate_is_its_own_identity
+    https = { hyperv_endpoint: 'https://node1.example.com:5986/wsman' }
+    isolated_client(**https).local_host_names
+    other = isolated_client(**https, hyperv_client_cert: 'C:\\certs\\client.pem')
+    other.local_host_names
+
+    assert_equal 1, probes(other).size
   end
 
   def test_rotated_credentials_never_read_the_old_identity
@@ -297,7 +418,7 @@ class UnitLazyHostDiscoveryTest < Minitest::Test
 
     assert_equal 1, probes(unkeyed).size
     assert_equal 1, probes(twin).size, 'no key, no store: the second client asks for itself'
-    assert_empty Fog::Hyperv::Utils::WinrmIdentity.host_identity_cache,
+    assert_empty Fog::Hyperv::Utils::WinrmIdentity::HOST_IDENTITY_CACHE,
                  'an unkeyable endpoint never enters the shared store'
   end
 end

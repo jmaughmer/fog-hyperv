@@ -56,7 +56,7 @@ class UnitVhdDestroyTest < Minitest::Test
 
     assert_equal 1, @service.cmdlists.size
     assert_equal 1, commands.size
-    assert_equal({ skip_json: true, target_computer: 'NODE1' }, options)
+    assert_equal({ skip_json: true, target_computer: 'NODE1', retryable: false }, options)
   end
 
   # The glob was the sibling-deletion mechanism: web[12].vhdx.* through -Path
@@ -210,6 +210,19 @@ class UnitVhdDestroyTest < Minitest::Test
       end
       assert_empty @service.cmdlists, "#{value.inspect} must not reach the wire"
     end
+  end
+
+  def test_a_disk_on_a_file_share_is_deleted_or_reported
+    share = '\\\\files.example.com\\vms\\web1\\web1.vhdx'
+
+    assert build_vhd(path: share).destroy
+    assert_operator script.index('KEPT-UNREACHABLE'), :<, script.index("'ABSENT'")
+
+    vhd = build_vhd(path: share)
+    @service.answer = "KEPT-UNREACHABLE #{share}"
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { vhd.destroy }
+
+    assert_match(/cannot open the share/, error.message)
   end
 
   # Brackets are the name the old refusal punished: a legal NTFS name now

@@ -5,6 +5,7 @@ require 'fog/hyperv/compute/models/server_cluster'
 require 'fog/hyperv/compute/models/server_display'
 require 'fog/hyperv/compute/models/server_paths'
 require 'fog/hyperv/compute/models/server_removal'
+require 'fog/hyperv/compute/models/server_security'
 require 'fog/hyperv/compute/models/server_scvmm'
 
 class Fog::Hyperv::Compute
@@ -16,7 +17,11 @@ class Fog::Hyperv::Compute
     include Fog::Hyperv::Compute::ServerDisplay
     include Fog::Hyperv::Compute::ServerPaths
     include Fog::Hyperv::Compute::ServerRemoval
+    prepend Fog::Hyperv::Compute::ServerSecurity
     include Fog::Hyperv::Compute::ServerScvmm
+
+    # TPM is projected only by SCVMM; direct mode reads it through ServerSecurity.
+    SCVMM_ONLY_ATTRIBUTES = %i[tpm_enabled].freeze
 
     # The wire enums the attribute declarations below read at class-definition
     # time; the constants live ON Server, so the file is required from inside
@@ -89,10 +94,8 @@ class Fog::Hyperv::Compute
     #   @return [Time] the amount of time the VM has been online
     attribute :uptime, type: :hypervtimespan
 
-    # The SCVMM management mode's identity and placement facts (the contract's
-    # model dispatch): the D3 rule carries Hyper-V VMId as #id and the SCVMM
-    # database ID as scvmm_id; the cloud/host-group/cluster names scope the
-    # machine, and the job pair rides the async create window.
+    # What SCVMM knows about the machine. #id is the Hyper-V machine id, scvmm_id the id in the
+    # SCVMM database; the job fields describe a create that still runs.
     # @!attribute [r] scvmm_id
     #   @return [String,nil] the SCVMM database ID of the machine
     attribute :scvmm_id
@@ -109,11 +112,24 @@ class Fog::Hyperv::Compute
     #   @return [String,nil] the failover cluster hosting the machine
     attribute :host_cluster_name
     # @!attribute [r] scvmm_job_id
-    #   @return [String,nil] the SCVMM job the machine's create or move rides
+    #   @return [String,nil] the SCVMM job of the machine's create or move
     attribute :scvmm_job_id
     # @!attribute [r] scvmm_status
     #   @return [String,nil] the SCVMM status of the machine's last job
     attribute :scvmm_status
+    # @!attribute [r] scvmm_planned_macs
+    #   @return [Array<Hash>,nil] the static MACs the create picked or carried, one row per NIC child
+    attribute :scvmm_planned_macs
+    # @!attribute highly_available
+    #   @return [Boolean,nil] the machine's HA state (the same wire fact as #is_clustered)
+    attribute :highly_available, type: :boolean
+    attribute :tpm_enabled, type: :boolean
+    # @!attribute [r] preferred_owners
+    #   @return [Array<String>,nil] the cluster preferred owners, failover order kept
+    attribute :preferred_owners
+    # @!attribute [r] checkpoint_count
+    #   @return [Integer,nil] the display read's checkpoint count; nil when that leg failed
+    attribute :checkpoint_count
 
     # @!attribute com_ports
     #   @return [Array<ComPort>] the COM ports on the VM
@@ -151,6 +167,8 @@ class Fog::Hyperv::Compute
     # @!attribute [r] bios
     # @return [Bios,Firmware] BIOS/UEFI configuration depending on generation
     def bios
+      # A direct-mode read: in SCVMM mode the VMM server answers the machine.
+      refuse_scvmm_mode! 'the BIOS/firmware association'
       associations[:bios] ||= begin
         requires :generation, :id
         if generation == :BIOS
@@ -166,10 +184,8 @@ class Fog::Hyperv::Compute
             method,
             computer_name: computer_name,
             vm_id: vm_id,
-
             _return_fields: klass.attributes
           ),
-
           vm: self,
           service: @service,
           computer: @computer,
@@ -179,55 +195,18 @@ class Fog::Hyperv::Compute
     end
     alias firmware :bios
 
-    # @!attribute [r] security
-    # @return [Security] UEFI security configuration, if #generation is +:UEFI+
-    def security
-      return unless persisted?
-
-      requires :generation
-      return unless generation == :UEFI
-      return associations[:security] if associations[:security]
-
-      security = service.get_vm_security(
-        computer_name: computer_name,
-        vm_id: vm_id,
-
-        _return_fields: Fog::Hyperv::Compute::Security.attributes
-      )
-      return unless security.is_a? Hash
-
-      associations[:security] ||= Fog::Hyperv::Compute::Security.new(
-        **security,
-
-        vm: self,
-        service: @service,
-        computer: @computer,
-        cluster: @cluster
-      )
-    end
-
-    # @!attribute tpm_enabled
-    # @return [Boolean] if a vTPM is enabled on the VM, only available if #generation is +:UEFI+
-    def tpm_enabled
-      security&.tpm_enabled
-    end
-
     def start
-      requires :id
+      require_machine_id
 
-      return scvmm_start if service.scvmm?
-
-      service.start_vm(computer_name: computer_name, id: id)
+      service.start_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id)
       true
     end
 
     # @param [Boolean] turn_off perform an instant power off instead of an ACPI shutdown
     def stop(turn_off: false)
-      requires :id
+      require_machine_id
 
-      return scvmm_stop(turn_off: turn_off) if service.scvmm?
-
-      service.stop_vm(computer_name: computer_name, id: id, turn_off: turn_off)
+      service.stop_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id, turn_off: turn_off)
       # Keep state fresh so a following #destroy does not stop it twice.
       self.state = :Off
       true
@@ -235,14 +214,24 @@ class Fog::Hyperv::Compute
 
     # @note This method will always cause a hard reset, i.e. power off and on without waiting for OS shutdown
     def restart
-      requires :id
+      require_machine_id
 
-      return scvmm_restart if service.scvmm?
-
-      service.restart_vm(computer_name: computer_name, id: id)
+      service.restart_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id)
       true
     end
-    alias reboot :restart
+    alias reset :restart
+
+    # Restart through the operating system of the machine; its data is written first.
+    def reboot
+      require_machine_id
+
+      service.restart_vm(computer_name: computer_name, id: machine_id, scvmm_id: scvmm_id, type: :Reboot)
+      true
+    end
+
+    def poweroff
+      stop(turn_off: true)
+    end
 
     # Create the VM object if it doesn't exist
     # @param [Symbol] boot_device the default boot device to configure the VM with, one of BOOT_DEVICE
@@ -250,22 +239,13 @@ class Fog::Hyperv::Compute
     # @option attrs [String] :path
     #   a custom path to store the VM configuration under - will use a subdir under the default config path if relative
     def create(boot_device: nil, switch_name: nil, **attrs)
+      raise Fog::Hyperv::Errors::OperationRefused, 'use service.new_scvmm_vm in SCVMM mode' if service.scvmm?
+
       attrs[:no_vhd] = true unless attrs[:new_vhd_path]
       attrs[:path] = join_config_root(attrs[:path]) if attrs[:path]
 
       # Attributes that can't be set as part of the New-VM call
-      post_create_attributes = {
-        processor_count: processor_count > 1 ? processor_count : nil,
-        notes: notes.nil? || notes == '' ? nil : notes
-      }
-      if dynamic_memory_enabled
-        post_create_attributes.merge!(
-          dynamic_memory_enabled: true,
-          memory_minimum: memory_minimum,
-          memory_maximum: memory_maximum
-        )
-      end
-      post_create_attributes.compact!
+      post_create_attributes = create_post_attributes
 
       merge_attributes(
         service.new_vm(
@@ -279,7 +259,7 @@ class Fog::Hyperv::Compute
 
           **attrs,
 
-          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+          _return_fields: self.class.wire_attributes
         )
       )
       attributes.merge! post_create_attributes if post_create_attributes.any?
@@ -291,7 +271,7 @@ class Fog::Hyperv::Compute
         # nothing to iterate and no row to mirror.
         next unless associations.key?(assoc) && associations[assoc].respond_to?(:select)
 
-        associations[assoc].select do |obj|
+        associations[assoc].each do |obj|
           obj.computer_name = computer_name if obj.respond_to?(:computer_name=)
           obj.vm_id = id if obj.respond_to?(:vm_id=)
 
@@ -309,6 +289,7 @@ class Fog::Hyperv::Compute
 
     def update
       requires :id
+      raise Fog::Hyperv::Errors::OperationRefused, 'use service.set_scvmm_vm in SCVMM mode' if service.scvmm?
 
       changes = {
         processor_count: changed!(:processor_count),
@@ -335,24 +316,24 @@ class Fog::Hyperv::Compute
           **changes,
 
           _always_include: changes.keys,
-          _return_fields: self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+          _return_fields: self.class.wire_attributes
         )
       )
     end
 
-    # Reload the VM attributes from the Hyper-V server, dropping the role and security memos first.
+    # Reload the VM attributes from the Hyper-V server, dropping the role and display state first.
     # @return [self] if model successfully reloaded
     # @return [nil] only when the read SUCCEEDED and answered with nothing; a read that goes wrong raises.
     def reload
-      requires :id
+      require_machine_id
 
       return scvmm_reload if service.scvmm?
 
+      reset_display_summary!
+
       # The role memo belongs to the cluster concern (ServerCluster#cluster_role).
       remove_instance_variable(:@cluster_role) if instance_variable_defined?(:@cluster_role)
-      associations.delete(:security)
-
-      projection = self.class.attributes - Fog::Hyperv::NON_WIRE_ATTRIBUTES
+      projection = self.class.wire_attributes
       data = service.get_vm computer_name: computer_name, id: id, _return_fields: projection
       return unless data
 
@@ -364,6 +345,30 @@ class Fog::Hyperv::Compute
     # @return [Boolean] if the VM is ready? (i.e. #state is +:Running+)
     def ready?
       state_num == 2
+    end
+
+    private
+
+    # SCVMM knows a machine that is not on a host yet only by its own id.
+    def require_machine_id
+      service.scvmm? ? requires_one(:id, :scvmm_id) : requires(:id)
+    end
+
+    def machine_id
+      id.to_s.strip.empty? && service.scvmm? ? scvmm_id : id
+    end
+
+    # The attributes that New-VM does not accept. They are saved after the create.
+    def create_post_attributes
+      post = {
+        processor_count: processor_count > 1 ? processor_count : nil,
+        notes: notes.nil? || notes == '' ? nil : notes
+      }
+      if dynamic_memory_enabled
+        post.merge!(dynamic_memory_enabled: true, memory_minimum: memory_minimum,
+                    memory_maximum: memory_maximum)
+      end
+      post.compact
     end
   end
 end

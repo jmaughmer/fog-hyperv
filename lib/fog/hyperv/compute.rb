@@ -53,11 +53,12 @@ module Fog::Hyperv
     collection :vhds
 
     request_path 'fog/hyperv/compute/requests'
-    # The request declarations ride their own file: the SCVMM management-mode
-    # surface joins the same list and compute.rb sits at the per-file cap.
     require 'fog/hyperv/compute/request_declarations'
+    require 'fog/hyperv/compute/scvmm_dispatch'
 
     class Shared
+      attr_reader :hyperv_management_mode, :hyperv_scvmm_server, :hyperv_scvmm_port
+
       # The SCVMM management-mode predicate Real and Mock both answer; a blank
       # mode names the direct mode every existing client uses.
       def scvmm?
@@ -90,16 +91,15 @@ module Fog::Hyperv
       include Fog::Hyperv::Utils::Winrm
       include Fog::Hyperv::Utils::Scvmm
 
-      attr_reader :logger, :hyperv_management_mode, :hyperv_scvmm_server, :hyperv_scvmm_port
+      attr_reader :logger
 
       # fog-core hands the whole provider option bag to this one constructor.
       # rubocop:disable-next Metrics/MethodLength
       def initialize(options = {}) # rubocop:disable Style/OptionHash, Lint/MissingSuper -- No super method
         @connections = {}
-        # The shell registry's guard exists before the first shell opens: a
-        # lazily allocated mutex lets two threads sharing a client race on
-        # first use and each registry their own shells.
-        @shell_registry_mutex = Mutex.new
+        # A Monitor, because the probe comes back to it through its own connection.
+        @host_discovery_lock = Monitor.new
+        initialize_winrm_execution
         # The endpoint's self-reported names, kept from connect (see local_host_names); always a matchable list.
         @local_host_names = [].freeze
         # Peer certificate verification on https is the default; hyperv_ssl_verify: false (or a YAML 0) is the deliberate opt-out.
@@ -130,6 +130,11 @@ module Fog::Hyperv
         @hyperv_service = options[:hyperv_service]
         @hyperv_ca_trust_path = options[:hyperv_ca_trust_path]
         @hyperv_client_cert = options[:hyperv_client_cert]
+        # The WinRM library would drop the certificate without a word and use Negotiate.
+        if @hyperv_client_cert && !URI.parse(@hyperv_endpoint).scheme.casecmp('https').zero?
+          raise ArgumentError, 'hyperv_client_cert needs an https address in hyperv_endpoint, ' \
+                               "and got #{@hyperv_endpoint.inspect}"
+        end
         @hyperv_client_key = options[:hyperv_client_key]
         @hyperv_key_pass = options[:hyperv_key_pass]
 
@@ -150,6 +155,7 @@ module Fog::Hyperv
         @hyperv_management_mode = Fog::Hyperv::Utils::Scvmm.management_mode(options)
         @hyperv_scvmm_server = Fog::Hyperv::Utils::Scvmm.scvmm_server(options)
         @hyperv_scvmm_port = Fog::Hyperv::Utils::Scvmm.scvmm_port(options)
+        extend ScvmmDispatch if scvmm?
 
         # Wire-conversation tuning (shell-open wait, receive wait, retry schedule); unset leaves the winrm gem's own defaults.
         @hyperv_operation_timeout = integer_option(options, :hyperv_operation_timeout)
@@ -166,6 +172,11 @@ module Fog::Hyperv
         connect
       end
 
+      # The default inspect prints the password and the key passphrase.
+      def inspect
+        "#<#{self.class.name} #{@hyperv_endpoint}>"
+      end
+
       # Is the Hyper-V provider valid - i.e. can it communicate with a Hyper-V install
       # @return [Boolean] is the endpoint running a working Hyper-V setup
       def valid?
@@ -180,10 +191,8 @@ module Fog::Hyperv
         false
       end
 
-      # Is the machine joined to a failover cluster? Tri-state and memoised on the client:
-      # a confident true, and a permanent refusal the machine itself stated (missing
-      # namespace/class), are remembered; a transport failure or unrecognized refusal
-      # answers nil WITHOUT memoising, so the next call re-asks.
+      # Is the machine in a failover cluster? A yes, and a no that the machine itself stated,
+      # are remembered; any other failure answers nil and the next call asks again.
       # @return [Boolean, nil] true/false is the host's confident answer; nil is "could not tell, ask again".
       def supports_clusters?
         return @supports_clusters if instance_variable_defined?(:@supports_clusters)
@@ -207,23 +216,22 @@ module Fog::Hyperv
 
       private
 
-      # The SCVMM-mode cluster probe rides the fabric read's cluster section
-      # (Get-SCVMHostCluster) under the same tri-state: an answered-empty list
-      # is a confident no, a transport failure stays nil unmemorized.
+      # The SCVMM answer comes from the cluster section of the fabric read. A failed read
+      # answers nil and is not remembered.
       def scvmm_supports_clusters?
         clusters = get_scvmm_fabric(sections: %i[clusters])[:clusters]
         @supports_clusters = clusters.is_a?(Array) && !clusters.empty?
       rescue StandardError => e
         logger.debug "SCVMM cluster probe failed with #{e.class}: #{e.message}"
-        # rubocop:disable-next Style/ReturnNilInPredicateMethodDefinition
-        return nil unless cluster_refusal_permanent?(e)
-
-        @supports_clusters = false
+        nil
       end
 
       # Standing answers (namespace/class absent, WSMAN 1359 "no cluster exists here"); anything else re-asks.
       def cluster_refusal_permanent?(error)
-        error.message.to_s.match?(/invalid namespace|not found|0x8004100e|0x80041010|WSMAN ERROR CODE: 1359|0x8007054f/i)
+        # CIM status 3 and 5: the namespace, or the class, is not there. The text depends on the Windows language.
+        error.message.to_s.match?(
+          /invalid namespace|not found|0x8004100e|0x80041010|WSMAN ERROR CODE: 1359|0x8007054f|<p:CIMStatusCode[^>]*>[35]</i
+        )
       end
 
       # Coerce an option to a positive Integer, naming the bad option rather
@@ -243,6 +251,29 @@ module Fog::Hyperv
 
         number
       end
+
+      # Management routes first — the all-zero VMId is truthy and would dial Get-VM.
+      def nic_management_route?(vm_id:, management_os:)
+        management_os || vm_id.to_s.downcase == Fog::Hyperv::EMPTY_GUID
+      end
+
+      # Runs +commands+ in one shell with $VM bound to the machine +vm_id+ names. The other
+      # options are run_cmdlist's; a request that must not be repeated says so itself.
+      def run_vm_cmdlist(vm_id, *commands, **options)
+        run_cmdlist([['$VM = Get-VM', { id: vm_id }], *commands], **options)
+      end
+
+      # The selector cmdlist the adapter requests resolve $NIC through.
+      def nic_selector_cmdlist(id:, vm_id:, management_os:)
+        if nic_management_route?(vm_id: vm_id, management_os: management_os)
+          [['$NIC = Get-VMNetworkAdapter', { _by_id: id, management_os: true }]]
+        else
+          [
+            ['$VM = Get-VM', { id: vm_id }],
+            ['$NIC = $VM | Get-VMNetworkAdapter', { _by_id: id }]
+          ]
+        end
+      end
     end
 
     # Mocked version of the provider for use in testing
@@ -252,6 +283,7 @@ module Fog::Hyperv
         @hyperv_management_mode = Fog::Hyperv::Utils::Scvmm.management_mode(options)
         @hyperv_scvmm_server = Fog::Hyperv::Utils::Scvmm.scvmm_server(options)
         @hyperv_scvmm_port = Fog::Hyperv::Utils::Scvmm.scvmm_port(options)
+        extend ScvmmDispatch if scvmm?
       end
 
       # The service-lifecycle surface the plugin's model and listing layer
@@ -262,7 +294,13 @@ module Fog::Hyperv
       end
 
       def close
+        @closed = true
         nil
+      end
+
+      # A mock has no shell and no transport to taint: reusable unless closed.
+      def reusable?
+        !@closed
       end
 
       def local_host_names
@@ -303,19 +341,22 @@ module Fog::Hyperv
       end
 
       def respond_to_missing?(method, include_private = false)
-        requests.find { |_, k| k == method } || super
+        requests.any? { |_, k| k == method } || super
       end
 
       def self.method_defined?(method)
-        Fog::Hyperv::Compute.requests.find { |_, k| k == method } || super
+        Fog::Hyperv::Compute.requests.any? { |_, k| k == method } || super
       end
 
       private
 
-      def handle_mock_response(_method: nil, **args)
-        # base_label is the bare method name on every supported Ruby; parsing the caller string broke on 3.4.
-        _method ||= caller_locations(1, 1).first.base_label
+      # What a cmdlet's output decodes to: nil for nothing, the bare row for one, else all rows.
+      def as_pipeline_output(rows)
+        rows.size > 1 ? rows : rows.first
+      end
 
+      # +_method+ names the fixture file.
+      def handle_mock_response(_method:, **args)
         path = File.join File.dirname(__FILE__), 'compute', 'requests', 'mock_files', "#{_method}.json"
         raise Fog::Errors::MockNotImplemented, "No mocked data for #{path}" unless File.exist? path
         raise Fog::Errors::MockNotImplemented, 'Not implementing skipping of json' if args[:_skip_json]

@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'fog/json'
 require 'fog/hyperv/utils/boot_order'
 require 'fog/hyperv/utils/dvd_media'
 require 'fog/hyperv/utils/ps_quote'
@@ -8,8 +7,7 @@ require 'fog/hyperv/utils/ps_quote'
 module Fog
   module Hyperv
     module Utils
-      # The attach compound of BootOrder; the halves it shares with the reorder
-      # stay single-copied in boot_order.rb under this same module name.
+      # The script of attach_vm_boot_dvd. Its parts for the boot order are in boot_order.rb.
       module BootOrder
         class << self
           # One script: the optional Secure Boot template switch (generation 2 only),
@@ -34,8 +32,9 @@ module Fog
               if ($VM.Generation -eq 1) {
               #{indent(attach_bios_half)}
               } else {
-              #{indent("#{attach_uefi_half}#{verify_half('attach_vm_boot_dvd')}")}
+              #{indent("#{attach_uefi_half}#{verify_half}")}
               }
+              #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT
           end
 
@@ -44,11 +43,10 @@ module Fog
             <<~SCRIPT
               #{Fog::Hyperv::Utils::DvdMedia.clustered_guard_half}
               $DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1
-              if ($null -eq $DVD) { $DVD = $VM | Add-VMDvdDrive -PassThru }
+              if ($null -eq $DVD) { #{Fog::Hyperv::Utils::DvdMedia.add_drive_half} }
               if ($null -eq $DVD) { throw 'attach_vm_boot_dvd refuses: the host answered no DVD drive, existing or added' }
               #{Fog::Hyperv::Utils::DvdMedia.media_write_half(literal)}
               #{Fog::Hyperv::Utils::DvdMedia.drive_proof_half(literal)}
-              #{Fog::Hyperv::Utils::DvdMedia.cluster_sync_half}
             SCRIPT
           end
 

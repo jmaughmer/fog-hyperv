@@ -39,6 +39,12 @@ class UnitDestructivePathTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(path) }
   end
 
+  def test_a_device_path_is_not_a_share
+    device = '\\\\.\\C:\\VMs\\web1\\web1.vhdx'
+
+    assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(device, allow_unc: true) }
+  end
+
   # A share root is a delete scope like a drive root: allow_unc admits the
   # share, not the emptiness of everything under it.
   def test_a_unc_share_root_is_refused_even_with_the_opt_in
@@ -102,6 +108,20 @@ class UnitDestructivePathTest < Minitest::Test
   def test_refuses_control_characters
     ["C:\\VMs\\web\r\n.vhdx", "C:\\VMs\\web\u0007.vhdx"].each do |path|
       assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(path) }
+    end
+  end
+
+  # A mixed-separator path is a value that was never a path for this host:
+  # every canonicalization reads the separators differently, and the
+  # comparisons a destructive delete makes on backslashes alone would not
+  # see a forward slash at all. The refusal is the whole answer — no
+  # normalization rides along.
+  def test_refuses_a_forward_slash_anywhere
+    ['C:/VMs/web1/disk.vhdx', 'C:\VMs/web1\disk.vhdx', 'C:\VMs\web1\disk.vhdx/'].each do |path|
+      error = assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath, "#{path.inspect} must be refused") do
+        validate(path)
+      end
+      assert_match(/forward slash/, error.message)
     end
   end
 

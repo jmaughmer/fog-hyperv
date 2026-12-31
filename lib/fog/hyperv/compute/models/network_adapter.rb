@@ -4,10 +4,7 @@ class Fog::Hyperv::Compute
   # rubocop:disable Metrics/ClassLength
 
   class NetworkAdapter < Fog::Hyperv::Model
-    # The convert compound and the SCVMM fabric schema/dispatch ride their
-    # own files (required from the class body so the constants exist before
-    # the declarations that read them); the include installs the SCVMM CRUD
-    # dispatch the branches below call.
+    # Required here because the declarations below use their constants.
     require 'fog/hyperv/compute/models/network_adapter_convert'
     require 'fog/hyperv/compute/models/network_adapter_scvmm'
 
@@ -213,7 +210,7 @@ class Fog::Hyperv::Compute
 
         **args,
 
-        _return_fields: self.class.attributes
+        _return_fields: self.class.wire_attributes
       )
       post_save_changes = {
         mac_address_spoofing: mac_address_spoofing,
@@ -234,9 +231,10 @@ class Fog::Hyperv::Compute
 
     def update
       requires :id
-      requires :vm_id unless is_management_os
 
       return scvmm_update if service.scvmm?
+
+      requires :vm_id unless is_management_os
 
       data = {}
 
@@ -269,7 +267,7 @@ class Fog::Hyperv::Compute
             **changes,
 
             _always_include: changes.keys,
-            _return_fields: self.class.attributes
+            _return_fields: self.class.wire_attributes
           ) || {}
         )
       end
@@ -286,9 +284,10 @@ class Fog::Hyperv::Compute
 
     def destroy
       requires :id
-      requires :vm_id unless is_management_os
 
       return scvmm_destroy if service.scvmm?
+
+      requires :vm_id unless is_management_os
 
       service.remove_vm_network_adapter(
         computer_name: computer_name,
@@ -301,6 +300,9 @@ class Fog::Hyperv::Compute
 
     def reload
       requires :id
+
+      return scvmm_reload if service.scvmm?
+
       requires :vm_id unless is_management_os
 
       data = service.get_vm_network_adapter(
@@ -309,7 +311,7 @@ class Fog::Hyperv::Compute
         id: id,
         management_os: is_management_os,
 
-        _return_fields: self.class.attributes
+        _return_fields: self.class.wire_attributes
       )
       return unless data
 
@@ -319,8 +321,6 @@ class Fog::Hyperv::Compute
     protected
 
     def merge_attributes(new_attributes = {})
-      # The caller's hash is the caller's: normalize nil and dup before any
-      # in-place edit below.
       new_attributes = (new_attributes || {}).dup
 
       new_attributes[:ip_addresses] = [] if new_attributes[:ip_addresses] == ''

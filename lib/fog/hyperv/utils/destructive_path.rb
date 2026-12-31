@@ -3,11 +3,9 @@
 module Fog
   module Hyperv
     module Utils
-      # The checks every path handed to a destructive cmdlet passes before it goes
-      # on the wire: one exact absolute local-drive location, or nothing deletes.
-      # The render is always -LiteralPath, so * and ? stay refused while a bracketed
-      # name arrives exactly as written. The rest guard scope: relative paths and
-      # .. resolve where the remote shell stands; roots and UNC hold too much.
+      # What a path must pass before a destructive cmdlet gets it: one exact, absolute path on a
+      # local drive, or on a share when the caller allows it. Wildcards, relative paths, .. and
+      # roots are refused. Brackets are fine, because the path goes to -LiteralPath.
       module DestructivePath
         module_function
 
@@ -17,8 +15,22 @@ module Fog
         SPLIT_SEPARATORS = %r{[/\\]+}
 
         DRIVE_ROOT = %r{\A[A-Za-z]:(?:[\\/][\\/]*)?\z}
-        CSV_ROOT = %r{\A[A-Za-z]:\\(?:ClusterStorage|.*\\ClusterStorage)(?:\\Volume[^\\]+)?[\\/]*\z}i
+        CSV_ROOT = %r{\A[A-Za-z]:[\\/]+(?:ClusterStorage(?:[\\/]+[^\\/]+)?|.*[\\/]ClusterStorage(?:[\\/]+Volume[^\\/]+)?)[\\/]*\z}i
         UNC_ROOT = /\A\\\\[^\\]+(?:\\[^\\]+)?\\*\z/
+
+        # WinRM cannot pass the login on to a file server, and Test-Path answers for a share
+        # it cannot open as if the file were gone. The arm goes in front of the if that tests
+        # $fogTarget; a local path needs none.
+        def unreachable_share_arm(path)
+          return '' unless unc_path?(path)
+
+          <<~'PS'.chomp
+            if (-not (Test-Path -LiteralPath ([System.IO.Path]::GetDirectoryName($fogTarget)) -ErrorAction SilentlyContinue)) {
+              $fogKept = $true; Write-Output ('KEPT-UNREACHABLE ' + $fogTarget)
+            }
+            else
+          PS
+        end
 
         # One exact location on a local drive, returned as given. Refused: a
         # non-string or list, a blank, a wildcard or control character, a relative
@@ -28,6 +40,7 @@ module Fog
           refuse_no_path!(value, request)
           refuse_wildcards!(value, request)
           refuse_control_characters!(value, request)
+          refuse_forward_slashes!(value, request)
           unc = unc_path?(value)
           refuse_foreign_location!(value, request, unc: unc, allow_unc: allow_unc)
           refuse_parent_walk!(value, request)
@@ -71,9 +84,20 @@ module Fog
                 'file a human meant and is the classic shape of a value that was never a path'
         end
 
+        # A mixed-separator path is a value that was never a path for this host:
+        # the delete's comparisons would not see a forward slash at all.
+        def refuse_forward_slashes!(value, request)
+          return unless value.include?('/')
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses the forward slash in #{value.inspect}: a Windows path names one " \
+                'exact location with backslashes — name the location the way the host does'
+        end
+
         def refuse_foreign_location!(value, request, unc:, allow_unc:)
           if unc
-            return if allow_unc
+            # \\.\ is the device prefix of Windows, not a share.
+            return if allow_unc && !value.start_with?('\\\\.\\')
 
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
                   "#{request} refuses the UNC path #{value.inspect}: a share on another machine is " \

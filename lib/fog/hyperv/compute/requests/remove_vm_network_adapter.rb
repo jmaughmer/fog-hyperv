@@ -2,28 +2,29 @@
 
 class Fog::Hyperv::Compute
   class Real
+    require 'fog/hyperv/utils/dvd_media'
+
     def remove_vm_network_adapter(id:, computer_name: nil, **options)
       requires_one options, :vm_id, :management_os
       management_os = options.delete :management_os
       vm_id = options.delete :vm_id
 
-      # Management routes first: a real management adapter carries the
-      # all-zero VMId truthy, so branching on vm_id alone dials Get-VM with it.
-      cmdlist = []
-      if management_os || vm_id.to_s.downcase == Fog::Hyperv::MANAGEMENT_OS_VM_ID
-        cmdlist << ['$NIC = Get-VMNetworkAdapter', { _by_id: id, management_os: true }]
+      cmdlist = nic_selector_cmdlist(id: id, vm_id: vm_id, management_os: management_os)
+      if nic_management_route?(vm_id: vm_id, management_os: management_os)
+        cmdlist << ['$NIC | Remove-VMNetworkAdapter', options]
       else
-        cmdlist += [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$NIC = $VM | Get-VMNetworkAdapter', { _by_id: id }]
-        ]
+        write_stmt = build_pscall('$NIC | Remove-VMNetworkAdapter', _to_json: false, _ps_version: 5,
+                                                                    error_action: 'Stop', **options)
+        proof_stmt = 'if (@($VM | Get-VMNetworkAdapter | Where-Object { [string]$_.Id -eq [string]$NIC.Id })' \
+                     ".Count -gt 0) { throw 'remove_vm_network_adapter failed: adapter still present on re-read' }"
+        cmdlist << [Fog::Hyperv::Utils::DvdMedia.clustered_mutate(write_stmt, proof_stmt), {}]
       end
-      cmdlist << ['$NIC | Remove-VMNetworkAdapter', options]
 
       run_cmdlist(
         cmdlist,
         skip_json: true,
-        target_computer: computer_name
+        target_computer: computer_name,
+        retryable: false
       )
     end
   end

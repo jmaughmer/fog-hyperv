@@ -167,7 +167,7 @@ class UnitClusterRoleTest < Minitest::Test
   # must be refused here even if a caller skipped its own check.
   def test_the_read_script_refuses_values_that_would_unfilter_it
     assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) do
-      subject.build_read_script(vm_id: subject::EMPTY_GUID, name: nil)
+      subject.build_read_script(vm_id: Fog::Hyperv::EMPTY_GUID, name: nil)
     end
 
     assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) do
@@ -178,7 +178,7 @@ class UnitClusterRoleTest < Minitest::Test
   # -- the removal script -----------------------------------------------------
 
   def test_the_removal_script_identifies_the_group_before_removing_anything
-    script = subject.build_removal_script(GUID)
+    script = subject.build_role_removal_body(GUID)
 
     assert_includes script, "$vmid = '#{GUID}'"
     assert_includes script, '$groups.Count -ne 1'
@@ -186,10 +186,21 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_the_removal_script_proves_the_removal_and_otherwise_stays_silent
-    script = subject.build_removal_script(GUID)
+    script = subject.build_role_removal_body(GUID)
 
-    assert_includes script, 'Remove-ClusterGroup -Name'
-    assert_includes script, 'ClusterObjectNotFound*'
+    # -InputObject rides the resolved group: -Name would bind the name as a
+    # wildcard, and a bracketed machine name (web[01]) matches nothing — or
+    # the wrong group — through it. The proof re-read rides the machine id.
+    assert_includes script, 'Remove-ClusterGroup -InputObject $group -Force -RemoveResources'
+    assert_includes script, 'Get-ClusterGroup -VMId ([guid]$vmid)'
+    refute_includes script, 'Get-ClusterGroup -Name'
+    refute_includes script, 'Remove-ClusterGroup -Name'
+    # The read-back accepts both recognised miss spellings and nothing else:
+    # the filter's existence is proven by the lookup above answering through
+    # it, so a PSArgument there is the miss, never an unsupported parameter.
+    assert_includes script, "$proven = $fullyQualifiedErrorId -like 'PSArgument*' -or"
+    assert_includes script, "$fullyQualifiedErrorId -like 'ClusterObjectNotFound*'"
+    assert_includes script, 'if (-not $proven) { throw }'
     refute_includes script, 'ConvertTo-Json'
   end
 
@@ -198,15 +209,15 @@ class UnitClusterRoleTest < Minitest::Test
   # script — the defect the original had (#{$groups.Count} raised here, at
   # script-build time, invisible to every mocked test).
   def test_the_removal_script_never_interpolates_remote_values_in_ruby
-    script = subject.build_removal_script(GUID)
+    script = subject.build_role_removal_body(GUID)
 
     assert_includes script, "'the role read answered ' + $groups.Count +"
     refute_includes script, '#{'
   end
 
   def test_the_removal_script_refuses_an_identifier_that_would_unfilter_it
-    assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) { subject.build_removal_script(subject::EMPTY_GUID) }
-    assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) { subject.build_removal_script(nil) }
+    assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) { subject.build_role_removal_body(Fog::Hyperv::EMPTY_GUID) }
+    assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) { subject.build_role_removal_body(nil) }
   end
 
   # -- the machine id's real home  ------
@@ -235,13 +246,20 @@ class UnitClusterRoleTest < Minitest::Test
   # and never for the cluster's own groups. A name that lands on the Core
   # Cluster Group answers no role, which is the honest miss.
   def test_the_read_script_keeps_virtual_machine_groups_before_the_loop
-    [['filtered', subject.build_read_script(vm_id: GUID, name: nil)],
-     ['unfiltered', subject.build_read_script(vm_id: nil, name: nil)]].each do |kind, script|
-      filter = script.index("$groups | Where-Object { $_.GroupType -eq 'VirtualMachine' }")
-      owners = script.index('Get-ClusterOwnerNode')
+    unfiltered = subject.build_read_script(vm_id: nil, name: nil)
+    filter = unfiltered.index("$groups | Where-Object { $_.GroupType -eq 'VirtualMachine' }")
+    owners = unfiltered.index('Get-ClusterOwnerNode')
 
-      assert filter, "#{kind}: the group list is filtered to VM roles"
-      assert_operator filter, :<, owners, "#{kind}: the filter runs before any owner read"
+    assert filter, 'the unfiltered group list is trimmed to VM roles'
+    assert_operator filter, :<, owners, 'the trim runs before any owner read'
+
+    # A filtered read answers what its filter matched: a trim HERE would hide
+    # a non-VM group from the row check that names it, so the trimmed read is
+    # the unfiltered one alone.
+    [subject.build_read_script(vm_id: GUID, name: nil),
+     subject.build_read_script(vm_id: nil, name: 'web1')].each do |script|
+      refute_includes script, "GroupType -eq 'VirtualMachine'",
+                      'a filtered read keeps every group its filter matched'
     end
   end
 
@@ -267,7 +285,7 @@ class UnitClusterRoleTest < Minitest::Test
   end
 
   def test_the_removal_script_resolves_the_id_before_comparing_it
-    script = subject.build_removal_script(GUID)
+    script = subject.build_role_removal_body(GUID)
 
     assert_includes script, "$resolvedId -eq ''", 'a group whose id resolves to nothing is refused, not agreed with'
     assert_includes script, '$resolvedId -ine $vmid', 'the comparison runs on the resolved id, case-insensitively'
@@ -278,11 +296,11 @@ class UnitClusterRoleTest < Minitest::Test
   # from the other.
   def test_both_scripts_share_one_resolution_helper
     read = subject.build_read_script(vm_id: GUID, name: nil)
-    remove = subject.build_removal_script(GUID)
+    remove = subject.build_role_removal_body(GUID)
     helper = subject::VM_ID_HELPER
 
     assert_includes read, helper
-    assert_includes remove, helper
+    assert_includes remove, 'Get-FogHypervGroupVmId $group', 'the teardown script defines the helper before this body'
     assert_includes helper, '(Get-ClusterParameter -InputObject $vmResource -Name VMId).Value',
                     'the helper resolves the id from the VM resource parameter when the property is null'
   end
@@ -399,71 +417,5 @@ class UnitClusterRoleTest < Minitest::Test
     )
 
     assert_equal %w[role-vm other-vm], rows.map { |r| r[:name] }
-  end
-
-  # -- the node identity guard ------------------------------------------------
-
-  # A single hostname is matched alongside its NETBIOS truncation, because a node
-  # whose DNS name exceeds 15 chars reports the truncated form through
-  # $env:COMPUTERNAME.
-  def test_the_node_guard_accepts_a_single_name_with_its_netbios_truncation
-    guard = subject.build_node_identity_guard('node1')
-
-    assert_includes guard, "'node1'"
-    assert_includes guard, '$env:COMPUTERNAME -notin @('
-    assert_includes guard, 'fog_hyperv node identity mismatch'
-  end
-
-  # A name longer than the NETBIOS limit must contribute its 15-char prefix too.
-  def test_the_node_guard_expands_long_names_to_their_netbios_truncation
-    guard = subject.build_node_identity_guard('this-is-a-very-long-cluster-node-name')
-
-    assert_includes guard, "'this-is-a-very-'"
-    assert_includes guard, "'this-is-a-very-long-cluster-node-name'"
-  end
-
-  def test_the_node_guard_accepts_an_array_of_candidates_deduplicated
-    guard = subject.build_node_identity_guard(%w[node1 node2 NODE1])
-
-    assert_includes guard, "'node1'"
-    assert_includes guard, "'node2'"
-    assert_equal 1, guard.scan("'node1'").size, 'a repeated candidate is listed once'
-  end
-
-  # An FQDN matches under its short label too: a node's $env:COMPUTERNAME is
-  # the label, never the dotted form — and never the dotted form truncated to
-  # 15 chars, which is what the old candidate list produced.
-  def test_the_node_guard_expands_an_fqdn_to_its_short_label
-    guard = subject.build_node_identity_guard('hv01.example.com')
-
-    assert_includes guard, "'hv01'"
-    assert_includes guard, "'hv01.example.com'"
-    refute_includes guard, "'hv01.example.co'",
-                    'the truncated dotted form names no node'
-  end
-
-  def test_the_node_guard_expands_a_long_fqdn_to_the_truncated_short_label
-    guard = subject.build_node_identity_guard('longhostname1234.example.com')
-
-    assert_includes guard, "'longhostname123'"
-    assert_includes guard, "'longhostname1234'"
-  end
-
-  # $env:COMPUTERNAME is never an IP: an address candidate is the wrong kind
-  # of name, refused rather than truncated into a bogus candidate.
-  def test_the_node_guard_refuses_an_ip_literal
-    ['198.51.100.10', ['node1', '192.0.2.5']].each do |bad|
-      assert_raises(ArgumentError, "expected #{bad.inspect} to be refused") do
-        subject.build_node_identity_guard(bad)
-      end
-    end
-  end
-
-  def test_the_node_guard_refuses_invalid_or_empty_names
-    ['bad;name', '', ' ', ['ok', 'bad name'], []].each do |bad|
-      assert_raises(ArgumentError, "expected #{bad.inspect} to be refused") do
-        subject.build_node_identity_guard(bad)
-      end
-    end
   end
 end

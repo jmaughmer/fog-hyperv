@@ -170,30 +170,31 @@ class UnitMockParityTest < Minitest::Test
     fabric = client.get_scvmm_fabric
 
     assert_equal Fog::Hyperv::Utils::Scvmm::SECTIONS, fabric.keys
-    assert_equal 'hv-cluster.example.com', fabric[:clusters].first[:name]
+    assert_equal 'cluster-1.example.com', fabric[:clusters].first[:name]
     assert_equal 'scvmm.example.com', client.get_scvmm_server_info[:name]
     assert_predicate client, :valid?, 'the SCVMM validity probe reads the server-info fixture'
     assert_predicate client, :supports_clusters?, 'the SCVMM cluster probe reads the fabric fixture'
   end
 
-  # The Phase 2 request surface answers from fixtures with no machine behind
-  # the client: the D3 lookup by either GUID (the stored machine's null VMId
-  # resolves through ID only), the compound show, the create handoff shape,
-  # every power/edit/refresh verb, the job read, and the NIC/pool/disk rows.
-  def test_the_mocked_scvmm_client_answers_the_phase_two_request_surface
+  # The SCVMM request surface answers from fixtures with no machine behind
+  # the client: the D3 lookup by either GUID (the async-window row's null VMId
+  # resolves through ID only — the live-captured stored-machine shape), the
+  # compound show, the create handoff shape, every
+  # power/edit/refresh verb, the job read, and the NIC/pool/disk rows.
+  def test_the_mocked_scvmm_client_answers_the_scvmm_request_surface
     client = scvmm_mock_client
-    vm_id = '416e49fd-28dd-413c-9743-aa3e69e4807d'
-    stored_id = '8fb4c5d6-e7f8-4091-a2b3-c4d5e6f70820'
+    vm_id = 'ba2418aa-be76-5232-b80c-9a7fa236b877'
+    stored_id = 'af5434f4-57e6-5481-82c0-7429c5fb7690'
 
     listing = client.get_scvmm_vm
 
-    assert_equal 2, listing.size
-    assert_equal 'mockvm1', listing.first[:name]
+    assert_equal 2, listing.size, 'the one machine at its two measured identity states'
+    assert_equal 'vm-1.example.com', listing.first[:name]
 
     stored = client.get_scvmm_vm(id: stored_id)
 
-    assert_nil stored[:id], 'a library-stored machine has no VMId until placement'
-    assert_equal 'mock-stored-vm', stored[:name]
+    assert_nil stored[:id], 'the async-window row has no VMId until placement'
+    assert_equal 'vm-1.example.com', stored[:name]
 
     summary = client.get_scvmm_vm_display_summary(id: vm_id)
 
@@ -203,7 +204,7 @@ class UnitMockParityTest < Minitest::Test
 
     created = client.new_scvmm_vm(name: 'mockvm2', vm_host: 'node1.example.com', path: 'C:\\VMs')
 
-    assert created[:completed]
+    refute created[:completed], 'the answer is immediate — the handoff owns the wait (the job rides its Id alone)'
     assert_equal 'mockvm2', created[:vm][:name]
 
     assert_equal({ started: true }, client.start_scvmm_vm(id: vm_id))
@@ -213,18 +214,13 @@ class UnitMockParityTest < Minitest::Test
     assert client.remove_scvmm_vm(id: vm_id)[:removed]
     assert_equal 'mockvm1', client.refresh_scvmm_vm(id: vm_id)[:name]
 
-    assert_equal 'd4091a2b-3c4d-45e6-f708-192a3b4c5d65',
+    assert_equal '4eb3fb71-ad27-54dd-8c5b-72521e8a77a4',
                  client.add_scvmm_vm_network_adapter(id: vm_id)[:id]
-    assert_equal '00-15-5D-B4-DC-00-FF',
-                 client.grant_scvmm_mac_address(id: vm_id, network_adapter_id: 'nic', mac_address_pool: 'pool')[:mac_address]
-    assert_equal '192.0.2.55',
-                 client.grant_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic', ip_address_pool: 'pool')[:ip_address]
-    assert_equal({ revoked: true }, client.revoke_scvmm_ip_address(id: vm_id, network_adapter_id: 'nic',
-                                                                   ip_address: '192.0.2.55'))
-    assert_equal 'e51a2b3c-4d5e-46f7-a809-2a3b4c5d6e76',
-                 client.add_scvmm_vm_hard_disk_drive(id: vm_id, bus: 0, lun: 1, path: 'C:\\VMs\\d.vhdx')[:id]
-    assert_equal 257_698_037_760,
-                 client.expand_scvmm_vm_hard_disk_drive(id: vm_id, hard_disk_drive_id: 'disk', size: 1)[:size]
+
+    devices = client.edit_scvmm_vm_devices(id: vm_id, hard_drives: [{ action: 'remove', hard_disk_drive_id: 'disk' }])
+
+    assert devices[:completed]
+    assert_equal %w[done done], devices[:steps].map { |step| step[:result] }
   end
 
   def test_the_direct_mock_client_still_answers_direct

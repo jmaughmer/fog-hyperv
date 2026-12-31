@@ -3,13 +3,7 @@
 class Fog::Hyperv::Compute
   class Real
     def get_vm_firmware(vm_id:, computer_name: nil, **options)
-      run_cmdlist(
-        [
-          ['$VM = Get-VM', { id: vm_id }],
-          ['$VM | Get-VMFirmware', options]
-        ],
-        target_computer: computer_name
-      )
+      run_vm_cmdlist(vm_id, ['$VM | Get-VMFirmware', options], target_computer: computer_name)
     end
   end
 
@@ -20,7 +14,7 @@ class Fog::Hyperv::Compute
     def get_vm_firmware(**args)
       requires args, :vm_id
 
-      handle_mock_response(**args).find { |b| b[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero? }
+      handle_mock_response(_method: 'get_vm_firmware', **args).find { |b| b[:vm_id].to_s.casecmp(args[:vm_id].to_s).zero? }
     end
   end
 end

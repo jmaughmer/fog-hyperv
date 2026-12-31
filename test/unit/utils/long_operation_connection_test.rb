@@ -127,7 +127,7 @@ class UnitLongOperationConnectionTest < Minitest::Test
     # the shell's first run is its own opening (session settings); the
     # command rides the run after it
     script_runs = @client.variant.run_scripts.reject do |script|
-      script == Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS
+      script == Fog::Hyperv::Utils::WinrmExecution::SHELL_SETTINGS
     end
 
     assert_includes script_runs.first, 'Get-Foo'
@@ -138,9 +138,9 @@ class UnitLongOperationConnectionTest < Minitest::Test
   # --- the builder: a real lazy connection, one option wider, nothing else touched
 
   def test_the_variant_is_the_same_connection_options_with_only_the_window_widened
-    base = @client.send(:connection, '.')
+    base = @client.winrm_connection
 
-    variant = @client.send(:long_operation_connection, base, 300)
+    variant = @client.winrm_connection(operation_timeout: 300)
 
     refute_same base, variant, 'a per-call window needs its own connection — the header is per-connection'
     assert_instance_of WinRM::Connection, variant
@@ -148,9 +148,9 @@ class UnitLongOperationConnectionTest < Minitest::Test
   end
 
   def test_the_variant_carries_the_routed_connections_endpoint_and_credentials
-    base = @client.send(:connection, '.')
+    base = @client.winrm_connection
 
-    opts = @client.send(:long_operation_connection, base, 300).instance_variable_get(:@connection_opts)
+    opts = @client.winrm_connection(operation_timeout: 300).instance_variable_get(:@connection_opts)
 
     assert_equal base.connection_opts[:endpoint], opts[:endpoint]
     assert_equal base.connection_opts[:user], opts[:user]
@@ -158,10 +158,10 @@ class UnitLongOperationConnectionTest < Minitest::Test
   end
 
   def test_the_gem_pairs_the_widened_window_with_its_receive_timeout
-    base = @client.send(:connection, '.')
+    base = @client.winrm_connection
     base_opts_before = base.connection_opts.dup
 
-    opts = @client.send(:long_operation_connection, base, 300).instance_variable_get(:@connection_opts)
+    opts = @client.winrm_connection(operation_timeout: 300).instance_variable_get(:@connection_opts)
 
     # A gem fact (winrm connection_opts): a receive timeout
     # below the operation timeout is lifted to operation_timeout + 10 at build,
@@ -172,11 +172,9 @@ class UnitLongOperationConnectionTest < Minitest::Test
   end
 
   def test_the_variant_is_cached_per_endpoint_and_window
-    base = @client.send(:connection, '.')
-
-    same = @client.send(:long_operation_connection, base, 300)
-    again = @client.send(:long_operation_connection, base, 300)
-    wider = @client.send(:long_operation_connection, base, 600)
+    same = @client.winrm_connection(operation_timeout: 300)
+    again = @client.winrm_connection(operation_timeout: 300)
+    wider = @client.winrm_connection(operation_timeout: 600)
 
     assert_same same, again, 'one endpoint and window builds one connection; a per-call window is not a per-call cost'
     refute_same same, wider, 'a different window is a different connection'
@@ -184,10 +182,10 @@ class UnitLongOperationConnectionTest < Minitest::Test
   end
 
   def test_a_variant_never_answers_a_host_lookup
-    base = @client.send(:connection, '.')
+    base = @client.winrm_connection
     registered_before = @client.instance_variable_get(:@connections).dup
 
-    @client.send(:long_operation_connection, base, 300)
+    @client.winrm_connection(operation_timeout: 300)
 
     assert_equal registered_before.keys.sort, @client.instance_variable_get(:@connections).keys.sort,
                  'a variant that answered a host lookup would silently move ordinary traffic onto a widened window'
@@ -196,7 +194,7 @@ class UnitLongOperationConnectionTest < Minitest::Test
     # pin reads the value door the host lookup itself reads: the endpoint
     # sentinel entry must still be the very object it was before the variant
     # was built.
-    assert_same base, @client.send(:connection, '.'),
+    assert_same base, @client.winrm_connection,
                 'a variant parked under the endpoint sentinel would answer host lookups on the widened window'
   end
 
@@ -207,37 +205,57 @@ class UnitLongOperationConnectionTest < Minitest::Test
   # the fork keeps every test method inside the 3-assertion
   # Minitest/MultipleAssertions bound its base tree honors everywhere.)
   def test_no_variant_can_hide_under_the_localhost_or_the_configured_host_entry
-    base = @client.send(:connection, '.')
+    base = @client.winrm_connection
 
-    @client.send(:long_operation_connection, base, 300)
+    @client.winrm_connection(operation_timeout: 300)
 
-    assert_same base, @client.send(:connection, 'localhost'),
+    assert_same base, @client.winrm_connection('localhost'),
                 'a variant parked under the localhost entry would answer localhost lookups on the widened window'
-    assert_same base, @client.send(:connection, 'recorded.invalid'),
+    assert_same base, @client.winrm_connection('recorded.invalid'),
                 'a variant parked under the configured host would answer its lookups on the widened window'
   end
 
   def test_building_a_variant_dials_nothing
-    base = @client.send(:connection, '.')
     dialed_before = @client.dialed.dup
 
-    @client.send(:long_operation_connection, base, 300)
+    @client.winrm_connection(operation_timeout: 300)
 
     assert_equal dialed_before, @client.dialed,
                  'WinRM::Connection.new is lazy — the variant dials on its first shell, like every other connection'
   end
 
   def test_a_window_that_is_not_a_positive_integer_zero_or_negative_is_refused_at_the_call
-    base = @client.send(:connection, '.')
-
-    assert_raises(ArgumentError) { @client.send(:long_operation_connection, base, 0) }
-    assert_raises(ArgumentError) { @client.send(:long_operation_connection, base, -5) }
+    assert_raises(ArgumentError) { @client.winrm_connection(operation_timeout: 0) }
+    assert_raises(ArgumentError) { @client.winrm_connection(operation_timeout: -5) }
   end
 
-  def test_a_window_that_is_not_a_positive_integer_string_or_nil_is_refused_at_the_call
-    base = @client.send(:connection, '.')
+  def test_a_window_that_is_not_a_positive_integer_string_is_refused_at_the_call
+    assert_raises(ArgumentError) { @client.winrm_connection(operation_timeout: '300') }
+  end
 
-    assert_raises(ArgumentError) { @client.send(:long_operation_connection, base, '300') }
-    assert_raises(ArgumentError) { @client.send(:long_operation_connection, base, nil) }
+  # The window must stay BELOW its receive partner: a widened window that the
+  # receive timeout does not cover kills the transfer mid-window. The builder
+  # lifts the receive timeout to at least window + 30 itself (the gem lifts to
+  # + 10 only when the value is BELOW the window — the lift here is the floor
+  # the builder guarantees, not the gem's rescue).
+  def test_the_widened_window_always_carries_a_receive_partner_above_it
+    opts = @client.winrm_connection(operation_timeout: 300).instance_variable_get(:@connection_opts)
+
+    assert_operator opts[:receive_timeout], :>=, 330, 'receive_timeout >= operation_timeout + 30'
+  end
+
+  # The registry is bounded by teardown: every variant the client built leaves
+  # with it (winrm 2.x connections own no closeable socket — their shells ride
+  # the shell registry — so dropping the map IS the clean close), and closing
+  # a client that built none is a no-op, never an error.
+  def test_teardown_drops_every_long_operation_variant
+    @client.winrm_connection(operation_timeout: 300)
+
+    refute_nil @client.instance_variable_get(:@long_operation_connections)
+
+    @client.send(:close_long_operation_connections)
+
+    assert_nil @client.instance_variable_get(:@long_operation_connections)
+    @client.send(:close_long_operation_connections) # second close on an empty registry is a no-op
   end
 end

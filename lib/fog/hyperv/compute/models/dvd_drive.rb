@@ -91,8 +91,8 @@ class Fog::Hyperv::Compute
       )
       return self unless data
 
-      # The request's answer is the fresh re-read that rode the write's own
-      # shell: Set's -Passthru answer is the drive as it was BEFORE the change.
+      # The request answers the drive as it is after the write. -Passthru would answer it as it was
+      # before.
       # merge_attributes resets @old from this answer, giving the diff baseline
       # a following eject needs.
       merge_attributes(data)

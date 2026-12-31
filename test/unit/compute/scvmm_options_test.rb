@@ -156,15 +156,16 @@ class UnitScvmmOptionsTest < Minitest::Test
     assert_equal 2, managed.recorded_shells.size, 'the transport failure earned no memo'
   end
 
-  def test_a_machine_worded_refusal_earns_the_memo
+  def test_a_machine_worded_refusal_never_memoizes_in_scvmm_mode
     managed = cluster_probe_client(nil)
     managed.fault = Fog::Hyperv::Errors::PSError.new(
       Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'the VMM server was not found', 1), 'probe'
     )
 
-    assert_same false, managed.supports_clusters?
-    assert_same false, managed.supports_clusters?
-    assert_equal 1, managed.recorded_shells.size
+    assert_nil managed.supports_clusters?
+    assert_nil managed.supports_clusters?
+    assert_equal 2, managed.recorded_shells.size,
+                 'a failed fabric read says nothing about the cluster — the nil re-asks'
   end
 
   def test_the_direct_cluster_probe_rides_wql_not_the_vmm_module

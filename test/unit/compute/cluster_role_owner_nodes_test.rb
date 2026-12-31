@@ -3,6 +3,7 @@
 require 'test_helper'
 
 require 'fog/json'
+require_relative '../../support/recording_client'
 
 # the cluster's preferred owners for a role — the nodes it PREFERS
 # to run the machine on — make the same trip into the role read as # failback properties did, so the VM detail page can show what Failover
@@ -90,6 +91,46 @@ class UnitClusterRoleOwnerNodesTest < Minitest::Test
 
     assert_equal 2, script.scan('$preferredOwners = $null').size,
                  'null initialization and null catch: unknown must not collapse into the unset []'
+  end
+
+  # -- include_owners: false skips the saved RTT ---------------------------------
+
+  # The VM list never shows owners: the script never asks for them, and the
+  # rows answer nil — unknown, never the [] that means "no restriction".
+  def test_an_owners_skipped_read_never_asks_the_owner_cmdlet
+    script = subject.build_read_script(vm_id: GUID, include_owners: false)
+
+    refute_includes script, 'Get-ClusterOwnerNode',
+                    'the skipped read must not spend the saved RTT on the owner cmdlet'
+    assert_includes script, '$preferredOwners = $null'
+    refute_includes script, '$preferredOwners = @()',
+                    'an empty list would read as "any node may own this"'
+  end
+
+  def test_the_default_read_still_asks_for_owners
+    script = subject.build_read_script(vm_id: GUID)
+
+    assert_includes script, 'Get-ClusterOwnerNode -Group $group'
+    refute_includes script, '$preferredOwners = @()'
+  end
+
+  # The request accepts the key (it is on the allowlist) and routes it to the
+  # composer: the skip rides the wire, not just the builder.
+  def test_the_request_routes_include_owners_to_the_script
+    client = TestSupport::RecordingClient.new(
+      hyperv_endpoint: 'http://recorded.invalid:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    client.exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(
+      envelope(rows: [row(preferredNodeNames: nil)]), '', 0
+    )
+
+    role = client.get_cluster_virtual_machine_role(vm_id: GUID, include_owners: false)
+    script = client.recorded_shells.last[1]
+
+    refute_includes script, 'Get-ClusterOwnerNode', 'the skipped read never asks on the wire'
+    assert_equal 'role-vm', role[:name], 'the row still parses without an owner list'
+    assert_nil role[:preferred_node_names]
   end
   # rubocop:enable Minitest/MultipleAssertions
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/json'
 
@@ -18,34 +19,10 @@ require 'fog/hyperv/compute/requests/set_cluster_virtual_machine_role_owner_node
 class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   GUID = 'e8f37f42-5b1a-4c2d-9e6f-0a1b2c3d4e5f'
 
-  # Same OfflineClient shape as the failback file: the request only ever
-  # reaches run_cmd, so connect dials nothing and run_cmd is recorded.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :cmd_calls
-    attr_accessor :stdout_to_answer
-
-    def initialize(options)
-      @cmd_calls = []
-      @stdout_to_answer = ''
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmd(cmd, **opts)
-      @cmd_calls << [cmd, opts]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@stdout_to_answer, '', 0)
-    end
-  end
-
   def setup
     Fog.mock!
     @client = Fog::Compute.new(provider: 'hyperv', hyperv_username: 'test')
-    @real = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @real = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   def teardown
@@ -141,8 +118,11 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
     assert_includes script, 'Get-ClusterOwnerNode -Group $group'
     assert_includes script, '$_.OwnerNodes'
     assert_includes script, "$answer['actual']"
+    assert_includes script, "$fogGot = (@($readback | ForEach-Object { $_.ToLowerInvariant() }) -join '|')"
     assert_includes script, 'applied'
     assert_includes script, 'refused'
+    refute_includes script, 'Sort-Object',
+                    'failover priority IS the list\'s order: a sorted comparison calls a reordered list agreement'
   end
 
   # PSArgument from the -VMId leg is the recognised "no virtual machine has this
@@ -177,29 +157,33 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
 
   # applied is believed only when the fresh read-back EQUALS the wanted set —
   # order and case being the two things a cluster does not preserve.
+  # Failover priority IS the list's order: a read-back that names the same
+  # nodes in a DIFFERENT order is a disagreement, not agreement — the sorted
+  # comparison this replaces called one agreement.
   def test_an_applied_verdict_with_an_agreeing_read_back_is_the_only_success
     assert subject.parse_owner_nodes_write(
-      verdict(result: 'applied', wanted: %w[node1 node2], actual: %w[node2 node1]),
+      verdict(result: 'applied', wanted: %w[node1 node2], actual: %w[node1 node2]),
       wanted: %w[node1 node2]
     )
     assert subject.parse_owner_nodes_write(
       verdict(result: 'applied', wanted: %w[node1], actual: ['NODE1']),
       wanted: %w[node1]
-    )
+    ), 'case alone is not a disagreement'
     assert subject.parse_owner_nodes_write(
       verdict(result: 'applied', wanted: [], actual: []),
       wanted: []
     )
   end
 
-  # A read-back that names a different set than the one written is the silent
-  # no-stick this verdict exists to catch — a refused answer, not a success.
+  # A read-back that names a different set, or the same set in a different
+  # order, than the one written is the silent no-stick this verdict exists to
+  # catch — a refused answer, not a success.
   def test_an_applied_verdict_with_a_disagreeing_read_back_is_refused
-    [%w[node2], %w[node1 node2], %w[]].each do |actual|
+    [%w[node2], %w[], %w[node2 node1], %w[node1 node2 node3]].each do |actual|
       assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused, "expected #{actual.inspect} refused") do
         subject.parse_owner_nodes_write(
-          verdict(result: 'applied', wanted: %w[node1], actual: actual),
-          wanted: %w[node1]
+          verdict(result: 'applied', wanted: %w[node1 node2], actual: actual),
+          wanted: %w[node1 node2]
         )
       end
     end
@@ -255,7 +239,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   # -- the requests -----------------------------------------------------------------
 
   def test_the_real_request_sends_the_script_to_the_writing_node
-    @real.stdout_to_answer = verdict(result: 'applied', wanted: %w[node2], actual: %w[node2])
+    @real.verdict = verdict(result: 'applied', wanted: %w[node2], actual: %w[node2])
 
     assert @real.set_cluster_virtual_machine_role_owner_nodes(
       id: GUID, owner_nodes: %w[node2], computer_name: 'NODE2'
@@ -289,8 +273,7 @@ class UnitClusterRoleOwnerNodesWriteTest < Minitest::Test
   end
 
   def test_the_real_request_raises_when_the_cluster_refuses
-    @real.stdout_to_answer = verdict(result: 'refused', wanted: %w[node1], actual: %w[node2],
-                                     error: 'Failed to retrieve the node')
+    @real.verdict = verdict(result: 'refused', wanted: %w[node1], actual: %w[node2], error: 'Failed to retrieve the node')
 
     assert_raises(Fog::Hyperv::Errors::RolePropertyWriteRefused) do
       @real.set_cluster_virtual_machine_role_owner_nodes(id: GUID, owner_nodes: %w[node1])

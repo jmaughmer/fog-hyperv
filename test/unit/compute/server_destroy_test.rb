@@ -21,9 +21,11 @@ class UnitServerDestroyTest < Minitest::Test
     attr_accessor :contents_answer, :answers
 
     # The mode predicate every fog client answers; the double stands in for a
-    # direct-mode client.
+    # direct-mode client unless a test flips it.
+    attr_writer :scvmm
+
     def scvmm?
-      false
+      @scvmm ||= false
     end
 
     def initialize
@@ -106,7 +108,13 @@ class UnitServerDestroyTest < Minitest::Test
     _kind, script, options = @service.calls.first
 
     assert_includes script, 'Test-Path -LiteralPath'
-    assert_includes script, 'Get-ChildItem -LiteralPath'
+    # The walk is an explicit queue: Get-ChildItem -Recurse descends through a
+    # child junction, and a proof that walks through one never sees it.
+    assert_includes script, 'System.Collections.Generic.Queue'
+    assert_includes script, '[System.IO.DirectoryInfo]::new($fogCur).GetFileSystemInfos()'
+    assert_includes script, 'if ($fogEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) { $fogNested = $true; break }',
+                    'every entry is inspected before it is entered'
+    refute_includes script, '-Recurse', 'no recursion that could delete through a junction'
     assert options[:_skip_json]
   end
 
@@ -271,6 +279,18 @@ class UnitServerDestroyTest < Minitest::Test
     assert_equal %i[read remove_vm], call_kinds
   end
 
+  # The husk the unregister emptied answers DIRS-ONLY: no file remains,
+  # nothing foreign can — the standalone proof reads it as deletable and
+  # the opt-in delete proceeds on the verified verdict.
+  def test_underlying_deletes_the_husk_the_unregister_left
+    server = build_server
+    @service.contents_answer = 'DIRS-ONLY'
+
+    assert server.destroy(underlying: true)
+
+    assert_equal %i[read remove_vm remove_item], call_kinds
+  end
+
   # The machine's GUID is an attribution too: Hyper-V names config files by
   # id as readily as by name.
   def test_underlying_accepts_the_config_named_by_the_machine_guid
@@ -355,40 +375,114 @@ class UnitServerDestroyTest < Minitest::Test
                     'a disk a child names is kept and flags the script'
     assert_includes script, 'elseif ($fogUnread.Count -gt 0) { $fogKept = $true',
                     'a disk whose siblings could not be read is kept too'
-    assert_includes script, 'Get-VHD -Path $fogFile.FullName -ErrorAction Stop',
-                    'the shared fail-closed scan rides the teardown script'
+    assert_includes script, 'Get-VHD -Path ([Management.Automation.WildcardPattern]::Escape($fogFile.FullName)) -ErrorAction Stop',
+                    'the shared fail-closed scan rides the teardown script, bracketed names included'
     refute_includes script, 'KEPT-FOLDER', 'without the opt-in there is no folder to keep'
   end
 
-  # The folder opt-in's unconditional delete is gone: the folder goes only
-  # when every disk question came back clean.
-  def test_teardown_gates_the_folder_on_a_keep
+  # A disk on a file share is deleted when the session can open the share, and reported when it cannot.
+  def test_teardown_takes_a_disk_on_a_file_share
+    share = '\\\\files.example.com\\vms\\web1\\web1.vhdx'
+    build_server.teardown(delete_vhd_paths: [share, 'C:\VMs\web1\web1.vhdx'])
+    _kind, script, = @service.calls.last
+
+    assert_includes script, "$fogTarget = '#{share}'"
+    assert_equal 1, script.scan('KEPT-UNREACHABLE').size, 'only the share is asked whether it can be opened'
+    assert_operator script.index('KEPT-UNREACHABLE'), :<, script.index("$fogTarget = 'C:")
+  end
+
+  # The folder opt-in's delete rides the FUSED proof: the reparse-safe
+  # walk runs inside the same script — after the unregister and the disk
+  # sweep, right before the delete — so nothing can plant a junction between
+  # proof and delete. The delete fires only on a proven verdict.
+  def test_teardown_fuses_the_folder_proof_before_the_delete
     server = build_server
     server.teardown(delete_vhd_paths: ['C:\VMs\web1\web1.vhdx'], underlying: true)
 
     _kind, script, = @service.calls.last
 
-    assert script.end_with?(
-      "if ($fogKept) { Write-Output 'KEPT-FOLDER C:\\VMs\\web1' } " \
-      'else { Remove-Item -LiteralPath \'C:\\VMs\\web1\' -Recurse -Force }'
-    ), 'the verified folder goes only on a script that kept nothing'
+    assert_includes script, '$fogProof = & {',
+                    'the proof walk rides the same script as the delete'
+    assert_includes script, 'KEEP:NESTED-REPARSE', 'the reparse-safe verdicts ride'
+    assert_operator script.index('Remove-VM -VM $fogVm -Force'), :<, script.index('$fogProof = & {'),
+                    'the proof runs after the machine is unregistered'
+    assert_operator script.index('KEPT-CHAIN'), :<, script.index('$fogProof = & {'),
+                    'and after the disk sweep — the TOCTOU gap between proof and delete is closed'
+    assert_includes script, "else { Remove-Item -LiteralPath 'C:\\VMs\\web1' -Recurse -Force }",
+                    'the folder delete rides only the proven verdict branch'
+    assert_includes script, 'FOREIGN-CONFIG', 'the attribution check mirrors the Ruby-side proof'
+  end
+
+  # The containment legs still refuse before ANY wire: a folder whose last
+  # segment is not the machine's name never reaches a mutating shell.
+  def test_the_containment_refusal_rides_before_any_call
+    server = build_server
+    server.path = 'C:\VMs\some-other-folder'
+
+    error = assert_raises(Fog::Hyperv::Errors::UnsafeDeletion) { server.teardown(underlying: true) }
+
+    assert_match(/last path segment/, error.message)
+    assert_empty @service.calls, 'a containment refusal dials nothing'
+  end
+
+  # A Saved machine holds its running state in the saved-state file: Stop-VM
+  # has nothing running to turn off there, so the saved state is discarded
+  # first and only a non-Off, non-Saved machine rides the hard stop.
+  def test_a_saved_machine_loses_its_saved_state_before_the_unregister
+    server = build_server
+    server.teardown
+
+    _kind, script, = @service.calls.last
+
+    assert_includes script, "if ($fogVm.State -eq 'Saved' -or $fogVm.State -eq 'SavedCritical') {"
+    assert_includes script, '$null = Remove-VMSavedState -VM $fogVm'
+    assert_includes script, "} elseif ($fogVm.State -ne 'Off') {"
+    assert_includes script, '$null = Stop-VM -VM $fogVm -TurnOff -Force'
+    assert_operator script.index('Remove-VMSavedState'), :<, script.index('Remove-VM -VM $fogVm -Force'),
+                    'the saved state goes before the machine is unregistered'
+  end
+
+  # The SCVMM mode removes through the VMM server: the host's own unregister
+  # cmdlets answer nothing there, and a teardown that ran "successfully"
+  # without unregistering is worse than a refusal.
+  def test_teardown_refuses_in_scvmm_mode_before_any_call
+    server = build_server
+    @service.scvmm = true
+
+    error = assert_raises(Fog::Hyperv::Errors::OperationRefused) { server.teardown }
+
+    assert_match(/remove_scvmm_vm/, error.message)
+    assert_empty @service.calls, 'a refused teardown dials nothing'
+  end
+
+  # The BIOS/firmware and UEFI security associations read the host's own
+  # cmdlets; an SCVMM machine answers through the VMM server, where those
+  # reads have no counterpart.
+  def test_the_direct_mode_associations_refuse_in_scvmm_mode
+    server = build_server
+    @service.scvmm = true
+
+    assert_match(/SCVMM mode/, assert_raises(Fog::Hyperv::Errors::OperationRefused) { server.bios }.message)
+    assert_match(/SCVMM mode/, assert_raises(Fog::Hyperv::Errors::OperationRefused) { server.security }.message)
+    assert_empty @service.calls, 'a refused association dials nothing'
   end
 
   # The machine is already unregistered when keeps arrive, so a keep is a
-  # warning the operator can act on, never a failed teardown.
+  # warning the operator can act on, never a failed teardown. The fused
+  # shape answers in ONE script: the keeps it emits are the warnings.
   def test_keeps_are_logged_and_teardown_still_succeeds
     server = build_server
-    @service.answers = ['NAMES:web1.vmcx|web1.vmrs', # the folder proof reads first
-                        "KEPT-CHAIN C:\\VMs\\web1\\web1.vhdx\nKEPT-FOLDER C:\\VMs\\web1"]
+    @service.answers = ["KEPT-CHAIN C:\\VMs\\web1\\web1.vhdx\nKEPT-FOLDER C:\\VMs\\web1 :: DISKS-KEPT"]
     warnings = []
 
     Fog::Logger.stub(:warning, ->(msg) { warnings << msg }) do
       assert server.teardown(delete_vhd_paths: ['C:\VMs\web1\web1.vhdx'], underlying: true)
     end
 
+    assert_equal 1, @service.calls.size, 'the fused teardown is ONE script'
     assert_equal 2, warnings.size
     assert(warnings.all? { |w| w.include?('kept what it could not prove safe to delete') })
     assert_includes warnings.first, 'KEPT-CHAIN C:\VMs\web1\web1.vhdx'
-    assert_includes warnings.last, 'KEPT-FOLDER C:\VMs\web1'
+    assert_includes warnings.last, 'KEPT-FOLDER C:\VMs\web1 :: DISKS-KEPT'
   end
 end

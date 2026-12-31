@@ -3,10 +3,7 @@
 module Fog
   module Hyperv
     module Utils
-      # The automatic-failback WRITE surface: the exact-Boolean gate, the
-      # one-script write that proves itself by read-back, and the verdict
-      # reader. The triple identification and the group-vm-id helper are the
-      # role read's own — ClusterRole owns them, this rides them.
+      # Turns the automatic failback of a role on or off, and reads it back to prove the write.
       module ClusterRoleFailback
         module_function
 
@@ -33,15 +30,10 @@ module Fog
               $answer = [ordered]@{ clusterName = [string]$cluster.Name; result = ''; error = ''; wanted = #{wanted}; actual = $null }
               try {
                 $groups = @(Get-ClusterGroup -VMId ([guid]'#{id}'))
-                if ($groups.Count -ne 1) { throw ('the role read answered ' + $groups.Count + ' groups for one machine id; exactly one is required to set its failback') }
-                $group = $groups[0]
-                if ($group.GroupType -ne 'VirtualMachine') { throw 'the matched cluster group is not a virtual machine role; refusing to configure it' }
-                $resolvedId = Get-FogHypervGroupVmId $group
-                if ($resolvedId -eq '') { throw 'the matched cluster group carries no machine id at all; refusing to configure it' }
-                if ($resolvedId -ine '#{id}') { throw 'the matched cluster group carries a different machine id than the one asked about; refusing to configure it' }
+                #{Fog::Hyperv::Utils::ClusterAnswer.one_role_checks("'#{id}'", purpose: 'set its failback', verb: 'configure')}
                 try {
                   $group.AutoFailbackType = #{wanted}
-                  $recheck = @(Get-ClusterGroup -Name $group.Name) | Select-Object -First 1
+                  $recheck = @(Get-ClusterGroup -VMId ([guid]'#{id}')) | Select-Object -First 1
                   $answer['actual'] = $recheck.AutoFailbackType
                   $answer['result'] = if ($null -ne $answer['actual'] -and $answer['actual'] -eq #{wanted}) { 'applied' } else { 'refused' }
                 } catch {
@@ -59,30 +51,8 @@ module Fog
 
         # Read the failback verdict: true only on 'applied' whose read-back equals wanted;
         # 'refused' / 'no-role' / uninterpretable each raise their own error.
-        # rubocop:disable-next Metrics/MethodLength -- one branch per stated verdict word
         def parse_failback_write(stdout, wanted:)
-          text = stdout.to_s.strip
-          if text.empty?
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  'the clustered failback write succeeded and printed nothing; the script always prints ' \
-                  'its verdict, so silence is not a readable outcome'
-          end
-
-          payload = begin
-            Fog::Hyperv.uncamelize(Fog::JSON.decode(text))
-          rescue StandardError => e
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the clustered failback write did not answer with the JSON object this request defines (#{e.class})"
-          end
-          unless payload.is_a?(Hash)
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  "the clustered failback write answered #{payload.class} where the script emits a single object"
-          end
-          if payload[:cluster_name].to_s.empty?
-            raise Fog::Hyperv::Errors::RoleReadUninterpretable,
-                  'the clustered failback write came back without the answering cluster name, so the answer ' \
-                  'cannot be attributed to any cluster'
-          end
+          payload = Fog::Hyperv::Utils::ClusterAnswer.decode!(stdout, 'the clustered failback write')
 
           case payload[:result].to_s
           when 'applied'

@@ -1,61 +1,75 @@
 # frozen_string_literal: true
 
 class Fog::Hyperv::Compute
-  # The SCVMM management mode's model dispatch: every branch answers when the
-  # service is an SCVMM client, and the direct path stays byte-identical —
-  # these are the contract's requests, not WMI. teardown and #create stay
-  # direct: the plugin's lifecycle owns the SCVMM create and destroy flows
-  # (checkpoint guard, pool release, route and ride cleanup).
+  # The SCVMM side of the machine model. teardown and #create stay direct only, because the
+  # plugin owns the SCVMM create and destroy. Every request gets scvmm_id as a lookup hint.
   module ServerScvmm
-    def scvmm_start
-      service.start_scvmm_vm(id: id)
-      true
+    private
+
+    # The direct-mode associations read the host's own cmdlets; in SCVMM mode
+    # the VMM server answers the machine — a refusal, never a doomed dial.
+    def refuse_scvmm_mode!(association)
+      return unless service.scvmm?
+
+      raise Fog::Hyperv::Errors::OperationRefused,
+            "#{association} is a direct-mode read; in SCVMM mode the machine is configured through the VMM server"
     end
 
-    def scvmm_stop(turn_off:)
-      service.stop_scvmm_vm(id: id, turn_off: turn_off)
-      # Keep state fresh so a following #destroy does not stop it twice.
-      self.state = :Off
-      true
-    end
-
-    def scvmm_restart
-      service.restart_scvmm_vm(id: id)
-      true
-    end
+    public
 
     def scvmm_destroy
-      service.remove_scvmm_vm(id: id)
+      service.remove_scvmm_vm(id: machine_id, scvmm_id: scvmm_id)
       true
     end
 
-    # The SCVMM-mode reload: the D3 row (id, scvmm_id, computer_name, state,
-    # memory in bytes, processor_count, generation, ...) merged over the
-    # model — the same identity rule the request answers.
+    # The SCVMM-mode reload: merges the machine's current row over the model.
     def scvmm_reload
-      merge_attributes(service.get_scvmm_vm(id: id))
+      reset_display_summary!
+      merge_attributes(service.get_scvmm_vm(id: machine_id, scvmm_id: scvmm_id))
       self
     end
 
-    # The compound show read fills the page's collections and merges the
-    # machine's own row first, so every attribute comes from ONE answer; it
-    # fails open exactly like the direct display read — a page must never die
-    # on a display read.
+    # Hydrates the VM and its collections from one display summary read (fails open).
     def scvmm_load_display_summary!
-      return false unless persisted?
+      return false if machine_id.to_s.strip.empty?
 
-      reply = begin
-        service.get_scvmm_vm_display_summary(id: id)
-      rescue StandardError
+      fetch = lambda do
+        service.get_scvmm_vm_display_summary(id: machine_id, scvmm_id: scvmm_id)
+      rescue StandardError => e
+        logger.debug "the SCVMM display summary read failed open: #{e.class}: #{e.message}"
         nil
       end
-      return false if reply.nil?
 
-      merge_attributes(reply[:vm]) if reply[:vm]
-      self.network_adapters = Array(reply[:network_adapters]) if reply[:network_adapters]
-      self.hard_drives = Array(reply[:hard_drives]) if reply[:hard_drives]
-      self.dvd_drives = Array(reply[:dvd_drives]) if reply[:dvd_drives]
-      true
+      hydrate_display_summary!(fetch: fetch) do |reply|
+        merge_attributes(reply[:vm]) if reply[:vm]
+        self.network_adapters = stamped_adapter_rows(reply[:network_adapters]) if reply[:network_adapters]
+        self.hard_drives = Fog::Hyperv.wrap_rows(reply[:hard_drives]) if reply[:hard_drives]
+        self.dvd_drives = Fog::Hyperv.wrap_rows(reply[:dvd_drives]) if reply[:dvd_drives]
+        self.checkpoint_count = reply[:checkpoints_count]
+      end
+    end
+
+    # The first access reads the display summary once for all sections, until a reload. A failed
+    # read answers an empty section.
+    def scvmm_summary_rows(section)
+      scvmm_load_display_summary! unless display_summary_loaded?
+
+      display_summary_loaded? ? Fog::Hyperv.wrap_rows(@display_summary[section]) : []
+    end
+
+    # Stamps the resolving machine id onto adapter rows whose VMId is blank while unplaced.
+    def stamped_adapter_rows(rows)
+      stamp = scvmm_id.to_s.strip.empty? ? id : scvmm_id
+      wrapped = Fog::Hyperv.wrap_rows(rows)
+      return wrapped if stamp.to_s.strip.empty?
+
+      wrapped.map do |row|
+        next row unless row.is_a?(Hash)
+
+        row[:scvmm_id] = scvmm_id unless scvmm_id.to_s.strip.empty?
+        row[:vm_id] = stamp if row[:vm_id].to_s.strip.empty?
+        row
+      end
     end
   end
 end

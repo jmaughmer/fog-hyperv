@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'timeout'
 
 class UnitWinrmSetupTest < Minitest::Test
   # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize, and what is
@@ -57,6 +58,38 @@ class UnitWinrmSetupTest < Minitest::Test
     @script = @shell.calls.find { |call| call.include?('Get-VM') }
   end
 
+  def test_public_run_cmd_honors_a_late_shell_opener_override
+    client = build_offline_client
+    shell = RecordingShell.new
+    connection = Object.new
+    connection.define_singleton_method(:shell) { |_session| raise 'captured opener bypassed late fake' }
+    client.define_singleton_method(:connection) { |_computer| connection }
+    client.define_singleton_method(:open_reusable_shell) { |_conn| shell }
+
+    client.run_cmd('Get-VM', _skip_json: true, _ps_version: 5)
+
+    assert_equal 1, shell.calls.size
+    assert_includes shell.calls.last, 'Get-VM'
+  end
+
+  def test_public_request_close_honors_a_late_subclass_callback
+    client_class = Class.new(OfflineClient)
+    client = client_class.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    shell = ScriptedShell.new
+    connection = RecordingConnection.new(shell)
+    client.define_singleton_method(:connection) { |_computer| connection }
+    client.run_cmd('Get-VM', _skip_json: true, _ps_version: 5)
+    close_calls = []
+    client_class.define_method(:close_long_operation_connections) { close_calls << :close }
+
+    client.close
+
+    assert_equal [:close], close_calls
+  end
+
   # A progress bar renders into the response over a shell, and the control
   # characters in the rendering make the reply impossible to parse, which arrives
   # as a transport error that says nothing about the call that caused it
@@ -78,15 +111,15 @@ class UnitWinrmSetupTest < Minitest::Test
     first = ScriptedShell.new
     conn = QueueConnection.new([first, ScriptedShell.new])
 
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
 
     assert_equal 1, first.calls.size, 'one run carries the settings and the command together'
-    assert first.calls.first.start_with?(Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS),
+    assert first.calls.first.start_with?(Fog::Hyperv::Utils::WinrmExecution::SHELL_SETTINGS),
            'the opening script begins with the session settings'
     assert_includes first.calls.first, 'Get-VM'
 
     # A second command rides the same runspace: no re-issued settings.
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Stop-VM') }
 
     assert_equal 2, first.calls.size, 'the reused runspace adds the command only'
     assert_equal 'Stop-VM', first.calls.last, 'a reused runspace is not configured twice'
@@ -96,10 +129,108 @@ class UnitWinrmSetupTest < Minitest::Test
     @client.close
     reopened = ScriptedShell.new
     @client.define_singleton_method(:connection) { |_computer| QueueConnection.new([reopened]) }
-    @client.send(:with_reusable_shell, QueueConnection.new([reopened])) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(QueueConnection.new([reopened])) { |run| run.call('Get-VM') }
 
-    assert reopened.calls.first.start_with?(Fog::Hyperv::Utils::WinrmShell::SHELL_SETTINGS),
+    assert reopened.calls.first.start_with?(Fog::Hyperv::Utils::WinrmExecution::SHELL_SETTINGS),
            'a fresh runspace gets the settings prefixed again'
+  end
+
+  def test_a_call_inside_another_call_on_the_same_connection_raises
+    connection = RecordingConnection.new(RecordingShell.new)
+    client = build_offline_client
+
+    client.with_reusable_shell(connection) do
+      assert_raises(ThreadError) { client.with_reusable_shell(connection) { |run| run.call('Get-VM') } }
+    end
+  end
+
+  # A script that reports an error has run, so the shell still works. A timeout says nothing about it.
+  def test_a_script_error_keeps_the_client_reusable_and_a_timeout_does_not
+    connection = RecordingConnection.new(ScriptedShell.new)
+    client = build_offline_client
+    failed = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', 'boom', 1)
+
+    assert_raises(Fog::Hyperv::Errors::PSError) do
+      client.with_reusable_shell(connection) { raise Fog::Hyperv::Errors::PSError.new(failed, 'boom') }
+    end
+    assert_predicate client, :reusable?
+
+    assert_raises(Timeout::Error) do
+      client.with_reusable_shell(connection) do |run|
+        run.call('Get-VM')
+        raise Timeout::Error
+      end
+    end
+    refute_predicate client, :reusable?
+  end
+
+  def test_in_flight_state_last_through_shell_close
+    shell = BlockingCloseShell.new([:settings])
+    connection = RecordingConnection.new(shell)
+    client = OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+    client.with_reusable_shell(connection) { |run| run.call('prime') }
+    shell.queue(Errno::ECONNRESET)
+    error = nil
+    thread = Thread.new do
+      client.with_reusable_shell(connection, retryable: false) { |run| run.call('mutation') }
+    rescue Errno::ECONNRESET => e
+      error = e
+    end
+
+    shell.close_started.pop
+
+    refute_predicate client, :reusable?, 'the guard remains in flight while the lost shell closes'
+    shell.release_close << true
+    thread.join(5)
+
+    assert_instance_of Errno::ECONNRESET, error
+    refute_predicate thread, :alive?
+  end
+
+  def test_a_second_thread_waits_and_its_error_is_its_own
+    shell = ScriptedShell.new([:ok, Errno::ECONNRESET])
+    connection = RecordingConnection.new(shell)
+    client = build_offline_client
+    a_inside = Queue.new
+    a_release = Queue.new
+    thread_a = Thread.new do
+      client.with_reusable_shell(connection) do
+        a_inside << true
+        a_release.pop
+      end
+    end
+    a_inside.pop
+
+    refute_predicate client, :reusable?, 'the first call is still in flight'
+
+    b_started = Queue.new
+    error = nil
+    thread_b = Thread.new do
+      b_started << true
+      client.with_reusable_shell(connection, retryable: true) do |run|
+        run.call('mutation')
+        run.call('second')
+      end
+    rescue Errno::ECONNRESET => e
+      error = e
+    end
+    Timeout.timeout(5) { b_started.pop }
+
+    assert_nil thread_b.join(0.25), 'the second call waits while the first holds the connection'
+    a_release << true
+    thread_a.join(5)
+    thread_b.join(5)
+
+    assert_instance_of Errno::ECONNRESET, error
+    assert_equal 2, shell.calls.size, 'the finished script is not run again'
+    refute_predicate client, :reusable?, 'the transport error is still visible'
+  ensure
+    a_release << true if a_release
+    thread_a&.join(5)
+    thread_b&.join(5)
   end
 
   # ------------------------------------------------ the reopen-and-replay guard
@@ -154,6 +285,22 @@ class UnitWinrmSetupTest < Minitest::Test
     end
   end
 
+  class BlockingCloseShell < ScriptedShell
+    attr_reader :close_started, :release_close
+
+    def initialize(outcomes = [])
+      super
+      @close_started = Queue.new
+      @release_close = Queue.new
+    end
+
+    def close
+      @close_started << true
+      @release_close.pop
+      super
+    end
+  end
+
   # Hands out its queued shells one per open, recording how many were taken.
   class QueueConnection
     attr_reader :handed_out
@@ -178,11 +325,11 @@ class UnitWinrmSetupTest < Minitest::Test
     conn = QueueConnection.new([dead, fresh])
 
     # Prime the cache: the first call opens dead, uses it once, and keeps it.
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
     # The service forgot the runspace before the next call's first command.
     dead.queue(Errno::ECONNRESET)
 
-    out = @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') }
+    out = @client.with_reusable_shell(conn) { |run| run.call('Stop-VM') }
 
     assert_equal '{}', out.stdout, 'the replayed call answered normally'
     assert_predicate dead, :closed?, 'the lost runspace is handed back before the reopen'
@@ -196,10 +343,10 @@ class UnitWinrmSetupTest < Minitest::Test
     dead = ScriptedShell.new([:settings])
     fresh = ScriptedShell.new
     conn = QueueConnection.new([dead, fresh])
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
     dead.queue(FakeWinRM::WinRMWSManFault.new('The WS-Management service cannot find the shell (2150858843)'))
 
-    out = @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') }
+    out = @client.with_reusable_shell(conn) { |run| run.call('Stop-VM') }
 
     assert_equal '{}', out.stdout
     assert_predicate dead, :closed?
@@ -213,7 +360,7 @@ class UnitWinrmSetupTest < Minitest::Test
     conn = QueueConnection.new([shell, ScriptedShell.new])
 
     assert_raises(Errno::ECONNRESET) do
-      @client.send(:with_reusable_shell, conn) do |run|
+      @client.with_reusable_shell(conn) do |run|
         run.call('Get-VM')
         run.call('Stop-VM')
       end
@@ -240,7 +387,7 @@ class UnitWinrmSetupTest < Minitest::Test
   def test_the_reopen_path_does_not_deadlock_on_the_mutex_it_already_holds
     conn = QueueConnection.new([ScriptedShell.new([Errno::ECONNRESET]), ScriptedShell.new])
 
-    out = within(5) { @client.send(:with_reusable_shell, conn) { |run| run.call('Stop-VM') } }
+    out = within(5) { @client.with_reusable_shell(conn) { |run| run.call('Stop-VM') } }
 
     assert_equal '{}', out.stdout, 'the replay answered instead of hanging'
     assert_equal 2, conn.handed_out.size, 'the dead runspace was replaced once'
@@ -254,13 +401,13 @@ class UnitWinrmSetupTest < Minitest::Test
     # rubocop:disable Minitest/MultipleAssertions
     live = ScriptedShell.new
     conn = QueueConnection.new([live])
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
 
     inside_block = Queue.new
     block_may_exit = Queue.new
 
     worker = Thread.new do
-      @client.send(:with_reusable_shell, conn) do
+      @client.with_reusable_shell(conn) do
         inside_block << true
         block_may_exit.pop
       end
@@ -290,24 +437,33 @@ class UnitWinrmSetupTest < Minitest::Test
     second = ScriptedShell.new
     conn = QueueConnection.new([first, second])
 
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
 
     assert_equal 1, conn.handed_out.size
 
     @client.close
 
     assert_predicate first, :closed?, 'close hands the runspace back to the service'
+    refute_predicate @client, :reusable?, 'close marks the execution unreusable'
 
-    @client.send(:with_reusable_shell, conn) { |run| run.call('Get-VM') }
+    @client.with_reusable_shell(conn) { |run| run.call('Get-VM') }
 
     assert_equal 2, conn.handed_out.size, 'the next call opens a new runspace'
     assert_same second, conn.handed_out.last
     refute_predicate second, :closed?, 'and keeps it open'
     assert_equal 1, second.calls.size, 'a fresh runspace carries its settings again, in the opening run'
+    refute_predicate @client, :reusable?, 'a later call does not make the closed execution reusable'
     # rubocop:enable Minitest/MultipleAssertions
   end
 
   private
+
+  def build_offline_client
+    OfflineClient.new(
+      hyperv_endpoint: 'http://hyperv.example:5985/wsman',
+      hyperv_username: 'test', hyperv_password: 'test'
+    )
+  end
 
   # Runs the block on a worker thread and fails when it has not answered in
   # time: the shape of a mutex taken twice by one thread is a hang, and a hang

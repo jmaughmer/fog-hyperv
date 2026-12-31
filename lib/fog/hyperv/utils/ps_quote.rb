@@ -22,6 +22,11 @@ module Fog
             value.gsub(QUOTE_PATTERN) { |quote| quote * 2 }
           end
 
+          # A path for a -Path parameter that knows wildcards. PowerShell escapes with a backtick.
+          def literal_path(value)
+            value.to_s.gsub(/[\[\]*?`]/) { |character| "`#{character}" }
+          end
+
           # The value AS a single-quoted literal: the escape, wrapped.
           def quote(value)
             "'#{escape(value)}'"

@@ -2,9 +2,7 @@
 
 class Fog::Hyperv::Compute
   class Real
-    # -Name is mandatory in every parameter set and none of the switch writes
-    # accepts -Id: the target rides as the piped object, never a bare
-    # `Remove-VMSwitch @Args` (which fails parameter binding on every real host).
+    # Remove-VMSwitch accepts no -Id, so the switch is looked up and piped.
     def remove_vm_switch(id:, computer_name: nil, **options)
       run_cmdlist(
         [
@@ -12,7 +10,8 @@ class Fog::Hyperv::Compute
           ['$Switch | Remove-VMSwitch', { force: true, **options }]
         ],
         target_computer: computer_name,
-        skip_json: true
+        skip_json: true,
+        retryable: false
       )
     end
   end

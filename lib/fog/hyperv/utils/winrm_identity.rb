@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'monitor'
+
 module Fog
   module Hyperv
     module Utils
@@ -7,11 +9,8 @@ module Fog
       # PowerShell version, probed once per endpoint-and-credentials and
       # shared across the clients one process builds for it.
       module WinrmIdentity
-        # A machine's self-report (names, PowerShell version) is stable across one
-        # process's life; consumers that build a client per web request paid the
-        # probe's shell handshake on every page — a clustered form render builds
-        # enough clients that the handshakes outran the 60 s proxy budget.
-        # Shared per endpoint host for this long; expiry pays one fresh probe.
+        # How long the names and the PowerShell version a host reports are kept. A clustered
+        # form builds many clients, and asking each time exceeded the 60 s limit of the proxy.
         HOST_IDENTITY_TTL = 3600
 
         # The store below is process-scoped, so every client of one endpoint-and-
@@ -20,15 +19,10 @@ module Fog
         # long-lived process from growing the store without bound.
         HOST_IDENTITY_CACHE_MAX = 256
         HOST_IDENTITY_CACHE = {} # rubocop:disable Style/MutableConstant
+        # The cache mutex never covers a network probe. Each endpoint/credential
+        # key gets its own reentrant monitor for singleflight coordination.
         HOST_IDENTITY_MUTEX = Mutex.new
-
-        def self.host_identity_cache
-          HOST_IDENTITY_CACHE
-        end
-
-        def self.host_identity_mutex
-          HOST_IDENTITY_MUTEX
-        end
+        HOST_IDENTITY_LOCKS = {} # rubocop:disable Style/MutableConstant
 
         def self.clear_host_identity_cache!
           HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE.clear }
@@ -66,20 +60,20 @@ module Fog
           [nil, nil]
         end
 
-        # Ask the endpoint once, lazily, for its names and PowerShell version; while
-        # a shared entry is fresh the client asks nothing.
+        # Asks the endpoint once for its names and PowerShell version, or takes them from the shared
+        # cache. A second thread waits for the answer; the probe itself comes back here through its
+        # own connection and returns.
         def ensure_host_discovered!
-          return if instance_variable_defined?(:@host_names_asked)
+          @host_discovery_lock.synchronize do
+            return if instance_variable_defined?(:@host_names_asked)
 
-          @host_names_asked = true
-          return unless @connection
+            @host_names_asked = true
+            return unless @connection
 
-          fqdn = URI.parse(@hyperv_endpoint.to_s).host
-          hostname, resolved = shared_host_identity(fqdn)
-          @connections[hostname] ||= @connection if hostname
-          @connections[resolved] ||= @connection if resolved
-          @local_hostname = hostname
-          @local_host_names = [hostname, resolved].compact.uniq.freeze
+            names = shared_host_identity(URI.parse(@hyperv_endpoint.to_s).host).to_a.compact.uniq
+            connection_registry_mutex.synchronize { names.each { |name| @connections[name] ||= @connection } }
+            @local_host_names = names.freeze
+          end
         end
 
         # The self-report shared across clients of one endpoint AND credentials. A
@@ -87,13 +81,13 @@ module Fog
         # for the client's own fallback to ask. An endpoint that cannot be keyed
         # (blank or unparseable) bypasses the store and simply answers.
         def shared_host_identity(fqdn)
-          base = endpoint_cache_key(include_auth: true)
+          base = endpoint_cache_key
           if base.nil?
             names = discover_host_names(fqdn)
             return names.compact.any? ? names : nil
           end
 
-          entry = shared_endpoint_cache("identity|#{base}", Fog::Hyperv::Utils::WinrmIdentity::HOST_IDENTITY_TTL) do
+          entry = shared_endpoint_cache("identity|#{base}", HOST_IDENTITY_TTL) do
             names = discover_host_names(fqdn)
             names.compact.any? ? { names: names, ps_version: @ps_version } : nil
           end
@@ -103,19 +97,86 @@ module Fog
           entry[:names]
         end
 
-        # The cache identity of THIS client: scheme://host:port, plus — when asked —
-        # a digest of every auth/transport ivar the connection is built from. Two
-        # clients that would open different connections must never share one entry;
-        # the material is digested so no secret rides a cache key.
-        def endpoint_cache_key(include_auth: false)
+        # A failed read (nil) is not stored. Both sides get copies, so a caller cannot change what
+        # another one reads.
+        def shared_endpoint_cache(key, ttl)
+          lock = identity_lock(key)
+          begin
+            lock.synchronize do
+              now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              entry = HOST_IDENTITY_MUTEX.synchronize { HOST_IDENTITY_CACHE[key] }
+              return deep_dup_cache_value(entry[:value]) if entry && entry[:at] + ttl > now
+
+              # Only this key's callers wait here; the global cache mutex is free
+              # for probes and cache operations on every other endpoint.
+              value = yield
+              return value if value.nil?
+
+              store_shared_endpoint_cache(key, value, ttl)
+              deep_dup_cache_value(value)
+            end
+          ensure
+            release_identity_lock(key, lock)
+          end
+        end
+
+        # Keep a lock alive while any caller holds or waits for it. This avoids
+        # an unbounded lock table without allowing a new probe to slip in.
+        def identity_lock(key)
+          HOST_IDENTITY_MUTEX.synchronize do
+            entry = HOST_IDENTITY_LOCKS[key]
+            unless entry
+              entry = { lock: Monitor.new, users: 0 }
+              HOST_IDENTITY_LOCKS[key] = entry
+            end
+            entry[:users] += 1
+            entry[:lock]
+          end
+        end
+
+        def release_identity_lock(key, lock)
+          HOST_IDENTITY_MUTEX.synchronize do
+            entry = HOST_IDENTITY_LOCKS[key]
+            if entry && entry[:lock].equal?(lock)
+              entry[:users] -= 1
+              HOST_IDENTITY_LOCKS.delete(key) if entry[:users].zero?
+            end
+          end
+        end
+
+        def store_shared_endpoint_cache(key, value, ttl)
+          write_now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          HOST_IDENTITY_MUTEX.synchronize do
+            store = HOST_IDENTITY_CACHE
+            store.delete_if { |_k, entry| entry[:at] + entry[:ttl] <= write_now }
+            if store.size >= HOST_IDENTITY_CACHE_MAX && !store.key?(key)
+              oldest_key, = store.min_by { |_k, entry| entry[:at] }
+              store.delete(oldest_key)
+            end
+            store[key] = { value: deep_dup_cache_value(value), at: write_now, ttl: ttl }
+          end
+        end
+
+        def deep_dup_cache_value(obj)
+          case obj
+          when Hash then obj.transform_values { |v| deep_dup_cache_value(v) }
+          when Array then obj.map { |v| deep_dup_cache_value(v) }
+          when String then obj.dup
+          else obj
+          end
+        end
+
+        # The cache identity of THIS client: scheme://host:port plus a digest
+        # of every auth/transport ivar the connection is built from. Two
+        # clients that would open different connections must never share one
+        # entry. The digest keeps secrets out of the key.
+        def endpoint_cache_key
           return nil if @hyperv_endpoint.to_s.strip.empty?
 
           uri = URI.parse(@hyperv_endpoint.to_s)
           return nil if uri.host.to_s.empty?
 
           base = "#{uri.scheme.to_s.downcase}://#{uri.host.downcase}:#{uri.port}"
-          return base unless include_auth
-
           material = [
             @hyperv_username, @hyperv_password, @hyperv_ssl_verify, @hyperv_ca_trust_path,
             @hyperv_transport, @hyperv_realm, @hyperv_service,

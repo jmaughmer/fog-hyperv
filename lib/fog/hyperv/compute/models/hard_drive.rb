@@ -5,6 +5,10 @@ require 'fog/hyperv/model'
 class Fog::Hyperv::Compute
   # A hard drive attached to a VM
   class HardDrive < Fog::Hyperv::Model
+    # Drive geometry that only SCVMM answers. Declared per class, because `size` has another
+    # wire name in other models.
+    SCVMM_ONLY_ATTRIBUTES = %i[bus lun size].freeze
+
     # @!attribute [r] id
     #   @return [String] the GUID of this hard drive
     identity :id
@@ -35,9 +39,23 @@ class Fog::Hyperv::Compute
     # @!attribute minimum_iops
     #   @return [Integer] the minimum number of IOPS allocated for this hard drive
     attribute :minimum_iops, type: :integer
+    # @!attribute bus
+    #   @return [Integer,nil] the controller bus the disk answers on; the direct
+    #     host cmdlets carry controller_location/controller_number instead
+    attribute :bus, type: :integer
+    # @!attribute lun
+    #   @return [Integer,nil] the LUN the disk answers on, same boundary as #bus
+    attribute :lun, type: :integer
+    # @!attribute size
+    #   @return [Integer,nil] the disk's size in bytes as its source answers it
+    attribute :size, type: :integer
     # @!attribute [r] name
     #   @return [String] the name of this hard drive
     attribute :name
+    # @!attribute disk_type
+    #   @return [String,nil] 'Dynamic' or 'Fixed' — the type a new disk is
+    #     created as; blank means Dynamic
+    attribute :disk_type
     # @!attribute path
     #   @return [String] the path to the VHD file for this hard drive
     attribute :path
@@ -113,7 +131,7 @@ class Fog::Hyperv::Compute
           ),
           resource_pool_name: pool_name,
 
-          _return_fields: self.class.attributes - %i[allow_unverified_paths]
+          _return_fields: self.class.wire_attributes
         )
       )
     end
@@ -150,7 +168,7 @@ class Fog::Hyperv::Compute
             allow_unverified_paths: allow_unverified_paths,
 
             _always_include: changes.keys,
-            _return_fields: self.class.attributes - %i[allow_unverified_paths]
+            _return_fields: self.class.wire_attributes
           )
         )
       end
@@ -170,7 +188,7 @@ class Fog::Hyperv::Compute
         vm_id: vm_id,
         id: id,
 
-        _return_fields: self.class.attributes - %i[allow_unverified_paths]
+        _return_fields: self.class.wire_attributes
       )
       return unless data
 
@@ -182,11 +200,8 @@ class Fog::Hyperv::Compute
 
       requires :id, :vm_id
 
-      # The refusal precedes every mutation, including the detach below: a
-      # caller who cannot get the file must not find the drive gone from the
-      # machine's configuration either. Detaching without the file destroys
-      # nothing, so it stays open with the flag unread; claiming the file is
-      # unshared is a separate claim, and only exactly false makes it.
+      # Refuse before anything changes, including the detach below. Only an exact false proves
+      # that no other machine uses the file.
       if underlying && support_persistent_reservations != false
         raise Fog::Hyperv::Errors::SharedDiskDeleteRefused,
               'destroy(underlying: true) refuses a drive whose support_persistent_reservations ' \

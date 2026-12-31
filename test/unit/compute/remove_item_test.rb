@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/compute/requests/remove_item'
 
@@ -9,31 +10,8 @@ require 'fog/hyperv/compute/requests/remove_item'
 # checks at all. It renders -LiteralPath now, and it refuses, before any wire
 # traffic, every path whose deletion scope is not exactly one location.
 class UnitRemoveItemTest < Minitest::Test
-  # Fog::Hyperv::Compute::Real opens a WinRM connection on initialize; the
-  # request under test only ever reaches run_cmd, so connect dials nothing and
-  # run_cmd is recorded instead — the OfflineClient shape the contract established.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :cmd_calls
-
-    def initialize(options)
-      @cmd_calls = []
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmd(cmd, **opts)
-      @cmd_calls << [cmd, opts]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('', '', 0)
-    end
-  end
-
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   # -Path is wildcard semantics: the name web[12] is legal on NTFS and a
@@ -61,14 +39,14 @@ class UnitRemoveItemTest < Minitest::Test
   end
 
   # The literal_path key is what the optmap carries, and the splat binds it —
-  # the whole point of the rename is what PowerShell receives. Case-insensitive
-  # on purpose: build_optmap re-capitalises the JSON keys whole-word, so the
-  # render reads "Literalpath", and parameter binding ignores case the way
-  # PowerShell does. What must not appear is the old key standing alone.
+  # the whole point of the rename is what PowerShell receives. build_optmap
+  # camelizes exactly once (the double pass is gone), so the render
+  # reads "LiteralPath" with its internal capital kept. What must not appear
+  # is the old key standing alone.
   def test_the_rendered_call_binds_the_literal_path_parameter
     rendered = @client.send(:build_pscall, 'Remove-Item', literal_path: 'C:\VMs\web1', _ps_version: 5).join("\n")
 
-    assert_includes rendered.upcase, '"LITERALPATH"'
+    assert_includes rendered, '"LiteralPath"'
     refute_includes rendered.upcase, '"PATH"'
   end
 

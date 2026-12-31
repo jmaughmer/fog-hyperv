@@ -10,7 +10,8 @@ class Fog::Hyperv::Compute
     attribute :vm_id
 
     def get(identifier, **filters)
-      id = identifier if identifier =~ /\Amicrosoft:#{Fog::Hyperv::GUID}\\#{Fog::Hyperv::GUID}\z/i
+      guid_match = service&.scvmm? && identifier =~ /\A#{Fog::Hyperv::GUID}\z/i
+      id = identifier if guid_match || identifier =~ /\Amicrosoft:#{Fog::Hyperv::GUID}\\#{Fog::Hyperv::GUID}\z/i
       name = identifier unless id
 
       id = nil if id && id.empty?
@@ -19,14 +20,6 @@ class Fog::Hyperv::Compute
       raise ArgumentError, 'Must provide a name or combined GUID' if id.nil? && name.nil?
 
       super(name: name, _by_id: id, **filters)
-    end
-
-    protected
-
-    def search_attributes
-      super.merge(
-        _return_fields: model.attributes
-      )
     end
   end
 end

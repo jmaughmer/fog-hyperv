@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
-# The RecordingClient promoted from the per-file doubles:
-# boot_order_test.rb, remove_item_test.rb and friends each copy-pasted their
-# own recording subclass of Real, which is how a transport-shape change broke
-# fifteen files at once. This one answers the transport seam — run_cmd,
+# The offline client the request tests share. It answers the transport seam — run_cmd,
 # run_cmdlist, run_wql — recording every call so a WinRmBudgetHelper budget
 # can count them, and hands back configured answers.
 #
@@ -47,6 +44,21 @@ module TestSupport
       {}
     end
 
+    # Sets what the host prints for a raw-script call.
+    def verdict=(stdout)
+      @exec_answer = Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(stdout, '', 0)
+    end
+
+    # Every recorded call as run_cmdlist takes it: [[[command, arguments], ...], options].
+    def list_calls
+      @recorded_shells.map { |kind, call, options| kind == :run_cmdlist ? [call, options] : as_cmdlist(call, options) }
+    end
+
+    # The recorded run_cmd calls: [command, options].
+    def cmd_calls
+      @recorded_shells.filter_map { |kind, *call| call if kind == :run_cmd }
+    end
+
     # The real transport only ever accepts underscore-namespaced
     # options on a script that no splat can bind; a loose key (e.g.
     # computer_name:) on a non-cmdlet source means a script was handed cmdlet
@@ -55,7 +67,15 @@ module TestSupport
     # the @Args splat lands on the call at the statement's end.
     ASSIGNED_CMDLET_SOURCE = /\A\$[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:\$[A-Za-z_][A-Za-z0-9_]*\s*\|\s*)?[A-Z][A-Za-z0-9]*-[A-Za-z0-9-]*\z/
 
+    TRANSPORT_DEFAULTS = { _skip_json: false, _target_computer: nil, _operation_timeout: nil, _retryable: true }.freeze
+
     private
+
+    # What the real run_cmd hands to run_cmdlist.
+    def as_cmdlist(cmd, options)
+      transport = TRANSPORT_DEFAULTS.merge(options.slice(*TRANSPORT_DEFAULTS.keys))
+      [[[cmd, options.except(*TRANSPORT_DEFAULTS.keys)]], transport.transform_keys { |key| key.to_s.delete_prefix('_').to_sym }]
+    end
 
     def assert_no_loose_cmdlet_args!(cmd, options)
       loose = options.keys.reject { |k| k.to_s.start_with?('_') }
@@ -65,8 +85,7 @@ module TestSupport
       raise ArgumentError, "a raw script was given cmdlet arguments #{loose.inspect}; route nodes with _target_computer:"
     end
 
-    # The offline seam every per-file double used: no WinRM connection is
-    # ever opened against recorded.invalid.
+    # No WinRM connection is ever opened against recorded.invalid.
     def connect(_endpoint = nil)
       @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
     end

@@ -138,8 +138,6 @@ class Fog::Hyperv::Compute
     private
 
     def merge_attributes(attributes = {})
-      # The caller's hash is the caller's: normalize nil and dup before the
-      # association anchor below.
       attributes = (attributes || {}).dup
       attributes[:vm] ||= @vm
 

@@ -1,20 +1,13 @@
 # frozen_string_literal: true
 
-require 'fog/json'
-
 module Fog::Hyperv
   module Utils
-    # The fragments every boot-order script shares: identity helpers, row renderers,
-    # verify/restore tails. Set-VMFirmware replaces the WHOLE BootOrder, so every write
-    # captures the original, writes one complete order, reads it back, and restores plus
-    # raises on disagreement; entry identity compares device Ids and matches a
-    # caller-named class against the entry's Device, not BootType.
+    # What every boot-order script shares. Set-VMFirmware replaces the whole order, so each
+    # script saves the old order, writes a complete one, reads it back, and restores the old one
+    # when they differ. Entries are compared by device id.
     module BootOrder
       def self.decode(out)
-        body = out.stdout.to_s.strip
-        return [] if body.empty?
-
-        Fog::Hyperv.uncamelize(Fog::JSON.decode(body))
+        Fog::Hyperv.decode_json_body!(out.stdout, 'the boot order read', blank: [])
       end
 
       class << self
@@ -99,7 +92,7 @@ module Fog::Hyperv
         # Read the identities back — guarded, a read-back that throws after a good write
         # must still restore — and on mismatch restore best-effort and raise naming both
         # facts. The write above is deliberately unguarded: its atomicity is not assumed.
-        def verify_half(label = 'attach_vm_boot_dvd')
+        def verify_half
           <<~SCRIPT
             $fogBoot = @()
             $fogReadFail = $null
@@ -112,7 +105,7 @@ module Fog::Hyperv
                         { "the read-back order ($($fogGot -join ';')) is not what was written ($($fogWant -join ';'))" }
               $fogBack = if ($fogRestoreErr) { "RESTORING THE PREVIOUS ORDER ALSO FAILED: $fogRestoreErr" } else \
                          { 'the previous order has been restored' }
-              throw ("#{label}: $fogWhy; $fogBack")
+              throw ("attach_vm_boot_dvd: $fogWhy; $fogBack")
             }
             #{rows_render}
           SCRIPT

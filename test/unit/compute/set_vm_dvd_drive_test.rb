@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/compute/requests/set_vm_dvd_drive'
 
@@ -15,28 +16,6 @@ class UnitSetVmDvdDriveTest < Minitest::Test
   VM_ID = '416e49fd-28dd-413c-9743-aa3e69e4807d'
   DRIVE_ID = 'Microsoft:416E49FD-28DD-413C-9743-AA3E69E4807D\\33972D26-7EE4-49E8-8C11-C5F761133946\\0\\1\\D'
   FIELDS = %i[id name path controller_number controller_location].freeze
-
-  # The OfflineClient shape the contract established: connect dials nothing,
-  # run_cmdlist records. The request only ever reaches run_cmdlist.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-
-    def initialize(options)
-      @list_calls = []
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new('{}', '', 0)
-    end
-  end
 
   # The real run_cmdlist with a fake shell: every command is answered with the
   # configured JSON row, so the request's answer travels the real decode path.
@@ -84,7 +63,7 @@ class UnitSetVmDvdDriveTest < Minitest::Test
   end
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
   end
 
   def commands

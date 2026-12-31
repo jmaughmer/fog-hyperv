@@ -3,13 +3,9 @@
 module Fog
   module Hyperv
     module Utils
-      # The cluster media-write dance: a Set-VMDvdDrive on a clustered VM
-      # APPLIES the media while the cmdlet's
-      # automatic sync throws Update-ClusterVirtualMachineConfiguration; the
-      # documented -VMId repair answers OK where -Name refuses an offline
-      # machine. Swallow only that message, only on clustered machines, prove
-      # the write by a fresh read exactly when the error was swallowed, run
-      # the sync; elsewhere the cmdlet's own error stays the verdict.
+      # Set-VMDvdDrive on a clustered machine changes the media, but its automatic cluster
+      # update throws. That one error is ignored on clustered machines when a new read proves
+      # the change; then the update runs with -VMId, which also works for an offline machine.
       module DvdMedia
         class << self
           # Defines $fogClustered; a refused cluster read counts as not clustered.
@@ -34,12 +30,25 @@ module Fog
               "$true } }\n"
           end
 
+          # The add on a clustered machine can answer the same Update-ClusterVirtualMachineConfiguration:
+          # swallow only that message, only when clustered, and re-read the drive.
+          # Not inside & { }: the variable would stay local there.
+          def add_drive_half
+            "$fogPrevWarn = $WarningPreference; $WarningPreference = 'SilentlyContinue'; try { " \
+              '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop; $fogSwallowed = $false } ' \
+              'catch { if (-not $fogClustered) { throw }; ' \
+              "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; " \
+              '$DVD = @($VM | Get-VMDvdDrive) | Select-Object -First 1; $fogSwallowed = $true } ' \
+              "finally { $WarningPreference = $fogPrevWarn }\n"
+          end
+
           # The proof every swallowed cluster error is conditional on: the drive,
           # re-read by device Id, names the media it was given ('' for an eject).
           # The ([string]) cast on the right is required: '' -ne $null is true.
           def drive_proof_half(path_literal, request: 'attach_vm_boot_dvd')
             "$fogDriveBack = @($VM | Get-VMDvdDrive) | Where-Object { $_.Id -eq $DVD.Id } | Select-Object -First 1\n" \
-              "if ($null -eq $fogDriveBack) { throw '#{request} refuses: the drive it wrote no longer answers a re-read' }\n" \
+              "if ($null -eq $fogDriveBack) { throw '#{request} refuses: the drive it wrote no longer " \
+              "answers a re-read' }\n" \
               "if (([string]$fogDriveBack.Path) -ne ([string]#{path_literal})) { " \
               "throw (\"#{request} refuses: the drive read back (\" + [string]$fogDriveBack.Path + " \
               "\") instead of the media it was given\") }\n"
@@ -57,6 +66,17 @@ module Fog
             [clustered_guard_half,
              media_write_half(path_literal, allow_unverified: allow_unverified),
              "if ($fogSwallowed) {\n", drive_proof_half(path_literal, request: request), "}\n",
+             cluster_sync_half].join
+          end
+
+          def clustered_mutate(write_stmt, proof_stmt)
+            [clustered_guard_half,
+             "$fogPrevWarn = $WarningPreference; $WarningPreference = 'SilentlyContinue'\n" \
+             "$fogSwallowed = try {\n#{Array(write_stmt).join("\n")}\n$false\n} " \
+             'catch { if (-not $fogClustered) { throw }; ' \
+             "if ($_.Exception.Message -notlike '*Update-ClusterVirtualMachineConfiguration*') { throw }; " \
+             "$true } finally { $WarningPreference = $fogPrevWarn }\n",
+             "if ($fogSwallowed) { #{proof_stmt} }\n",
              cluster_sync_half].join
           end
         end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require_relative '../../support/recording_client'
 
 require 'fog/hyperv/utils/boot_order'
 require 'fog/hyperv/compute/requests/attach_vm_boot_dvd'
@@ -13,7 +14,7 @@ require 'fog/hyperv/compute/requests/attach_vm_boot_dvd'
 #
 #   one batched call carrying drive find/add, media set, optional Secure Boot
 #   template (guard first: a refused attach has changed nothing), and the
-#   reorder with set_vm_boot_order's read-back/restore contract;
+#   reorder, which is read back and restored when it does not match;
 #
 #   promotion by device Id on the UEFI side (entry moved when present, fresh
 #   device placed when the order lacks it) and CD-token promotion on the
@@ -21,29 +22,6 @@ require 'fog/hyperv/compute/requests/attach_vm_boot_dvd'
 #
 #   the answer is the new order in get_vm_boot_order's row shape.
 class UnitAttachVmBootDvdTest < Minitest::Test
-  # The OfflineClient shape: connect dials nothing and run_cmdlist is recorded.
-  class RecordingClient < Fog::Hyperv::Compute::Real
-    attr_reader :list_calls
-    attr_accessor :verdict
-
-    def initialize(options)
-      @list_calls = []
-      @verdict = '[]'
-      super
-    end
-
-    private
-
-    def connect(_endpoint = nil)
-      @connection = Struct.new(:logger).new(Struct.new(:level).new(nil))
-    end
-
-    def run_cmdlist(commands, **options)
-      @list_calls << [commands, options]
-      Fog::Hyperv::Utils::Winrm::LocalExecOutput.new(@verdict, '', 0)
-    end
-  end
-
   VM_ID = '1c51c4ee-df90-4cee-a9f7-218888711248'
   PATH = 'C:\\ClusterStorage\\Volume1\\boot-disks\\host.example.com.iso'
   TEMPLATE = 'MicrosoftUEFICertificateAuthority'
@@ -52,7 +30,8 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                '(Name = dvd)","DeviceId":"Microsoft:FAKE\\\\0\\\\0\\\\1","FirmwarePath":""}]'
 
   def setup
-    @client = RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client = TestSupport::RecordingClient.new(hyperv_endpoint: 'http://recorded.invalid:5985/wsman')
+    @client.verdict = '[]'
   end
 
   def call(path: PATH, template: nil)
@@ -114,6 +93,29 @@ class UnitAttachVmBootDvdTest < Minitest::Test
                     'the proof reads the drive after the write'
     assert_operator script.index('$fogDriveBack'), :<, script.index('Update-ClusterVirtualMachineConfiguration -VMId'),
                     'the cluster is synced only onto media the proof accepted'
+  end
+
+  def test_the_added_drive_assignment_rides_the_outer_scope
+    # An assignment inside an & { } scriptblock stays local to it: the add
+    # would answer a drive the caller never sees, and the attach would refuse
+    # with "no DVD drive, existing or added" on every VM with no drive yet.
+    call
+
+    assert_includes script, '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop',
+                    'the add assigns the held drive in the scope the guard reads'
+    refute_match(/& \{[^}]*\$DVD = \$VM \| Add-VMDvdDrive/, script,
+                 'the assignment must not be trapped inside a nested scriptblock')
+  end
+
+  def test_the_added_drive_takes_the_default_controller_slot
+    # Add-VMDvdDrive names no controller, so the drive lands on SCSI bus 0,
+    # location 1 — the slot the disk numbering skips. Naming one here would
+    # move the reservation under the disks.
+    call
+
+    assert_includes script, '$DVD = $VM | Add-VMDvdDrive -PassThru -ErrorAction Stop'
+    refute_match(/Add-VMDvdDrive.*-Controller(Number|Location|Type)/, script,
+                 'the add names no controller: the default bus 0, location 1 is the reservation')
   end
 
   def test_no_template_means_no_firmware_write_at_all

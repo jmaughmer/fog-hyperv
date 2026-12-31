@@ -48,11 +48,8 @@ class Fog::Hyperv::Compute
     def reload
       requires :name
 
-      # Get-VMHost has no -Name parameter: the target machine IS the read
-      # (computer_name routes the shell, and that machine answers about
-      # itself). Without the projection the host answers with every property
-      # the machine carries, down a shell, for a model that reads its own
-      # declared attributes and nothing else.
+      # Get-VMHost has no -Name parameter: computer_name picks the machine that answers about
+      # itself. The field list keeps the answer small.
       data = service.get_vm_host computer_name: computer_name, _return_fields: self.class.attributes
       return unless data
 
