@@ -138,7 +138,7 @@ save "case 3, change 4 adapters" "$(body "$(nics "$(existing 1 "$(new_mac)")" "$
   "$(existing 3 "$(new_mac)")" "$(existing 4 "$(new_mac)")")" '{}')"
 accepted "case 3"
 check_macs "case 3" 4
-check "case 3: all four MAC addresses changed" 0 "$(grep '^NIC' <<<"$BEFORE" | awk '{ print $4 }' | grep -cFf - <<<"$MACHINE" || true)"
+check "case 3: all four MAC addresses changed" 0 "$(grep -cFf <(grep '^NIC' <<<"$BEFORE" | awk '{ print $4 }') <<<"$MACHINE" || true)"
 
 # --- 4. a larger disk as the only change -----------------------------------------
 # The row carries the disk's own position, as the form does: the size is then the
