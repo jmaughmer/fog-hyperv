@@ -501,9 +501,11 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
   # each row naming the machine by both identity shapes.
   def test_the_adapter_mac_read_answers_every_machine_in_one_shell
     script = compose_script { @client.get_scvmm_vm_network_adapters }
-    out = execute(script, 'Get-SCVirtualNetworkAdapter' => [
-                    { 'VMId' => VM_ID, 'VM' => { 'ID' => SCVMM_ID }, 'MACAddress' => '00-15-5D-B4-DC-01' },
-                    { 'VMId' => nil, 'VM' => { 'ID' => SCVMM_ID }, 'MACAddress' => '00-15-5D-B4-DC-02' }
+    out = execute(script, 'Get-SCVirtualMachine' => [
+                    { 'VMId' => VM_ID, 'ID' => SCVMM_ID,
+                      'VirtualNetworkAdapters' => [{ 'MACAddress' => '00-15-5D-B4-DC-01' }] },
+                    { 'VMId' => nil, 'ID' => SCVMM_ID,
+                      'VirtualNetworkAdapters' => [{ 'MACAddress' => '00-15-5D-B4-DC-02' }] }
                   ])
     rows = answer(out)[:network_adapters]
 

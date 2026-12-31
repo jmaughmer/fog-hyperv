@@ -981,8 +981,9 @@ class UnitScvmmVmLifecycleTest < Minitest::Test
 
     assert_equal 1, rows.size
     assert_equal '00-15-5D-B4-DC-01', rows.first[:mac_address]
-    assert_includes last_script, 'Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All',
-                    'the -All set answers every machine in one read'
+    assert_includes last_script, 'Get-SCVirtualMachine -VMMServer $script:FogVmmServer',
+                    'reads every machine and its VirtualNetworkAdapters in one shell'
+    assert_includes last_script, 'VirtualNetworkAdapters'
   end
 
   def test_a_job_miss_raises_not_found

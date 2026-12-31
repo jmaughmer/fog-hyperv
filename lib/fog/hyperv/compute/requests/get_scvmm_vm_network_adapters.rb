@@ -7,13 +7,18 @@ class Fog::Hyperv::Compute
     # @return [Array<Hash>] the adapter rows
     def get_scvmm_vm_network_adapters # rubocop:disable Naming/AccessorMethodName -- the contract names the read
       body = <<~PS
-        $fogFields = @(
-          @{Name='vm_id';Expression={ if ($null -ne $_.VMId) { [string]$_.VMId } else { $null } }},
-          @{Name='scvmm_id';Expression={ if ($null -ne $_.VM -and $null -ne $_.VM.ID) { [string]$_.VM.ID } else { $null } }},
-          @{Name='MACAddress';Expression={ $_.MACAddress }}
-        )
+        $fogRows = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer | ForEach-Object {
+          $fogVm = $_
+          @($fogVm.VirtualNetworkAdapters) | ForEach-Object {
+            [PSCustomObject]@{
+              vm_id = if ($null -ne $fogVm.VMId) { [string]$fogVm.VMId } else { $null }
+              scvmm_id = if ($null -ne $fogVm.ID) { [string]$fogVm.ID } else { $null }
+              MACAddress = $_.MACAddress
+            }
+          }
+        })
         $fogOut = [PSCustomObject]@{
-          network_adapters = @(Get-SCVirtualNetworkAdapter -VMMServer $script:FogVmmServer -All | Select-Object $fogFields)
+          network_adapters = $fogRows
         }
         Fog-ScvmmJson $fogOut
       PS
