@@ -76,6 +76,8 @@ class UnitScvmmParamContractTest < Minitest::Test
                      memory: 2_147_483_648, cpu_count: 4, cloud: 'cloud-1',
                      secure_boot_enabled: false, tpm_enabled: true)
       c.remove_scvmm_vm(id: VM_ID, force: true, delete_vhd: true)
+      c.new_scvmm_vm_checkpoint(id: VM_ID, name: 'before-upgrade', description: 'gate')
+      c.restore_scvmm_vm_checkpoint(id: VM_ID, checkpoint_id: '9c1e4f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6')
       c.remove_scvmm_vm_checkpoint(id: VM_ID, checkpoint_id: '9c1e4f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6')
       c.start_scvmm_vm(id: VM_ID)
       c.stop_scvmm_vm(id: VM_ID, turn_off: true)

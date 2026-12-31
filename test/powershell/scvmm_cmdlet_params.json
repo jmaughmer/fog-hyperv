@@ -2755,10 +2755,37 @@
       "OnBehalfOfUserRole"
     ]
   },
+  "New-SCVMCheckpoint": {
+    "VM": [
+      "VM",
+      "VMMServer",
+      "Description",
+      "Name",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "WhatIf",
+      "Confirm",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
   "Remove-SCVMCheckpoint": {
     "__AllParameterSets": [
       "VMCheckpoint",
       "JobGroup",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "WhatIf",
+      "Confirm",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
+  "Restore-SCVMCheckpoint": {
+    "__AllParameterSets": [
+      "VMCheckpoint",
       "RunAsynchronously",
       "PROTipID",
       "JobVariable",
