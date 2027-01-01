@@ -16,7 +16,7 @@ class Fog::Hyperv::Compute
   # always answers as null are left out.
   SCVMM_SECTION_FIELDS = {
     clusters: %w[Id Name Description Status],
-    hosts: %w[Id Name ComputerName Fqdn Status],
+    hosts: %w[Id Name ComputerName Fqdn Status HyperVVersion],
     host_groups: %w[Id Name Description Path],
     clouds: %w[Id Name Description],
     storage_classifications: %w[Id Name Description],
@@ -89,7 +89,10 @@ class Fog::Hyperv::Compute
           $fogSections['hosts'] = @(Get-SCVMHost -VMMServer $script:FogVmmServer |
             Select-Object #{SCVMM_SECTION_FIELDS[:hosts].join(', ')},
               @{n='HostClusterId';e={[string]$_.Data.HostClusterID}},
-              @{n='HostGroupId';e={[string]$_.Data.HostGroupID}})
+              @{n='HostGroupId';e={[string]$_.Data.HostGroupID}},
+              @{n='VirtualizationPlatform';e={[string]$_.VirtualizationPlatform}},
+              @{n='AttestationState';e={[string]$_.AttestationState}},
+              @{n='AttestationStatus';e={[string]$_.AttestationStatus}})
         PS
       when :clouds
         <<~PS

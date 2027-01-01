@@ -184,10 +184,12 @@ class UnitVmCompoundTest < Minitest::Test
     )
     script = SUBJECT.build_create_script(vm)
 
-    chain = ['New-VM', 'Set-VM ', 'Set-VMFirmware', 'Enable-VMTPM', 'Add-VMNetworkAdapter',
-             'New-VHD', 'Add-ClusterVirtualMachineRole', 'Start-VM']
+    chain = ["$fogStep = 'tpm_preflight'", 'New-VM', 'Set-VM ', 'Set-VMFirmware', '$fogVM | Enable-VMTPM',
+             'Add-VMNetworkAdapter', 'New-VHD', 'Add-ClusterVirtualMachineRole', 'Start-VM']
 
     chain.each_cons(2) { |first, second| assert_operator script.index(first), :<, script.index(second) }
+
+    assert_includes script, 'Get-HgsClientConfiguration', 'checks Host Guardian Service attestation before New-VM'
 
     assert_includes script, '-DynamicMemory', 'dynamic memory is the Set-VM SWITCH, never a value parameter'
     assert_includes script, '-MemoryMinimumBytes 1073741824'

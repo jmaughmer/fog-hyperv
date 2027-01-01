@@ -47,6 +47,8 @@ module Fog
             $fogVM = $null
             $fogRoleAdded = $false
             try {
+              #{leg tpm_preflight_lines(spec)}
+              $fogStep = 'create'
               $fogVM = New-VM -Name #{q(spec[:name])} -Path #{q(spec[:path])} -Generation #{spec[:generation]} -NoVHD#{leg boot_device_arg(spec)}
               $fogStep = 'settings'
               #{leg settings_line(spec)}
@@ -118,6 +120,23 @@ module Fog
           # The OnOffState value, never a bare boolean: the parameter is the
           # enum the cmdlet's binder converts (measured on the parameter docs).
           "$null = $fogVM | Set-VMFirmware -EnableSecureBoot On#{template}"
+        end
+
+        def tpm_preflight_lines(spec)
+          return '' unless spec[:tpm_enabled] == true
+
+          <<~PS.strip
+            $fogStep = 'tpm_preflight'
+            if (-not (Get-Command Enable-VMTPM -ErrorAction SilentlyContinue) -or -not (Get-Command Set-VMKeyProtector -ErrorAction SilentlyContinue)) {
+              throw 'This Hyper-V host does not support virtual TPM (Enable-VMTPM or Set-VMKeyProtector is unavailable)'
+            }
+            if (Get-Command Get-HgsClientConfiguration -ErrorAction SilentlyContinue) {
+              $fogHgs = Get-HgsClientConfiguration -ErrorAction SilentlyContinue
+              if ($null -ne $fogHgs -and [string]$fogHgs.Mode -eq 'HostGuardianService' -and -not $fogHgs.IsHostGuarded) {
+                throw "This Hyper-V host cannot enable virtual TPM: Host Guardian Service attestation is not passing ($($fogHgs.AttestationStatus))"
+              }
+            }
+          PS
         end
 
         def tpm_line(spec)
@@ -360,7 +379,7 @@ module Fog
           Fog::Hyperv::Utils::PsQuote.quote(value.to_s)
         end
 
-        private_class_method :leg, :boot_device_arg, :settings_line, :firmware_line, :tpm_line,
+        private_class_method :leg, :boot_device_arg, :settings_line, :firmware_line, :tpm_preflight_lines, :tpm_line,
                              :adapter_lines, :vlan_line, :disk_lines, :role_lines, :start_line,
                              :compound_scalars!, :compound_memory!, :compound_firmware!,
                              :compound_nic!, :compound_vlan!, :compound_disk!, :compound_text!,
