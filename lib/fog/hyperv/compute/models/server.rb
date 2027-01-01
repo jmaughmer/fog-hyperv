@@ -3,6 +3,7 @@
 require 'fog/compute/models/server'
 require 'fog/hyperv/compute/models/server_cluster'
 require 'fog/hyperv/compute/models/server_display'
+require 'fog/hyperv/compute/models/server_options'
 require 'fog/hyperv/compute/models/server_paths'
 require 'fog/hyperv/compute/models/server_removal'
 require 'fog/hyperv/compute/models/server_security'
@@ -15,6 +16,7 @@ class Fog::Hyperv::Compute
     include Fog::Hyperv::ModelIncludes
     include Fog::Hyperv::Compute::ServerCluster
     include Fog::Hyperv::Compute::ServerDisplay
+    include Fog::Hyperv::Compute::ServerOptions
     include Fog::Hyperv::Compute::ServerPaths
     include Fog::Hyperv::Compute::ServerRemoval
     prepend Fog::Hyperv::Compute::ServerSecurity
@@ -81,6 +83,9 @@ class Fog::Hyperv::Compute
     # @!attribute notes
     #   @return [String] user-specified notes for the VM
     attribute :notes, type: :string
+    attribute :automatic_start_action, aliases: 'AutomaticStartAction', type: :string
+    attribute :automatic_stop_action, aliases: 'AutomaticStopAction', type: :string
+    attribute :expose_virtualization_extensions, aliases: 'ExposeVirtualizationExtensions', type: :boolean
     # @!attribute path
     #   @return [String] the path on disk where the VM configuration is stored
     attribute :path, type: :string
@@ -306,6 +311,7 @@ class Fog::Hyperv::Compute
       changes.compact!
 
       changes[:notes] = notes || '' if changed? :notes
+      append_vm_option_changes(changes)
       return self unless changes.any?
 
       merge_attributes(
@@ -356,19 +362,6 @@ class Fog::Hyperv::Compute
 
     def machine_id
       id.to_s.strip.empty? && service.scvmm? ? scvmm_id : id
-    end
-
-    # The attributes that New-VM does not accept. They are saved after the create.
-    def create_post_attributes
-      post = {
-        processor_count: processor_count > 1 ? processor_count : nil,
-        notes: notes.nil? || notes == '' ? nil : notes
-      }
-      if dynamic_memory_enabled
-        post.merge!(dynamic_memory_enabled: true, memory_minimum: memory_minimum,
-                    memory_maximum: memory_maximum)
-      end
-      post.compact
     end
   end
 end

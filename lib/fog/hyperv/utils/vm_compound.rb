@@ -15,6 +15,8 @@ module Fog
         # -DynamicMemory/-StaticMemory — never a value parameter (that spelling
         # belongs to Set-VMMemory).
         SET_VM_MEMORY_SWITCHES = { true => '-DynamicMemory', false => '-StaticMemory' }.freeze
+        AUTO_START_ACTIONS = %w[Nothing StartIfRunning Start].freeze
+        AUTO_STOP_ACTIONS = %w[TurnOff Save ShutDown].freeze
 
         module_function
 
@@ -49,6 +51,7 @@ module Fog
               $fogVM = New-VM -Name #{q(spec[:name])} -Path #{q(spec[:path])} -Generation #{spec[:generation]} -NoVHD#{leg boot_device_arg(spec)}
               $fogStep = 'settings'
               #{leg settings_line(spec)}
+              #{leg processor_line(spec)}
               $fogStep = 'firmware'
               #{leg firmware_line(spec)}
               $fogStep = 'tpm'
@@ -103,9 +106,17 @@ module Fog
           args << "-MemoryMinimumBytes #{spec[:memory_minimum]}" if spec[:memory_minimum]
           args << "-MemoryMaximumBytes #{spec[:memory_maximum]}" if spec[:memory_maximum]
           args << "-Notes #{q(spec[:notes])}" unless spec[:notes].nil?
+          args << "-AutomaticStartAction #{spec[:automatic_start_action]}" if spec[:automatic_start_action]
+          args << "-AutomaticStopAction #{spec[:automatic_stop_action]}" if spec[:automatic_stop_action]
           return '' if args.empty?
 
           "$null = $fogVM | Set-VM #{args.join ' '}"
+        end
+
+        def processor_line(spec)
+          return '' unless spec[:expose_virtualization_extensions] == true
+
+          '$null = $fogVM | Set-VMProcessor -ExposeVirtualizationExtensions $true'
         end
 
         # Hyper-V turns Secure Boot on for a new generation 2 machine, so false has to say Off.
@@ -229,6 +240,16 @@ module Fog
           vm[:memory_minimum] = compound_whole_int!(attrs[:memory_minimum], 'memory_minimum')
           vm[:memory_maximum] = compound_whole_int!(attrs[:memory_maximum], 'memory_maximum')
           vm[:notes] = attrs[:notes]&.to_s
+          vm[:automatic_start_action] = compound_action!(attrs[:automatic_start_action], 'automatic_start_action',
+                                                         AUTO_START_ACTIONS)
+          vm[:automatic_stop_action] = compound_action!(attrs[:automatic_stop_action], 'automatic_stop_action',
+                                                        AUTO_STOP_ACTIONS)
+          vm[:expose_virtualization_extensions] =
+            if attrs[:expose_virtualization_extensions].nil?
+              nil
+            else
+              compound_bool!(attrs[:expose_virtualization_extensions], 'expose_virtualization_extensions')
+            end
           vm[:boot_device] = attrs[:boot_device]&.to_s
           vm[:firmware_secure_boot] =
             attrs[:firmware_secure_boot].nil? ? nil : compound_bool!(attrs[:firmware_secure_boot], 'firmware_secure_boot')
@@ -236,6 +257,15 @@ module Fog
           vm[:secure_boot_template] = template.nil? || template.to_s.strip.empty? ? nil : template.to_s
           vm[:tpm_enabled] = attrs[:tpm_enabled].nil? ? nil : compound_bool!(attrs[:tpm_enabled], 'tpm_enabled')
           vm
+        end
+
+        def compound_action!(value, name, allowed)
+          return nil if value.nil? || value.to_s.empty?
+
+          action = value.to_s
+          raise ArgumentError, "#{name} #{value.inspect} is not one of #{allowed.join ', '}" unless allowed.include?(action)
+
+          action
         end
 
         def compound_memory!(spec)
@@ -378,9 +408,9 @@ module Fog
           Fog::Hyperv::Utils::PsQuote.quote(value.to_s)
         end
 
-        private_class_method :leg, :boot_device_arg, :settings_line, :firmware_line, :tpm_preflight_lines, :tpm_line,
-                             :adapter_lines, :vlan_line, :disk_lines, :role_lines, :start_line,
-                             :compound_scalars!, :compound_memory!, :compound_firmware!,
+        private_class_method :leg, :boot_device_arg, :settings_line, :processor_line, :firmware_line,
+                             :tpm_preflight_lines, :tpm_line, :adapter_lines, :vlan_line, :disk_lines, :role_lines,
+                             :start_line, :compound_scalars!, :compound_action!, :compound_memory!, :compound_firmware!,
                              :compound_nic!, :compound_vlan!, :compound_disk!, :compound_text!,
                              :compound_generation!, :compound_bool!, :compound_whole_int!,
                              :compound_mac!, :compound_vlan_id!, :compound_vlan_list!, :q

@@ -247,6 +247,19 @@ class UnitVmCompoundTest < Minitest::Test
     assert_includes script, '-MemoryStartupBytes 1073741824'
   end
 
+  def test_auto_start_stop_and_nested_virtualization_compose_and_validate
+    script = SUBJECT.build_create_script(
+      SUBJECT.normalize!(name: 'vm1', path: 'p', automatic_start_action: 'StartIfRunning',
+                         automatic_stop_action: 'ShutDown', expose_virtualization_extensions: true)
+    )
+
+    assert_includes script, '-AutomaticStartAction StartIfRunning'
+    assert_includes script, '-AutomaticStopAction ShutDown'
+    assert_includes script, 'Set-VMProcessor -ExposeVirtualizationExtensions $true'
+    assert_raises(ArgumentError) { SUBJECT.normalize!(name: 'vm1', path: 'p', automatic_start_action: 'Bogus') }
+    assert_raises(ArgumentError) { SUBJECT.normalize!(name: 'vm1', path: 'p', automatic_stop_action: 'Bogus') }
+  end
+
   # -- the answer decode -------------------------------------------------------------
 
   def test_the_success_answer_rides_and_the_error_answer_rides_too
