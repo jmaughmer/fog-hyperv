@@ -9,7 +9,8 @@ class Fog::Hyperv::Compute
     vm_networks: 'Get-SCVMNetwork', vm_subnets: 'Get-SCVMSubnet',
     logical_switches: 'Get-SCLogicalSwitch', port_classifications: 'Get-SCPortClassification',
     mac_pools: 'Get-SCMACAddressPool', ip_pools: 'Get-SCStaticIPAddressPool',
-    vm_templates: 'Get-SCVMTemplate', hardware_profiles: 'Get-SCHardwareProfile'
+    vm_templates: 'Get-SCVMTemplate', hardware_profiles: 'Get-SCHardwareProfile',
+    guest_os_profiles: 'Get-SCGuestOSProfile'
   }.freeze
 
   # The fields of each section; a field the object does not have becomes null. Fields that SCVMM
@@ -29,7 +30,8 @@ class Fog::Hyperv::Compute
     vm_templates: %w[Id Name Description Generation CPUCount DynamicMemoryEnabled IsHighlyAvailable],
     hardware_profiles: %w[Id Name Description Generation CPUCount DynamicMemoryEnabled
                           DynamicMemoryMinimumMB DynamicMemoryMaximumMB IsHighlyAvailable
-                          SecureBootEnabled TpmEnabled]
+                          SecureBootEnabled TpmEnabled],
+    guest_os_profiles: %w[Id Name Description]
   }.freeze
 
   # The computed projections sections append to their bare-field reads: the
@@ -39,9 +41,12 @@ class Fog::Hyperv::Compute
     clusters: "@{n='VirtualizationPlatform';e={[string]$_.VirtualizationPlatform}}",
     vm_networks: "@{n='IsolationType';e={[string]$_.IsolationType}}",
     ip_pools: "@{n='is_ipv6';e={$_.IsIPv6}}",
-    vm_templates: "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}",
+    vm_templates: "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}, " \
+                  "@{n='NicCount';e={@($_.VirtualNetworkAdapters).Count}}, " \
+                  "@{n='DiskCount';e={@($_.VirtualDiskDrives).Count}}",
     mac_pools: "@{n='HostGroupIds';e={@($_.HostGroups | Where-Object { $null -ne $_ } | " \
-               'ForEach-Object { [string]$_.Id })}}'
+               'ForEach-Object { [string]$_.Id })}}',
+    guest_os_profiles: "@{n='OperatingSystem';e={if ($_.OperatingSystem) { $_.OperatingSystem.Name } else { $null }}}"
   }.freeze
 
   class Real

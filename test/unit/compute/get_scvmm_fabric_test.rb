@@ -5,7 +5,7 @@ require 'fog/hyperv/compute/requests/get_scvmm_fabric'
 require_relative '../../support/recording_client'
 require_relative '../../support/winrm_budget_helper'
 
-# The batched fabric read's contract: ONE shell for all fifteen sections
+# The batched fabric read's contract: ONE shell for all sixteen sections
 # (no per-section fan-out), a sections filter that runs ONLY the named
 # readers, clusters and csvs sharing ONE Get-SCVMHostCluster read, the
 # omitted-section empty shape, and the mock answering the same filter from
@@ -31,7 +31,7 @@ class UnitGetScvmmFabricTest < Minitest::Test
     call[1]
   end
 
-  # --- the cold budget: one shell, all fifteen sections in ONE script --------
+  # --- the cold budget: one shell, all sixteen sections in ONE script -------
 
   def test_the_cold_fabric_read_costs_exactly_one_shell
     answer('{"clusters": []}')
@@ -46,7 +46,7 @@ class UnitGetScvmmFabricTest < Minitest::Test
     %w[Get-SCVMHostCluster Get-SCVMHost Get-SCVMHostGroup Get-SCCloud
        Get-SCStorageClassification Get-SCVMNetwork Get-SCVMSubnet Get-SCLogicalSwitch
        Get-SCPortClassification Get-SCMACAddressPool Get-SCStaticIPAddressPool
-       Get-SCVMTemplate Get-SCHardwareProfile].each do |cmdlet|
+       Get-SCVMTemplate Get-SCHardwareProfile Get-SCGuestOSProfile].each do |cmdlet|
       assert_includes script, cmdlet
     end
     assert_includes script, '$fogSections = [ordered]@{}'
@@ -130,6 +130,28 @@ class UnitGetScvmmFabricTest < Minitest::Test
 
     assert_includes script, "@{n='OperatingSystem';e={$_.OperatingSystem.Name}}",
                     'the template row carries the OS name, never the object the JSON cannot name'
+  end
+
+  def test_the_guest_os_profiles_section_reads_and_projects_the_os_name
+    answer('{}')
+
+    fabric = @client.get_scvmm_fabric(sections: %i[guest_os_profiles])
+    script = script_of(@client.recorded_shells.first)
+
+    assert_equal %i[guest_os_profiles], fabric.keys
+    assert_includes script, 'Get-SCGuestOSProfile'
+    assert_includes script,
+                    "@{n='OperatingSystem';e={if ($_.OperatingSystem) { $_.OperatingSystem.Name } else { $null }}}"
+  end
+
+  def test_the_template_section_projects_nic_and_disk_counts
+    answer('{}')
+
+    @client.get_scvmm_fabric(sections: %i[vm_templates])
+    script = script_of(@client.recorded_shells.first)
+
+    assert_includes script, "@{n='NicCount';e={@($_.VirtualNetworkAdapters).Count}}"
+    assert_includes script, "@{n='DiskCount';e={@($_.VirtualDiskDrives).Count}}"
   end
 
   def test_the_fabric_answers_the_contract_array_fields_as_arrays
