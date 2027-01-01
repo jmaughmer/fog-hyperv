@@ -24,12 +24,12 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = '>= 3.0'
 
   spec.add_dependency 'fog-core', '~> 2'
-  # Cap below 1.4: fog-json 1.4+ requires json >= 2.19 (and 1.5 pulls json 3.x),
-  # which conflicts with rbvmomi2's `json ~> 2.3` on Foreman 3.19 / Katello 4.21
-  # and forces native C extension builds on EL9.
-  spec.add_dependency 'fog-json', '>= 1.0', '< 1.4'
-  # fog-json 1.3 leaves json uncapped, and on Ruby < 3.2 the newest installable
-  # multi_json (1.19) fails every decode on json 3.x.
+  # No tighter cap: Foreman's own bundle locks fog-json 1.5 (with json 2.x), and
+  # Bundler 2.2 on Ruby 3.0 will not move a locked gem to add a plugin.
+  spec.add_dependency 'fog-json', '~> 1'
+  # fog-json up to 1.3 leaves json uncapped, and on Ruby < 3.2 the newest
+  # installable multi_json (1.19) fails every decode on json 3.x. json 3 would
+  # also conflict with rbvmomi2's `json ~> 2.3` in Foreman.
   spec.add_dependency 'json', '< 3'
   spec.add_dependency 'logging', '~> 2'
   spec.add_dependency 'winrm', '~> 2'
