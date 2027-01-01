@@ -127,7 +127,7 @@ module Fog
 
           <<~PS.strip
             $fogStep = 'tpm_preflight'
-            if (-not (Get-Command Enable-VMTPM -ErrorAction SilentlyContinue) -or -not (Get-Command Set-VMKeyProtector -ErrorAction SilentlyContinue)) {
+            if (@(Get-Command -Name 'Enable-VMTPM','Set-VMKeyProtector' -ErrorAction SilentlyContinue).Count -lt 2) {
               throw 'This Hyper-V host does not support virtual TPM (Enable-VMTPM or Set-VMKeyProtector is unavailable)'
             }
             if (Get-Command Get-HgsClientConfiguration -ErrorAction SilentlyContinue) {

@@ -9,7 +9,7 @@ class Fog::Hyperv::Compute
       body = <<~PS
         $fogRows = @(Get-SCVirtualMachine -VMMServer $script:FogVmmServer | ForEach-Object {
           $fogVm = $_
-          @($fogVm.VirtualNetworkAdapters) | ForEach-Object {
+          @($fogVm.VirtualNetworkAdapters) | Where-Object { -not [string]::IsNullOrWhiteSpace($_.MACAddress) } | ForEach-Object {
             [PSCustomObject]@{
               vm_id = if ($null -ne $fogVm.VMId) { [string]$fogVm.VMId } else { $null }
               scvmm_id = if ($null -ne $fogVm.ID) { [string]$fogVm.ID } else { $null }
