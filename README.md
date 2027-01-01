@@ -82,13 +82,16 @@ state — so a deployment should treat NTLM as what's left when the transports
 below cannot be had, not as the default.
 
 * `hyperv_realm: 'EXAMPLE.COM'` authenticates over Kerberos (transport
-  `kerberos`, password-based GSSAPI; the calling machine needs working MIT
-  Kerberos). Kerberos authenticates the server back to the client, which NTLM
-  never does, and costs one round-trip where the NTLM handshake costs several —
-  worth real seconds per connection on a high-latency link. The service
-  principal is built as `WSMAN/<host>@<REALM>`, which is what WinRM listeners
-  are registered under; `hyperv_service:` overrides it for a listener published
-  otherwise.
+  `kerberos` via `winrm`'s `HttpGSSAPI`; the calling machine needs working MIT
+  Kerberos and the `gssapi` gem). `HttpGSSAPI` does **not** run `kinit` with
+  `hyperv_username`/`hyperv_password` — it uses the process's Kerberos ticket
+  cache (`KRB5CCNAME`) or a client keytab (`KRB5_CLIENT_KTNAME`, recommended for
+  services such as Foreman with `KRB5CCNAME=MEMORY:`). Kerberos authenticates
+  the server back to the client, which NTLM never does, is FIPS-compliant (no
+  MD4), and costs one round-trip where the NTLM handshake costs several — worth
+  real seconds per connection on a high-latency link. The service principal is
+  built as `WSMAN/<host>@<REALM>`, which is what WinRM listeners are registered
+  under; `hyperv_service:` overrides it for a listener published otherwise.
 * `hyperv_client_cert:`/`hyperv_client_key:` (with `hyperv_key_pass:` for an
   encrypted key) authenticate by certificate over `https` (an `http` endpoint is refused), for listeners set up
   with `Negotiate`/`Client` certificate authentication. This is the NTLM-free
