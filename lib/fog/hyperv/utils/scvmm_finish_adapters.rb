@@ -73,6 +73,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
       count = intent[:network_adapters].count { |nic| !nic[:mac_address_pool].to_s.strip.empty? }
       <<~PS
         Fog-Step 'grant_pool_records' '#{count} pool grant(s)' { #{count} -gt 0 } {
+          $fogPoolGrants = @{}
           foreach ($fogPair in $fogState.Pairs) {
             $fogKey = $fogPair.row.mac_pool_key
             if (-not $fogKey) { continue }
@@ -80,18 +81,27 @@ module Fog::Hyperv::Utils::ScvmmFinish
             $fogHex = if ($fogPair.row.mac_address) { ($fogPair.row.mac_address -replace '[:-]', '') }
                       else { "$($fogPair.adapter.MACAddress)" -replace '[:-]', '' }
             if (-not $fogHex) { continue } # pool row with no address anywhere: nothing to grant
-            $fogListed = @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogPool |
-              Where-Object {
+            $fogPoolId = [string]$fogPool.ID
+            if (-not $fogPoolGrants.ContainsKey($fogPoolId)) {
+              $fogPoolGrants[$fogPoolId] = @{}
+              foreach ($fogGrant in @(Get-SCMACAddress -VMMServer $script:FogVmmServer -MACAddressPool $fogPool)) {
                 $fogRowHex = $null
                 foreach ($prop in @('Address', 'MACAddress')) {
-                  if ($_.PSObject.Properties[$prop]) { $fogRowHex = ("$($_.$prop)" -replace '[:-]', ''); break }
+                  if ($fogGrant.PSObject.Properties[$prop]) {
+                    $fogRowHex = ("$($fogGrant.$prop)" -replace '[:-]', '')
+                    break
+                  }
                 }
-                $fogRowHex -eq $fogHex
-              })
-            if ($fogListed.Count -eq 0) {
+                if (-not [string]::IsNullOrEmpty($fogRowHex)) {
+                  $fogPoolGrants[$fogPoolId][$fogRowHex.ToUpperInvariant()] = $true
+                }
+              }
+            }
+            if (-not $fogPoolGrants[$fogPoolId].ContainsKey($fogHex.ToUpperInvariant())) {
               $fogGrantMac = if ($fogPair.row.mac_address) { $fogPair.row.mac_address }
                              else { "$($fogPair.adapter.MACAddress)" }
               $null = Grant-SCMACAddress -MACAddressPool $fogPool -VirtualNetworkAdapter $fogPair.adapter -MACAddress $fogGrantMac
+              $fogPoolGrants[$fogPoolId][$fogHex.ToUpperInvariant()] = $true
             }
           }
         }

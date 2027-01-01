@@ -214,8 +214,13 @@ module Fog
               "$fogGroup.AutoFailbackType = #{spec[:auto_failback] ? 1 : 0}"
             ]
           end
+          role_check = if spec[:auto_failback].nil?
+                         '$fogRoleCheck = @(Get-ClusterGroup -VMId $fogVM.Id) | Select-Object -First 1'
+                       else
+                         '$fogRoleCheck = $fogGroup'
+                       end
           lines + [
-            '$fogRoleCheck = @(Get-ClusterGroup -VMId $fogVM.Id) | Select-Object -First 1',
+            role_check,
             "$fogRoleOk = ($null -ne $fogRoleCheck) -and ([string]$fogRoleCheck.GroupType -eq 'VirtualMachine')",
             "if (-not $fogRoleOk) { throw 'the clustered role is not proven after the add' }",
             '$fogRoleAdded = $true'

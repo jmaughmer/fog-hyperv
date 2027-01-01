@@ -309,11 +309,13 @@ module Fog::Hyperv::Utils::Scvmm
   # @param body [String] the PowerShell body, composed by this module's builders
   # @param retryable [Boolean] may a lost FIRST round trip repeat the call
   # @return [Hash] the decoded, uncamelized answer
-  def run_scvmm_script(body, retryable: false)
+  def run_scvmm_script(body, retryable: false, operation_timeout: nil)
     script = Fog::Hyperv::Utils::Scvmm.wrap_script(body, server: hyperv_scvmm_server, port: hyperv_scvmm_port)
+    cmd_opts = { _skip_json: true, _retryable: retryable }
+    cmd_opts[:_operation_timeout] = operation_timeout unless operation_timeout.nil?
     out =
       begin
-        run_cmd(script, _skip_json: true, _retryable: retryable)
+        run_cmd(script, **cmd_opts)
       rescue Fog::Hyperv::Errors::ServiceError
         raise
       rescue StandardError => e

@@ -65,17 +65,17 @@ module Fog
         # Pin each VLAN row to the adapter whose read produced it — the batch
         # pairs them at construction; a row without its adapter's id stays lazy.
         def load_display_vlans(rows)
+          by_id = network_adapters.to_h { |nic| [nic.id.to_s.downcase, nic] }
           Array(rows).each do |row|
             adapter_id = row[:adapter_id]
             next if adapter_id.nil? || adapter_id.to_s.empty?
 
-            network_adapters.each do |nic|
-              next unless nic.id.to_s.casecmp(adapter_id.to_s).zero?
+            nic = by_id[adapter_id.to_s.downcase]
+            next unless nic
 
-              nic.vlan_setting = Fog::Hyperv::Compute::NetworkAdapterVlan.new(
-                **row.except(:adapter_id), parent_adapter: nic, service: @service, vm: self
-              )
-            end
+            nic.vlan_setting = Fog::Hyperv::Compute::NetworkAdapterVlan.new(
+              **row.except(:adapter_id), parent_adapter: nic, service: @service, vm: self
+            )
           end
         end
 

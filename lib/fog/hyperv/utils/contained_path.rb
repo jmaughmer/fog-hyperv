@@ -92,17 +92,26 @@ module Fog
           <<~SCRIPT
             $fogPaths = @(#{quoted.join(', ')})
             $fogRoots = @(#{anchors.join(', ')})
+            $fogCleanDirs = @{}
             $fogResults = for ($fogIndex = 0; $fogIndex -lt $fogPaths.Count; $fogIndex++) {
               $p = $fogPaths[$fogIndex]
               $fogRemoved = $false
               $fogError = ''
               if (-not (Test-Path -LiteralPath $p)) {
-              } elseif ((Get-Item -LiteralPath $p -Force).PSIsContainer) {
+                $fogItem = $null
+              } else {
+                $fogItem = Get-Item -LiteralPath $p -Force
+              }
+              if ($null -eq $fogItem) {
+              } elseif ($fogItem.PSIsContainer) {
                 $fogError = 'remove_files removes files, not folders: a folder''s contents are a scope decision it will not take'
               } else {
                 # One locked file answers its own error; it does not abort the
                 # batch (ErrorActionPreference is Stop out here).
                 try {
+                  if ($fogItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw 'remove_files refuses: destination or parent directory is a reparse point'
+                  }
                   #{removal_reparse_guard}
                   Remove-Item -LiteralPath $p -Force
                   $fogRemoved = $true
@@ -125,14 +134,17 @@ module Fog
 
         def removal_reparse_guard
           <<~PS.strip
-            $fogReparse = [System.IO.Path]::GetFullPath($p)
+            $fogReparse = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($p))
             $fogStop = if ($fogIndex -lt $fogRoots.Count) { $fogRoots[$fogIndex] } else { $null }
             while (-not [string]::IsNullOrEmpty($fogReparse)) {
+              $fogKey = $fogReparse.TrimEnd('\\').ToUpperInvariant()
+              if ($fogCleanDirs.ContainsKey($fogKey)) { break }
               if ($fogStop -and [string]::Equals($fogReparse.TrimEnd('\\'), $fogStop.TrimEnd('\\'), [StringComparison]::OrdinalIgnoreCase)) { break }
               if (Test-Path -LiteralPath $fogReparse) {
                 if ((Get-Item -LiteralPath $fogReparse -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                   throw 'remove_files refuses: destination or parent directory is a reparse point'
                 }
+                $fogCleanDirs[$fogKey] = $true
               }
               if (-not $fogStop) { break }
               $fogReparse = [System.IO.Path]::GetDirectoryName($fogReparse)

@@ -221,8 +221,9 @@ module Fog::Hyperv::Utils::Winrm
     return false unless supports_clusters?
 
     names = @cluster_node_names ||= discover_cluster_node_names
+    domain = endpoint_domain
     Array(names).any? do |node|
-      host_matches?(wanted, node) || (!endpoint_domain.nil? && host_matches?(wanted, "#{node}.#{endpoint_domain}"))
+      host_matches?(wanted, node) || (!domain.nil? && host_matches?(wanted, "#{node}.#{domain}"))
     end
   end
 

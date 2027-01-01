@@ -54,7 +54,7 @@ class UnitMoveVmTest < Minitest::Test
 
   # -- the clustered move ----------------------------------------------------
 
-  def test_the_clustered_move_rides_the_role_helper_and_the_group_name
+  def test_the_clustered_move_rides_the_group_name_without_the_role_helper
     client = build_client
     answer_with(client, '')
 
@@ -63,11 +63,22 @@ class UnitMoveVmTest < Minitest::Test
     assert_equal({ id: VM_ID, computer_name: 'hv2.example.com', moved: true }, result)
     _kind, script, options = client.recorded_shells.last
 
-    assert_includes script, 'function Get-FogHypervGroupVmId', 'the shared role helper rides the script'
+    refute_includes script, 'function Get-FogHypervGroupVmId', 'the unused role helper stays out of the script'
     assert_includes script, "Get-ClusterGroup -VMId ([guid]'#{VM_ID}')"
     assert_includes script, "Move-ClusterVirtualMachineRole -Name $fogGroup.Name -Node 'hv2.example.com'"
     refute options[:_retryable]
     assert options[:_skip_json]
+  end
+
+  def test_the_standalone_move_forwards_a_named_operation_timeout
+    client = build_client
+    answer_with(client, '')
+
+    client.move_vm(id: VM_ID, destination_host: 'hv2.example.com', operation_timeout: 300)
+
+    _kind, _script, options = client.recorded_shells.last
+
+    assert_equal 300, options[:_operation_timeout]
   end
 
   # -- input refusals, before any wire ---------------------------------------
@@ -117,6 +128,22 @@ class UnitMoveVmTest < Minitest::Test
     _kind, script, = client.recorded_shells.last
 
     assert_includes script, "Move-SCVirtualMachine -VM $fogVM -VMHost $fogHost -Path 'C:\\VMs'"
+  end
+
+  def test_the_asynchronous_scvmm_move_answers_its_job_and_forwards_the_timeout
+    client = build_client(scvmm: true)
+    answer_with(client, %({"id": "#{VM_ID}", "computer_name": "hv2.example.com", "moved": true, "job_id": "job-1"}))
+
+    result = client.move_scvmm_vm(id: VM_ID, destination_host: 'hv2.example.com',
+                                  asynchronous: true, operation_timeout: 300)
+
+    assert_equal 'job-1', result[:job_id]
+    _kind, script, options = client.recorded_shells.last
+
+    assert_includes script, "Move-SCVirtualMachine -VM $fogVM -VMHost $fogHost -RunAsynchronously -JobVariable 'fogJob'"
+    assert_includes script, 'job_id = [string]$fogJob.ID'
+    assert_equal 300, options[:_operation_timeout]
+    refute options[:_retryable]
   end
 
   def test_the_scvmm_move_refuses_bad_hosts_and_paths_before_the_wire

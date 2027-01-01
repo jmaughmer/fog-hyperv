@@ -144,9 +144,9 @@ module Fog::Hyperv
     # @return [Boolean] is any of the listed attributes modified
     def changed?(*attrs)
       return false unless old
+      return dirty.any? if attrs.empty?
 
-      changed = dirty
-      attrs.any? { |attr| changed.include? attr }
+      attrs.any? { |attr| old.attributes[attr] != attributes[attr] }
     end
 
     # Return the modified value of the given attribute - if any

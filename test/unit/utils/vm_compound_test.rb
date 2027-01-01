@@ -219,8 +219,19 @@ class UnitVmCompoundTest < Minitest::Test
     assert_includes script, 'Add-VMHardDiskDrive'
     assert_includes script, 'Add-ClusterVirtualMachineRole -VMId $fogVM.Id'
     assert_includes script, '$fogGroup.AutoFailbackType = 1', 'the failback write rides the group object'
+    assert_includes script, '$fogRoleCheck = $fogGroup', 'the failback read reuses the group it already fetched'
     assert_includes script, '$fogRoleOk = ($null -ne $fogRoleCheck)', 'the add is proven by its re-read'
     assert_includes script, 'Start-VM -VM $fogVM'
+  end
+
+  def test_the_role_proof_rereads_the_group_without_a_failback_write
+    without = SUBJECT.build_create_script(SUBJECT.normalize!(name: 'vm1', path: 'p', cluster_role: true))
+    with_fb = SUBJECT.build_create_script(SUBJECT.normalize!(name: 'vm1', path: 'p', cluster_role: true,
+                                                             auto_failback: true))
+
+    assert_includes without, '$fogRoleCheck = @(Get-ClusterGroup -VMId $fogVM.Id) | Select-Object -First 1'
+    assert_equal 1, without.scan('Get-ClusterGroup -VMId $fogVM.Id').size
+    assert_equal 1, with_fb.scan('Get-ClusterGroup -VMId $fogVM.Id').size
   end
 
   # Hyper-V turns Secure Boot on for every new generation 2 machine, so off has to be written.
