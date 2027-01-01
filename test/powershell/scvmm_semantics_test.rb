@@ -1522,6 +1522,28 @@ class UnitScvmmPsSemanticsTest < Minitest::Test
     end
   end
 
+  def test_the_finisher_inherits_default_mac_pool_from_parent_host_group
+    root_group = { 'Id' => '11111111-1111-1111-1111-111111111111', 'Name' => 'All Hosts', 'ParentHostGroup' => nil }
+    child_group = { 'Id' => '22222222-2222-2222-2222-222222222222', 'Name' => 'Denver',
+                    'ParentHostGroup' => root_group }
+    adapter = finish_adapter('Static', '00-15-5D-0A-0B-0C')
+    script = compose_script do
+      @client.finish_scvmm_vm(id: SCVMM_ID, host_group: child_group['Id'],
+                              network_adapters: [{ mac_address: '00:15:5d:0a:0b:0c' }])
+    end
+    reply = answer(execute(script,
+                           'Get-SCVirtualMachine' => [vm_row],
+                           'Get-SCVirtualNetworkAdapter' => [adapter],
+                           'Get-SCVMHostGroup' => [root_group, child_group],
+                           'Get-SCMACAddressPool' => [{ 'Id' => POOL_ID, 'Name' => 'All Hosts Pool',
+                                                        'HostGroups' => [root_group] }],
+                           'Get-SCMACAddress' => []))
+
+    refute_equal 'FOG_SCVMM_NOT_FOUND', reply[:fog_error],
+                 'a MAC pool assigned to All Hosts must serve child host groups via ParentHostGroup'
+    assert_equal 'done', reply[:steps].find { |step| step[:name] == 'pair_adapters' }[:result]
+  end
+
   private
 
   # The composed envelope: the real request composes the body and the real

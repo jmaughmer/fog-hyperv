@@ -38,10 +38,22 @@ module Fog::Hyperv::Utils::ScvmmFinish
       if pool_ref.empty?
         quoted = Fog::Hyperv::Utils::PsQuote.quote(group_ref)
         lines << <<~PS
-          $fogDefaultMacPool = Get-SCMACAddressPool -VMMServer $script:FogVmmServer |
-            Where-Object {
-              @($_.HostGroups | Where-Object { $null -ne $_ -and ($_.Id -eq #{quoted} -or $_.Name -eq #{quoted}) }).Count -gt 0
-            } | Select-Object -First 1
+          $fogAllMacPools = @(Get-SCMACAddressPool -VMMServer $script:FogVmmServer)
+          $fogGroupTargets = @(#{quoted})
+          $fogHostGroup = Get-SCVMHostGroup -VMMServer $script:FogVmmServer |
+            Where-Object { $_.Id -eq #{quoted} -or $_.Name -eq #{quoted} } | Select-Object -First 1
+          while ($null -ne $fogHostGroup) {
+            if ($null -ne $fogHostGroup.Id) { $fogGroupTargets += [string]$fogHostGroup.Id }
+            if ($null -ne $fogHostGroup.Name) { $fogGroupTargets += [string]$fogHostGroup.Name }
+            $fogHostGroup = $fogHostGroup.ParentHostGroup
+          }
+          foreach ($fogTarget in $fogGroupTargets) {
+            $fogDefaultMacPool = $fogAllMacPools |
+              Where-Object {
+                @($_.HostGroups | Where-Object { $null -ne $_ -and ($_.Id -eq $fogTarget -or $_.Name -eq $fogTarget) }).Count -gt 0
+              } | Select-Object -First 1
+            if ($null -ne $fogDefaultMacPool) { break }
+          }
           if ($null -eq $fogDefaultMacPool) {
             #{Fog::Hyperv::Utils::Scvmm.not_found_sentinel('MAC address pool serving host group', group_ref)}
             return
