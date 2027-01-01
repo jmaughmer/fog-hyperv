@@ -134,6 +134,14 @@ class UnitDestructivePathTest < Minitest::Test
     end
   end
 
+  def test_refuses_alternate_data_stream_colons
+    ['C:\VMs\vm1\disk.vhdx:stream', '\\\\srv\share\disk.vhdx:ads'].each do |path|
+      error = assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(path, allow_unc: true) }
+
+      assert_includes error.message, 'alternate data stream'
+    end
+  end
+
   def test_refuses_a_path_that_is_not_a_string
     [123, :disk, { path: 'C:\VMs\web1.vhdx' }, true].each do |value|
       assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) { validate(value) }

@@ -41,6 +41,7 @@ module Fog
           refuse_wildcards!(value, request)
           refuse_control_characters!(value, request)
           refuse_forward_slashes!(value, request)
+          refuse_alternate_data_stream!(value, request)
           unc = unc_path?(value)
           refuse_foreign_location!(value, request, unc: unc, allow_unc: allow_unc)
           refuse_parent_walk!(value, request)
@@ -92,6 +93,17 @@ module Fog
           raise Fog::Hyperv::Errors::InvalidDestructivePath,
                 "#{request} refuses the forward slash in #{value.inspect}: a Windows path names one " \
                 'exact location with backslashes — name the location the way the host does'
+        end
+
+        # A colon after the drive prefix names an NTFS alternate data stream:
+        # deleting the stream leaves the file the caller named standing.
+        def refuse_alternate_data_stream!(value, request)
+          colon = unc_path?(value) ? value.index(':') : value.index(':', 2)
+          return if colon.nil?
+
+          raise Fog::Hyperv::Errors::InvalidDestructivePath,
+                "#{request} refuses #{value.inspect}: a colon outside the drive prefix names an " \
+                'NTFS alternate data stream, not the file being deleted'
         end
 
         def refuse_foreign_location!(value, request, unc:, allow_unc:)

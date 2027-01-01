@@ -286,6 +286,14 @@ class UnitDirectPsSemanticsTest < Minitest::Test
     )
   end
 
+  # These tests run pwsh against a Linux mktmpdir; bypass only the Windows-shape
+  # path check so the real PowerShell folder-proof walk executes on disk.
+  def teardown_posix_folder(server)
+    Fog::Hyperv::Utils::DestructivePath.stub(:validate_destructive_path!, ->(value, *_args, **_kw) { value }) do
+      server.teardown(underlying: true)
+    end
+  end
+
   def test_the_fused_teardown_deletes_a_proven_folder
     Dir.mktmpdir('teardown-clean') do |root|
       folder = File.join(root, 'vm1')
@@ -296,7 +304,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
       server = build_teardown_server(folder)
 
-      assert server.teardown(underlying: true)
+      assert teardown_posix_folder(server)
       refute_path_exists folder, 'the proven folder is gone'
       assert_equal 1, calls_for('Remove-VM').size
       refute(stdout_lines.any? { |line| line.start_with?('KEPT') },
@@ -314,7 +322,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
       server = build_teardown_server(folder)
 
-      assert server.teardown(underlying: true)
+      assert teardown_posix_folder(server)
       assert_path_exists folder, "a folder holding another machine's config is kept"
       assert(stdout_lines.any? { |line| line.start_with?('KEPT-FOLDER') && line.include?('FOREIGN-CONFIG') },
              "the keep names its reason: #{stdout_lines.inspect}")
@@ -331,7 +339,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
       server = build_teardown_server(folder)
 
-      assert server.teardown(underlying: true)
+      assert teardown_posix_folder(server)
       assert_path_exists folder, 'a folder with a nested junction is kept — its target holds the bytes'
       assert(stdout_lines.any? { |line| line.start_with?('KEPT-FOLDER') && line.include?('NESTED-REPARSE') },
              "the keep names the nested reparse: #{stdout_lines.inspect}")
@@ -345,7 +353,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
       server = build_teardown_server(folder)
 
-      assert server.teardown(underlying: true)
+      assert teardown_posix_folder(server)
       refute_path_exists folder
       assert_equal 1, calls_for('Remove-VM').size, 'the machine still unregisters'
       refute(stdout_lines.any? { |line| line.start_with?('KEPT') },
@@ -366,7 +374,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
       server = build_teardown_server(folder)
 
-      assert server.teardown(underlying: true)
+      assert teardown_posix_folder(server)
       refute_path_exists folder, 'the husk this destroy emptied is deleted'
       assert_equal 1, calls_for('Remove-VM').size, 'the machine still unregisters'
       refute(stdout_lines.any? { |line| line.start_with?('KEPT') },
@@ -385,7 +393,7 @@ class UnitDirectPsSemanticsTest < Minitest::Test
 
       server = build_teardown_server(folder)
 
-      assert server.teardown(underlying: true)
+      assert teardown_posix_folder(server)
       assert_path_exists folder, 'a folder holding a file this delete never named is kept'
       assert(stdout_lines.any? { |line| line.start_with?('KEPT-FOLDER') && line.include?('NO-OWN-CONFIG') },
              "the keep names the unaccounted file: #{stdout_lines.inspect}")

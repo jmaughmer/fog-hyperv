@@ -15,9 +15,10 @@ module Fog
           # the server certificate or of a CA; with a CA the host name, the dates and the chain
           # must be right as well.
           def build_script(url:, path:, sha256:, size:, deadline:, # rubocop:disable Metrics/ParameterLists
-                           ca_thumbprint: nil)
+                           ca_thumbprint: nil, root: nil)
             quoted_url = Fog::Hyperv::Utils::PsQuote.escape(url)
             quoted_path = Fog::Hyperv::Utils::PsQuote.escape(path)
+            quoted_root = root_literal(root)
             pin_block =
               if ca_thumbprint.to_s.empty?
                 ''
@@ -54,6 +55,7 @@ module Fog
               $fogPart = '#{quoted_path}.' + $fogNonce + '.part'
               $fogSize = #{size}
               $fogDeadline = [DateTime]::UtcNow.AddSeconds(#{deadline})
+              $fogRoot = #{quoted_root}
               # Older .NET Framework stacks do not negotiate TLS 1.2 unless asked.
               $fogProto = [Net.ServicePointManager]::SecurityProtocol
               [Net.ServicePointManager]::SecurityProtocol = $fogProto -bor [Net.SecurityProtocolType]::Tls12
@@ -195,6 +197,20 @@ module Fog
                   throw ('fetch_url_to_path refuses: the part holds ' + (Get-Item -LiteralPath $fogPart).Length +
                          ' bytes on disk; expected ' + $fogSize)
                 }
+                # A junction or symlink in the destination chain can redirect
+                # the rename outside the location the caller licensed.
+                $fogReparse = [System.IO.Path]::GetFullPath('#{quoted_path}')
+                while (-not [string]::IsNullOrEmpty($fogReparse)) {
+                  if ($fogRoot -and [string]::Equals($fogReparse.TrimEnd('\\'), $fogRoot.TrimEnd('\\'),
+                                                     [StringComparison]::OrdinalIgnoreCase)) { break }
+                  if (Test-Path -LiteralPath $fogReparse) {
+                    if ((Get-Item -LiteralPath $fogReparse -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                      throw 'fetch_url_to_path refuses: destination or parent directory is a reparse point'
+                    }
+                  }
+                  if (-not $fogRoot) { break }
+                  $fogReparse = [System.IO.Path]::GetDirectoryName($fogReparse)
+                }
                 Move-Item -LiteralPath $fogPart -Destination '#{quoted_path}' -Force
               } catch {
                 Remove-Item -LiteralPath $fogPart -Force -ErrorAction SilentlyContinue
@@ -202,6 +218,14 @@ module Fog
               }
               Write-Output "PULLED=$fogWritten"
             SCRIPT
+          end
+
+          # A nil root keeps the walk bounded by the filesystem root instead of
+          # embedding another caller value in the script.
+          def root_literal(root)
+            return '$null' if root.nil? || root.to_s.empty?
+
+            Fog::Hyperv::Utils::PsQuote.quote(root.to_s)
           end
         end
       end

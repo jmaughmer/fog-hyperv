@@ -9,7 +9,7 @@ module Fog
       # resolves against the remote shell's working directory, not the machine.
       module ServerPaths
         # Path shapes Windows treats as one exact location: a rooted drive letter or a UNC share.
-        ABSOLUTE_PATH = %r{\A(?:\w:[\\/]|[\\/]{2}\w[\w.-]*[\\/])}i
+        ABSOLUTE_PATH = %r{\A(?:[A-Za-z]:[\\/]|[\\/]{2}\w[\w.-]*[\\/])}i
 
         # Build a path for where to store a VHD of a given name
         # @return [String] the absolute path for the VHD
@@ -74,6 +74,12 @@ module Fog
         # @raise [Fog::Hyperv::Errors::InvalidPlacementPath] when the path is
         #   relative and the host answers no config root.
         def join_config_root(path)
+          if path.to_s.split(%r{[\\/]}).include?('..')
+            raise Fog::Hyperv::Errors::InvalidPlacementPath,
+                  "Refusing the config path #{path.inspect}: a '..' segment resolves above the " \
+                  'storage root the join named'
+          end
+
           return path if path =~ ABSOLUTE_PATH
 
           config_root = config_root!("Refusing to resolve the relative config path #{path.inspect}")

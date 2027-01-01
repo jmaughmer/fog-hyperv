@@ -119,6 +119,16 @@ class UnitHostInputHardeningTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'http://a b:5985/wsman') }
   end
 
+  def test_an_endpoint_with_url_credentials_is_refused_without_leaking_them
+    endpoint = 'https://user:secret@host.example.com:5986/wsman'
+
+    error = assert_raises(Fog::Hyperv::Errors::InvalidHostInput) do
+      Fog::Hyperv::Utils::HostInput.validate_endpoint!(endpoint, 'hyperv_endpoint')
+    end
+
+    refute_includes error.message, 'secret'
+  end
+
   def test_an_endpoint_without_a_host_is_refused
     assert_raises(Fog::Hyperv::Errors::InvalidHostInput) { build(hyperv_endpoint: 'http://:5985/wsman') }
   end

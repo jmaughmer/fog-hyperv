@@ -155,4 +155,20 @@ class UnitContainedPathTest < Minitest::Test
       Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(["#{ROOT}\\a[1].iso"])
     end
   end
+
+  def test_the_removal_script_checks_ancestors_for_reparse_points
+    script = Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(
+      ["#{ROOT}\\a.iso"], roots: [ROOT]
+    )
+
+    assert_includes script, '(Get-Item -LiteralPath $fogReparse -Force).Attributes -band [IO.FileAttributes]::ReparsePoint'
+    assert_includes script, 'remove_files refuses: destination or parent directory is a reparse point'
+    assert_operator script.index('[IO.FileAttributes]::ReparsePoint'), :<, script.index('Remove-Item -LiteralPath $p -Force')
+  end
+
+  def test_a_bare_drive_root_is_not_a_file_destination
+    assert_raises Fog::Hyperv::Errors::InvalidDestructivePath do
+      Fog::Hyperv::Utils::ContainedPath.validate_contained_path!('C:\\', 'req')
+    end
+  end
 end

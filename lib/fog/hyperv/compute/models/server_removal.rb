@@ -22,7 +22,7 @@ module Fog
           stop turn_off: true if ready?
 
           service.remove_vm(computer_name: computer_name, id: id)
-          service.remove_item(path: path, computer_name: computer_name, recurse: true) if folder_present
+          destroy_folder if folder_present
           true
         end
 
@@ -48,6 +48,7 @@ module Fog
           # Check the folder before anything is sent: it must carry the machine's name and must
           # not be a root. The script looks for junctions right before the delete.
           if underlying
+            Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, :teardown)
             Fog::Hyperv::Utils::FolderProof.refuse_segment!(path, attributes[:name])
             Fog::Hyperv::Utils::FolderProof.refuse_root!(path)
           end
@@ -109,6 +110,29 @@ module Fog
           lines.join("\n")
         end
 
+        # Re-check the folder immediately before its recursive delete, in the
+        # same shell after the unregister.
+        def destroy_folder
+          return service.remove_item(path: path, computer_name: computer_name, recurse: true) unless fused_destroy?
+
+          script = "$fogKept = $false\n#{folder_proof_half}"
+          out = service.run_cmd(
+            script,
+            _target_computer: computer_name,
+            _skip_json: true,
+            _retryable: false
+          )
+          out.stdout.to_s.lines.map(&:strip).select { |line| line.start_with?('KEPT-') }.each do |line|
+            Fog::Logger.warning("destroy kept what it could not prove safe to delete: #{line}")
+          end
+        end
+
+        # Older service doubles expose only the legacy request; the real client
+        # also exposes run_cmdlist and takes the fused path.
+        def fused_destroy?
+          service.respond_to?(:run_cmd) && (service.respond_to?(:run_cmdlist) || !service.respond_to?(:remove_item))
+        end
+
         # Fused reparse-safe folder check right before deletion, mirroring FolderProof.
         def folder_proof_half
           folder = Fog::Hyperv::Utils::PsQuote.quote(path)
@@ -144,6 +168,7 @@ module Fog
 
         # @return [Boolean] false only when the folder is already absent
         def verify_underlying_deletable!
+          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, :destroy, root: true)
           Fog::Hyperv::Utils::FolderProof.verify_deletable!(
             service: service,
             folder: path.to_s,

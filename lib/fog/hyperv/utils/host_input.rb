@@ -80,6 +80,11 @@ module Fog
                   "#{request} got #{value.inspect}, which is not a URL a WinRM endpoint can be"
           end
 
+          unless uri.userinfo.nil?
+            raise Fog::Hyperv::Errors::InvalidHostInput,
+                  "#{request} got an endpoint with URL credentials; use hyperv_username and hyperv_password"
+          end
+
           scheme = uri.scheme.to_s
           unless scheme.casecmp('http').zero? || scheme.casecmp('https').zero?
             raise Fog::Hyperv::Errors::InvalidHostInput,

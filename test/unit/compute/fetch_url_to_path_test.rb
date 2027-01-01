@@ -536,4 +536,64 @@ class UnitFetchUrlToPathTest < Minitest::Test
     assert_operator index_of(needle), :<, index_of('if ($fogFatal -or $fogAttempt -ge 5'),
                     'the fast-fail runs inside the catch, before the retry decision'
   end
+
+  # --- SSRF and destination scope ---------------------------------------------
+
+  def test_loopback_link_local_and_unspecified_url_hosts_are_refused_before_traffic
+    [
+      'http://127.0.0.1/a.iso',
+      'http://localhost/a.iso',
+      'http://foo.localhost/a.iso',
+      'http://[::1]/a.iso',
+      'http://[::ffff:127.0.0.1]/a.iso',
+      'http://169.254.169.254/latest/meta-data',
+      'http://[::ffff:169.254.169.254]/latest/meta-data',
+      'http://[fe80::1]/a.iso',
+      'http://0.0.0.0/a.iso',
+      'http://[::]/a.iso'
+    ].each do |url|
+      assert_raises(ArgumentError, url) { call_fetch(url: url) }
+    end
+
+    assert_empty @client.list_calls
+  end
+
+  def test_rfc1918_and_regular_dns_hosts_remain_allowed
+    call_fetch(url: 'http://10.1.2.3/a.iso')
+    call_fetch(url: 'http://172.16.1.2/a.iso')
+    call_fetch(url: 'http://198.51.100.2/a.iso')
+    call_fetch(url: 'https://foreman.example.com/a.iso')
+
+    assert_equal 4, @client.list_calls.size
+  end
+
+  def test_a_root_contains_the_destination_and_bounds_the_reparse_walk
+    call_fetch(root: 'C:\ClusterStorage\Volume1\foreman-bootdisk')
+
+    assert_includes script, "$fogRoot = 'C:\\ClusterStorage\\Volume1\\foreman-bootdisk'"
+    assert_includes script, 'destination or parent directory is a reparse point'
+    assert_operator index_of('[IO.FileAttributes]::ReparsePoint'), :<, index_of('Move-Item')
+  end
+
+  def test_a_destination_outside_the_root_is_refused_before_traffic
+    assert_raises(Fog::Hyperv::Errors::InvalidDestructivePath) do
+      call_fetch(path: 'C:\VMs\full-host.iso', root: 'C:\ClusterStorage\Volume1\foreman-bootdisk')
+    end
+
+    assert_empty @client.list_calls
+  end
+
+  def test_an_empty_root_keeps_the_existing_unscoped_call_shape
+    call_fetch(root: '')
+
+    assert_includes script, '$fogRoot = $null'
+    assert_equal 1, @client.list_calls.size
+  end
+
+  def test_the_destination_reparse_check_is_present_without_a_root
+    call_fetch
+
+    assert_includes script, '(Get-Item -LiteralPath $fogReparse -Force).Attributes -band [IO.FileAttributes]::ReparsePoint'
+    assert_includes script, 'fetch_url_to_path refuses: destination or parent directory is a reparse point'
+  end
 end

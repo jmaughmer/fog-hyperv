@@ -26,8 +26,9 @@ module Fog
         # rule. Absolute-ness and `..` are NOT re-checked here: DestructivePath
         # refuses both first (a relative path and a `..` segment never reach
         # this side), and colon_ok? already implies the absolute shape.
-        def validate_contained_path!(value, request)
-          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request, allow_unc: true, root: true)
+        def validate_contained_path!(value, request, allow_root: false)
+          Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request,
+                                                                         allow_unc: true, root: allow_root)
 
           unless value.match?(ALLOWED_CHARS)
             raise Fog::Hyperv::Errors::InvalidDestructivePath,
@@ -84,14 +85,19 @@ module Fog
         end
 
         # One script answering per file; absence answers removed=false, so retry is safe.
-        def build_files_removal_script(paths)
+        def build_files_removal_script(paths, roots: nil)
+          anchored = !roots.nil?
           quoted = paths.map do |path|
-            Fog::Hyperv::Utils::PsQuote.quote(validate_contained_path!(path, 'the batched file cleanup'))
+            Fog::Hyperv::Utils::PsQuote.quote(validate_contained_path!(path, 'the batched file cleanup',
+                                                                       allow_root: anchored))
           end
+          anchors = quote_removal_anchors(paths.length, roots)
 
           <<~SCRIPT
             $fogPaths = @(#{quoted.join(', ')})
-            $fogResults = foreach ($p in $fogPaths) {
+            $fogRoots = @(#{anchors.join(', ')})
+            $fogResults = for ($fogIndex = 0; $fogIndex -lt $fogPaths.Count; $fogIndex++) {
+              $p = $fogPaths[$fogIndex]
               $fogRemoved = $false
               $fogError = ''
               if (-not (Test-Path -LiteralPath $p)) {
@@ -101,6 +107,7 @@ module Fog
                 # One locked file answers its own error; it does not abort the
                 # batch (ErrorActionPreference is Stop out here).
                 try {
+                  #{removal_reparse_guard}
                   Remove-Item -LiteralPath $p -Force
                   $fogRemoved = $true
                 } catch {
@@ -111,6 +118,30 @@ module Fog
             }
             $fogResults | ConvertTo-Json -Compress -Depth 3
           SCRIPT
+        end
+
+        def quote_removal_anchors(count, roots)
+          Array.new(count) do |index|
+            root = roots.is_a?(Array) ? roots[index] : roots
+            root ? Fog::Hyperv::Utils::PsQuote.quote(root) : '$null'
+          end
+        end
+
+        def removal_reparse_guard
+          <<~PS.strip
+            $fogReparse = [System.IO.Path]::GetFullPath($p)
+            $fogStop = if ($fogIndex -lt $fogRoots.Count) { $fogRoots[$fogIndex] } else { $null }
+            while (-not [string]::IsNullOrEmpty($fogReparse)) {
+              if ($fogStop -and [string]::Equals($fogReparse.TrimEnd('\\'), $fogStop.TrimEnd('\\'), [StringComparison]::OrdinalIgnoreCase)) { break }
+              if (Test-Path -LiteralPath $fogReparse) {
+                if ((Get-Item -LiteralPath $fogReparse -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                  throw 'remove_files refuses: destination or parent directory is a reparse point'
+                }
+              }
+              if (-not $fogStop) { break }
+              $fogReparse = [System.IO.Path]::GetDirectoryName($fogReparse)
+            }
+          PS
         end
 
         def normalize(value)

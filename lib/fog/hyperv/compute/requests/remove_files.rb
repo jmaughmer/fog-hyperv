@@ -11,14 +11,18 @@ class Fog::Hyperv::Compute
     def remove_files(targets:, computer_name: nil, **_options)
       return [] if targets.nil? || targets.empty?
 
-      paths = targets.map do |target|
-        contained = Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(target[:path], __method__)
+      paths = []
+      roots = []
+      targets.each do |target|
         anchor = Fog::Hyperv::Utils::ContainedPath.validate_root!(target[:root], __method__)
+        contained = Fog::Hyperv::Utils::ContainedPath.validate_contained_path!(target[:path], __method__,
+                                                                               allow_root: true)
         Fog::Hyperv::Utils::ContainedPath.validate_contained!(contained, anchor, __method__)
-        contained
+        paths << contained
+        roots << anchor
       end
 
-      out = run_cmd(Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(paths),
+      out = run_cmd(Fog::Hyperv::Utils::ContainedPath.build_files_removal_script(paths, roots: roots),
                     _skip_json: true, _target_computer: computer_name)
 
       # A one-element pipeline result arrives as a bare object, not a one-element array.
