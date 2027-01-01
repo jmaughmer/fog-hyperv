@@ -6,7 +6,7 @@ plugins:
 AllCops:
   TargetRubyVersion: 3.0
   Exclude:
-    - '*.spec'
+    - '**/*.spec'
     - 'Rakefile'
     - 'vendor/**/*'
   NewCops: enable
@@ -43,8 +43,10 @@ Metrics/MethodLength:
 Metrics/AbcSize:
   Enabled: false
 
+# A gemspec is one block by construction.
 Metrics/BlockLength:
   Exclude:
+    - '*.gemspec'
     - 'test/**/*'
 
 Metrics/ClassLength:

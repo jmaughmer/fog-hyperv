@@ -28,6 +28,9 @@ Gem::Specification.new do |spec|
   # which conflicts with rbvmomi2's `json ~> 2.3` on Foreman 3.19 / Katello 4.21
   # and forces native C extension builds on EL9.
   spec.add_dependency 'fog-json', '>= 1.0', '< 1.4'
+  # fog-json 1.3 leaves json uncapped, and on Ruby < 3.2 the newest installable
+  # multi_json (1.19) fails every decode on json 3.x.
+  spec.add_dependency 'json', '< 3'
   spec.add_dependency 'logging', '~> 2'
   spec.add_dependency 'winrm', '~> 2'
 

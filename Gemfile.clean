@@ -18,6 +18,7 @@ source 'https://rubygems.org'
 
 gem 'fog-core', '~> 2'
 gem 'fog-json', '>= 1.0', '< 1.4'
+gem 'json', '< 3'
 gem 'logging', '~> 2'
 gem 'winrm', '~> 2'
 
