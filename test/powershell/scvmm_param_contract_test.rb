@@ -83,6 +83,7 @@ class UnitScvmmParamContractTest < Minitest::Test
       c.stop_scvmm_vm(id: VM_ID, turn_off: true)
       c.restart_scvmm_vm(id: VM_ID)
       c.refresh_scvmm_vm(id: VM_ID)
+      c.move_scvmm_vm(id: VM_ID, destination_host: HOST, path: PATH)
     end
   end
 

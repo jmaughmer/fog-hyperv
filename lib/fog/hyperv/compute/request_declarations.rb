@@ -51,6 +51,8 @@ class Fog::Hyperv::Compute
     get_vm_security
     get_vm_states
     get_vm_switch
+    move_scvmm_vm
+    move_vm
     new_scvmm_vm
     new_scvmm_vm_checkpoint
     new_vhd

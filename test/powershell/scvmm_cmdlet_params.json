@@ -2783,6 +2783,23 @@
       "OnBehalfOfUserRole"
     ]
   },
+  "Move-SCVirtualMachine": {
+    "__AllParameterSets": [
+      "VM",
+      "VMHost",
+      "Path",
+      "BlockLiveMigrationIfHostBusy",
+      "UseLAN",
+      "UseDiffDiskOptimization",
+      "RunAsynchronously",
+      "PROTipID",
+      "JobVariable",
+      "WhatIf",
+      "Confirm",
+      "OnBehalfOfUser",
+      "OnBehalfOfUserRole"
+    ]
+  },
   "Restore-SCVMCheckpoint": {
     "__AllParameterSets": [
       "VMCheckpoint",
