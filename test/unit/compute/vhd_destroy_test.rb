@@ -212,6 +212,15 @@ class UnitVhdDestroyTest < Minitest::Test
     end
   end
 
+  # A disk directly on a bare drive root splits to "C:"; joining the parent
+  # components must put the trailing backslash back so the scan reads C:\.
+  def test_a_disk_on_a_bare_drive_root_scans_the_root
+    build_vhd(path: 'C:\disk.vhdx').destroy
+
+    assert_includes script, "$fogDir = 'C:\\'"
+    refute_includes script, "$fogDir = 'C:'"
+  end
+
   def test_a_disk_on_a_file_share_is_deleted_or_reported
     share = '\\\\files.example.com\\vms\\web1\\web1.vhdx'
 

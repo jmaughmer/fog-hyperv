@@ -177,4 +177,26 @@ class UnitScvmmDevicesTest < Minitest::Test
     end
     assert_empty @client.recorded_shells
   end
+
+  # Single-adapter mode runs one row, so its index is 1. A plain $fogNic set
+  # inside the add step does not outlive that step: the pool grants that follow
+  # must read the adapter back from the runner's hashtable.
+  def test_a_single_adapter_add_reads_the_grants_from_the_runner_hashtable
+    body = nil
+    reply = { steps: [], network_adapter: nil, completed: true }
+    Fog::Hyperv::Utils::ScvmmDevices.scvmm_nic_execute(
+      action: 'add', id: VM_ID, vm_network: 'net-a',
+      mac_address_pool: 'pool-1', ipv4_address_pool: 'pool-4', ip_address: '192.0.2.10'
+    ) do |script_body|
+      body = script_body
+      reply
+    end
+
+    assert_includes body, '$fogState.Nic1 = New-SCVirtualNetworkAdapter',
+                    'the add writes the adapter into the runner hashtable'
+    assert_includes body, 'Grant-SCMACAddress -MACAddressPool $fogPool1 -VirtualNetworkAdapter $fogState.Nic1'
+    assert_includes body, '-GrantToObjectID $fogState.Nic1.Id'
+    refute_match(/VirtualNetworkAdapter \$fogNic\b/, body, 'the MAC grant must not use the out-of-scope $fogNic')
+    refute_match(/GrantToObjectID \$fogNic\b/, body, 'the IP grant must not use the out-of-scope $fogNic')
+  end
 end

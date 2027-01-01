@@ -148,7 +148,7 @@ module Fog
                     # A trust or name failure is that endpoint's own answer: it ends the pull.
                     if (-not $fogFatal) {
                       $fogEx = $_.Exception
-                      while ($fogEx.InnerException) { $fogEx = $fogEx.InnerException }
+                      while ($fogEx -and -not ($fogEx -is [System.Net.WebException])) { $fogEx = $fogEx.InnerException }
                       if ($fogEx -is [System.Net.WebException]) {
                         if (@('TrustFailure', 'NameResolutionFailure') -contains [string]$fogEx.Status) {
                           $fogFatal = $true
@@ -220,7 +220,8 @@ module Fog
             SCRIPT
           end
 
-          # A nil root keeps the walk bounded by the filesystem root instead of
+          # A nil root checks only the destination path itself; a non-nil root
+          # also bounds the ancestor reparse walk at that root, without
           # embedding another caller value in the script.
           def root_literal(root)
             return '$null' if root.nil? || root.to_s.empty?

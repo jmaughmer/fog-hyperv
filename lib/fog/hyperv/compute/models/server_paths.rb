@@ -34,10 +34,7 @@ module Fog
               end
               [disk_root, name, filename].compact.join('\\')
             end
-          # Segment-level, not substring: `a..b.vhdx` is a legal Windows filename,
-          # but a `..` segment resolves above every root the join named — outside
-          # the storage the delete sweep is allowed to name, where it becomes an
-          # orphan no later guard can clean up.
+          # Segment-level check so filenames like a..b.vhdx remain valid.
           if path.split(%r{[\\/]}).include?('..')
             raise Fog::Hyperv::Errors::InvalidPlacementPath,
                   "Refusing the disk path #{path.inspect} built for '#{name}': a '..' segment " \

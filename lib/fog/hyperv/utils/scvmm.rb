@@ -52,7 +52,8 @@ module Fog::Hyperv::Utils::Scvmm
                          "@{Name='ipv6_addresses';Expression={@($_.IPv6Addresses)}}, " \
                          "@{Name='vlan_enabled';Expression={$_.VLanEnabled}}, " \
                          "@{Name='vlan_id';Expression={$_.VLanID}}"
-  # Measured: the drive carries no Path/Size/ControllerType — Path/Size compute via the VirtualHardDisk join; ControllerType: input only.
+  # The drive carries no Path/Size/ControllerType; Path/Size compute via the
+  # VirtualHardDisk join, and ControllerType is input only.
   SCVMM_DISK_FIELDS = 'Id, VMId, Name, Bus, Lun, ' \
                       "@{Name='Path';Expression={if ($_.VirtualHardDisk) { $_.VirtualHardDisk.Location } else { $null }}}, " \
                       "@{Name='Size';Expression={if ($_.VirtualHardDisk) " \

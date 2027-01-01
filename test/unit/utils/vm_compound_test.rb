@@ -153,6 +153,14 @@ class UnitVmCompoundTest < Minitest::Test
     assert_raises(ArgumentError) { SUBJECT.normalize!(name: 'vm1', path: 'p', hard_drives: 'd1.vhdx') }
   end
 
+  def test_a_disk_without_a_size_is_refused_before_the_wire
+    error = assert_raises(ArgumentError) do
+      SUBJECT.normalize!(name: 'vm1', path: 'p', hard_drives: [{ path: 'C:\\VMs\\vm1\\d1.vhdx' }])
+    end
+
+    assert_match(/positive size_bytes/, error.message)
+  end
+
   # -- the composed script ----------------------------------------------------------
 
   def test_the_minimal_script_creates_and_answers_without_any_leg

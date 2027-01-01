@@ -32,10 +32,7 @@ module Fog
           PS
         end
 
-        # One exact location on a local drive, returned as given. Refused: a
-        # non-string or list, a blank, a wildcard or control character, a relative
-        # path, a .. segment, a root, or UNC unless allow_unc. root: true exempts
-        # the delete-scope root refusal (a containment anchor is not a delete).
+        # root: true exempts root-scope refusal for containment anchors.
         def validate_destructive_path!(value, request, allow_unc: false, root: false)
           refuse_no_path!(value, request)
           refuse_wildcards!(value, request)

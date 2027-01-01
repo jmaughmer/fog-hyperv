@@ -537,6 +537,17 @@ class UnitFetchUrlToPathTest < Minitest::Test
                     'the fast-fail runs inside the catch, before the retry decision'
   end
 
+  # .NET Framework wraps the trust failure in an AuthenticationException whose
+  # InnerException chain no longer ends at the WebException: unwrapping past it
+  # would hide Status 'TrustFailure' and retry an endpoint's own answer.
+  def test_the_exception_unwrap_stops_at_the_web_exception
+    call_fetch
+
+    assert_includes script,
+                    'while ($fogEx -and -not ($fogEx -is [System.Net.WebException])) { $fogEx = $fogEx.InnerException }',
+                    'the unwrap must not walk past the WebException that carries Status'
+  end
+
   # --- SSRF and destination scope ---------------------------------------------
 
   def test_loopback_link_local_and_unspecified_url_hosts_are_refused_before_traffic

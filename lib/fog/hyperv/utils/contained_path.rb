@@ -22,10 +22,6 @@ module Fog
           end
         end
 
-        # DestructivePath's answer, then accepted characters, then the colon
-        # rule. Absolute-ness and `..` are NOT re-checked here: DestructivePath
-        # refuses both first (a relative path and a `..` segment never reach
-        # this side), and colon_ok? already implies the absolute shape.
         def validate_contained_path!(value, request, allow_root: false)
           Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(value, request,
                                                                          allow_unc: true, root: allow_root)

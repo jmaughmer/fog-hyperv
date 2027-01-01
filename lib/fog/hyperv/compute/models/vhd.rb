@@ -178,6 +178,9 @@ class Fog::Hyperv::Compute
       # never cleans its folder: nothing proves the folder is any VM's.
       components = exact.split('\\')
       vmpath = components[0..-2].join '\\'
+      # A disk directly on a bare drive root (C:\disk.vhdx) splits to "C:";
+      # the scan must read the root itself, not the drive-relative "C:".
+      vmpath = "#{vmpath}\\" if vmpath.match?(/\A[A-Za-z]:\z/)
       answer = service.run_cmdlist(
         [[build_removal_script(exact, vmpath, clean_folder: vm && components[-2].to_s.casecmp?(vm.name.to_s)), {}]],
         skip_json: true,

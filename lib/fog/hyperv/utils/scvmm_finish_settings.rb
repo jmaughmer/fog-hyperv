@@ -57,10 +57,10 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # Step 9 — the re-read and verification: the machine re-answers by its ID
-    # (the ID set, measured), the adapters re-read whole; every paired adapter
-    # must be Static with its expected MAC, no adapter may stay Dynamic, and a
-    # requested cloud must have landed. The answer holds the rows of this read.
+    # Step 9 — the re-read and verification: the machine re-answers by its ID,
+    # the adapters re-read whole; every paired adapter must be Static with its
+    # expected MAC, no adapter may stay Dynamic, and a requested cloud must have
+    # landed. The answer holds the rows of this read.
     def scvmm_finish_step_verify
       <<~PS
         Fog-Step 'verify_machine' 'machine and adapters' { $true } {

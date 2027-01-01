@@ -11,9 +11,9 @@ module Fog
         VLAN_MODES = %w[Access Trunk Untagged].freeze
         MAC_SHAPE = /\A(?:[0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}\z/
         DISK_EXTENSIONS = %w[.vhdx .vhd].freeze
-        # The Set-VM switches (measured on the cmdlet's documented sets):
-        # dynamic memory is a SWITCH — -DynamicMemory/-StaticMemory — never a
-        # value parameter (that spelling belongs to Set-VMMemory).
+        # The Set-VM switches: dynamic memory is a SWITCH —
+        # -DynamicMemory/-StaticMemory — never a value parameter (that spelling
+        # belongs to Set-VMMemory).
         SET_VM_MEMORY_SWITCHES = { true => '-DynamicMemory', false => '-StaticMemory' }.freeze
 
         module_function
@@ -38,9 +38,6 @@ module Fog
           vm
         end
 
-        # The whole create in ONE script: New-VM -> Set-VM -> Gen 2 firmware
-        # -> TPM -> adapters -> disks -> role -> start -> answer, each step
-        # named so a failure says where it stopped.
         def build_create_script(spec)
           <<~PS
             $fogStep = 'create'
@@ -118,7 +115,7 @@ module Fog
 
           template = spec[:secure_boot_template] ? " -SecureBootTemplate #{q(spec[:secure_boot_template])}" : ''
           # The OnOffState value, never a bare boolean: the parameter is the
-          # enum the cmdlet's binder converts (measured on the parameter docs).
+          # enum the cmdlet's binder converts.
           "$null = $fogVM | Set-VMFirmware -EnableSecureBoot On#{template}"
         end
 
@@ -166,8 +163,8 @@ module Fog
             args << '-IsLegacy $true' if nic[:is_legacy]
             args << "-StaticMacAddress #{q(nic[:static_mac_address])}" if nic[:static_mac_address]
             # The bare switch, never the value form: a piped command whose
-            # switch takes a value fails the pipeline binder (measured on the
-            # semantics harness — the input object binds to no parameter).
+            # switch takes a value fails the pipeline binder; the input object
+            # binds to no parameter.
             suffix = args.empty? ? '' : " #{args.join(' ')}"
             lines << "$fogNic = $fogVM | Add-VMNetworkAdapter -Passthru#{suffix}"
             lines << vlan_line(nic) if nic[:vlan_mode]
@@ -309,6 +306,8 @@ module Fog
           end
 
           size = compound_whole_int!(disk[:size_bytes], 'size_bytes', positive: true)
+          raise ArgumentError, 'each hard drive needs a positive size_bytes' if size.nil?
+
           dyn = disk[:dynamic]
           raise ArgumentError, 'dynamic must be a boolean' unless dyn.nil? || dyn == true || dyn == false
 

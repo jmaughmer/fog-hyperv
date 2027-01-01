@@ -210,7 +210,8 @@ module Fog
               $groups = @(Get-ClusterGroup -VMId ([guid]$vmid))
             } catch {
               $fullyQualifiedErrorId = [string]$_.FullyQualifiedErrorId
-              if ($fullyQualifiedErrorId -like 'PSArgument*') { $miss = 'PSArgument' } else { throw }
+              if ($fullyQualifiedErrorId -like 'PSArgument*' -or
+                  $fullyQualifiedErrorId -like 'ClusterObjectNotFound*') { $miss = 'PSArgument' } else { throw }
             }
             if ($miss -ne 'PSArgument') {
               #{Fog::Hyperv::Utils::ClusterAnswer.one_role_checks('$vmid', purpose: 'remove a role', verb: 'remove')}

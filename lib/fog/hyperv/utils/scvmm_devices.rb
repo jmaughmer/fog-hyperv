@@ -274,7 +274,7 @@ module Fog::Hyperv::Utils::ScvmmDevices
     def adapter_steps(row, seen, pools)
       added = row[:action] == 'add'
       nic = row[:single] ? '$fogNic' : "$fogNic#{row[:index]}"
-      nic = "$fogState.Nic#{row[:index]}" if added && !row[:single]
+      nic = "$fogState.Nic#{row[:index]}" if added
       target = added ? "new adapter #{row[:index]}" : "adapter #{row[:network_adapter_id]}"
       steps = row[:revoke_ip_addresses].each_index.map { |position| revoke_step(row, position + 1, target) }
       return steps << step('remove_adapter', target, "$null = #{nic} | Remove-SCVirtualNetworkAdapter") if row[:action] == 'remove'
@@ -305,12 +305,12 @@ module Fog::Hyperv::Utils::ScvmmDevices
         return step('set_adapter', target, [set, (written_mac(row, nic) if row[:mac_address])].compact.join("\n"))
       end
 
-      # A Generation 2 machine refuses the default adapter type.
-      state = row[:single] ? "$fogState.Nic#{row[:index]} = $fogNic" : ''
+      # A Generation 2 machine refuses the default adapter type. The add writes
+      # straight into the runner's hashtable, so the pool grants that follow the
+      # step can name the adapter.
       step('add_adapter', target, <<~PS)
         #{nic} = New-SCVirtualNetworkAdapter -VM $fogVM #{(parameters + ['-Synthetic']).join(' ')}
         if ($null -eq #{nic}) { throw 'SCVMM answered no adapter for the add' }
-        #{state}
         #{written_mac(row, nic) if blank?(row[:mac_address_pool])}
       PS
     end

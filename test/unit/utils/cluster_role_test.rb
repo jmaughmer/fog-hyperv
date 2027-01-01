@@ -220,6 +220,17 @@ class UnitClusterRoleTest < Minitest::Test
     assert_raises(Fog::Hyperv::Errors::InvalidRoleIdentifier) { subject.build_role_removal_body(nil) }
   end
 
+  # The pre-removal lookup must read ClusterObjectNotFound as the same absent
+  # state as PSArgument; otherwise a machine whose role is already gone throws
+  # instead of skipping the removal.
+  def test_the_pre_removal_lookup_treats_cluster_object_not_found_as_absent
+    script = subject.build_role_removal_body(GUID)
+    initial_catch = script[script.index('} catch {')...script.index("if ($miss -ne 'PSArgument')")]
+
+    assert_includes initial_catch, "$fullyQualifiedErrorId -like 'PSArgument*' -or"
+    assert_includes initial_catch, "$fullyQualifiedErrorId -like 'ClusterObjectNotFound*'"
+  end
+
   # -- the machine id's real home  ------
   #
   # A real cluster group matched by -VMId carries VmID = NULL: the property

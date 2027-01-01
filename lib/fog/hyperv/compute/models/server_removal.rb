@@ -45,8 +45,6 @@ module Fog
           vhd_paths = Array(delete_vhd_paths).map do |vhd_path|
             Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(vhd_path, :teardown, allow_unc: true)
           end
-          # Check the folder before anything is sent: it must carry the machine's name and must
-          # not be a root. The script looks for junctions right before the delete.
           if underlying
             Fog::Hyperv::Utils::DestructivePath.validate_destructive_path!(path, :teardown)
             Fog::Hyperv::Utils::FolderProof.refuse_segment!(path, attributes[:name])
@@ -70,10 +68,6 @@ module Fog
 
         private
 
-        # The one script #teardown runs: the optional role removal, stop unless Off, unregister,
-        # delete approved disks, then the verified folder — the proof walk fused in right before
-        # the folder delete. A disk that cannot be proven childless is kept, and so is the folder
-        # that holds it.
         def teardown_script(vhd_paths, underlying, remove_cluster_role)
           lines = []
           if remove_cluster_role
@@ -127,8 +121,7 @@ module Fog
           end
         end
 
-        # Older service doubles expose only the legacy request; the real client
-        # also exposes run_cmdlist and takes the fused path.
+        # Detects service doubles that support the fused teardown path.
         def fused_destroy?
           service.respond_to?(:run_cmd) && (service.respond_to?(:run_cmdlist) || !service.respond_to?(:remove_item))
         end

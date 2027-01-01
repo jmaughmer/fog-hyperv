@@ -159,7 +159,7 @@ module Fog::Hyperv::Utils::ScvmmFinish
       PS
     end
 
-    # The step runner (the plan's shape verbatim): needed false skips, a throw
+    # The step runner: needed false skips, a throw
     # records the step failed and halts the rest. The state members cross the
     # script-block scope boundary that plain variables never do.
     def scvmm_finish_runner
