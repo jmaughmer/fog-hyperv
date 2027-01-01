@@ -20,6 +20,7 @@ Requires:       rubygem(fog-core) < 3
 # with rbvmomi2's json ~> 2.3 dependency on Foreman 3.19 / Katello 4.21.
 Requires:       rubygem(fog-json) >= 1.0
 Requires:       rubygem(fog-json) < 1.4
+Requires:       rubygem(json) < 3
 Requires:       rubygem(logging) >= 2.0
 Requires:       rubygem(logging) < 3
 Requires:       rubygem(winrm) >= 2.0
